@@ -19,6 +19,7 @@ import {
   weekdayInToronto,
 } from "@/lib/find-paths";
 import { orderWeekdays, sessionToday, type ScheduleRow } from "@/lib/schedule";
+import type { StallPlaceWord } from "@/lib/stall-place";
 import { useNow } from "@/lib/use-now";
 import { productTagsFromQuery, vendorFilterTags } from "@/lib/vendor-tags";
 import { cn } from "@/lib/utils";
@@ -112,11 +113,13 @@ export function MarketVendors({
   schedules,
   province,
   renderedAt,
+  placeWord = "Stall",
 }: {
   vendors: MarketStall[];
   schedules: ScheduleRow[];
   province: string;
   renderedAt: number;
+  placeWord?: StallPlaceWord;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -371,6 +374,7 @@ export function MarketVendors({
                     stall={vendor.stall}
                     days={orderWeekdays(vendor.days, schedules)}
                     halls={vendor.halls}
+                    placeWord={placeWord}
                   />
                 ))}
               </div>

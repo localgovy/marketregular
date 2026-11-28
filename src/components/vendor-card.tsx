@@ -7,6 +7,7 @@ import { TagList } from "@/components/tag-list";
 import { VendorHallsKicker } from "@/components/vendor-halls-kicker";
 import { WEEKDAYS } from "@/lib/constants";
 import { sortTagsForDisplay } from "@/lib/find-paths";
+import { formatStallPlace, type StallPlaceWord } from "@/lib/stall-place";
 import type { Vendor, VendorHall } from "@/types/database";
 
 const NO_HALLS: VendorHall[] = [];
@@ -16,6 +17,7 @@ export function VendorCard({
   stall,
   days = [],
   halls = NO_HALLS,
+  placeWord = "Stall",
 }: {
   vendor: Pick<
     Vendor,
@@ -24,11 +26,14 @@ export function VendorCard({
   stall?: string | null;
   days?: number[];
   halls?: VendorHall[];
+  /** Booth at a show, Stall at a farmers' market. Schedule notes ignore this. */
+  placeWord?: StallPlaceWord;
 }) {
   const dayLabel = days
     .map((d) => WEEKDAYS[d]?.slice(0, 3))
     .filter(Boolean)
     .join(", ");
+  const place = formatStallPlace(stall, placeWord);
 
   return (
     <div className="h-full">
@@ -43,7 +48,14 @@ export function VendorCard({
         <Link href={`/vendors/${vendor.slug}`} className="flex flex-col gap-(--card-spacing)">
           <div className="px-(--card-spacing)">
             <CardTitle className="type-column">{vendor.name}</CardTitle>
-            {stall || dayLabel ? (
+            {place ? (
+              <p className="mt-1 flex flex-col gap-0.5 text-sm text-muted-foreground">
+                <span>
+                  {place.label} <span className="type-nums">{place.code}</span>
+                </span>
+                {dayLabel ? <span>{dayLabel}</span> : null}
+              </p>
+            ) : stall || dayLabel ? (
               <p className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 text-sm text-muted-foreground">
                 {stall ? (
                   <span className="type-nums min-w-0">{stall}</span>

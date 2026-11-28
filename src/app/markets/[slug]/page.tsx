@@ -29,6 +29,7 @@ import { toGeoMarket } from "@/lib/geo";
 import { sortTagsForDisplay } from "@/lib/find-paths";
 import { marketPageDescription, marketPageTitle, directionsHref } from "@/lib/listing-copy";
 import { orderWeekdays } from "@/lib/schedule";
+import { stallPlaceWord } from "@/lib/stall-place";
 import { publishesVendorRoster } from "@/lib/vendor-roster";
 import { serverNowMs } from "@/lib/clock";
 import { breadcrumbJsonLd, marketJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
@@ -279,6 +280,7 @@ export default async function MarketPage({
               schedules={market.schedules}
               province={market.province}
               renderedAt={nowMs}
+              placeWord={stallPlaceWord(market.name)}
             />
           </div>
         ) : (
