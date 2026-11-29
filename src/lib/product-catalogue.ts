@@ -74,7 +74,6 @@ export type CataloguePage = {
   term: string;
   slug: string;
   category: string;
-  categoryLabel: string;
   vendors: number;
 };
 
@@ -150,16 +149,12 @@ export function aisleLine(aisle: string) {
 
 /** Curated find pages that still resolve. Folded slugs stay in search, not here. */
 export function liveFindPages(): CataloguePage[] {
-  const labels = new Map<string, string>(
-    FIND_CATEGORIES.map((category) => [category.id, category.label]),
-  );
   return listedFindPages()
     .filter((page) => !findSlugRedirectsToProducts(page.slug))
     .map((page) => ({
       term: page.term,
       slug: page.slug,
       category: page.category,
-      categoryLabel: labels.get(page.category) ?? page.category,
       vendors: page.vendors,
     }));
 }

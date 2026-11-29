@@ -180,10 +180,8 @@ export async function ProductsScreen({
       return {
         term: page.term,
         slug: page.slug,
-        categoryLabel: page.categoryLabel,
         imageUrl: photo?.url ?? null,
         imageAlt: photo?.alt ?? null,
-        vendors: page.vendors,
       };
     },
   );

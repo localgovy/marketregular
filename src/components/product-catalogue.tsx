@@ -13,7 +13,6 @@ const MORE = 9;
 export type CatalogueCard = {
   term: string;
   slug: string;
-  categoryLabel: string;
   imageUrl: string | null;
   imageAlt: string | null;
 };
@@ -111,17 +110,8 @@ export function ProductCatalogue({
                       }
                     />
                     <span className="block p-3">
-                      {page.categoryLabel !== page.term ? (
-                        <span className="block text-sm text-muted-foreground">{page.categoryLabel}</span>
-                      ) : null}
                       <h3 className="sr-only">{page.term}</h3>
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "block text-base font-medium",
-                          page.categoryLabel !== page.term ? "mt-2" : undefined,
-                        )}
-                      >
+                      <span aria-hidden className="block text-base font-medium">
                         {page.term}
                       </span>
                     </span>
