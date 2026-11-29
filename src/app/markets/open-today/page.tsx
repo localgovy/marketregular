@@ -4,6 +4,7 @@ import { BackButton } from "@/components/back-button";
 import { BrowseLinks } from "@/components/browse-links";
 import { JsonLd } from "@/components/json-ld";
 import { MarketDayList } from "@/components/market-day-list";
+import { OpenTodaySplit } from "@/components/open-today-split";
 import { listMarkets, listSchedules, listStalls } from "@/lib/data/catalog";
 import {
   dayName,
@@ -13,12 +14,12 @@ import {
 } from "@/lib/landing";
 import { serverNowMs } from "@/lib/clock";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { LAUNCH_CITY, LAUNCH_TZ } from "@/lib/launch";
+import { LAUNCH_TZ } from "@/lib/launch";
 import { zonedParts } from "@/lib/schedule";
 import { breadcrumbJsonLd, itemListJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
 
-/** The answer changes at midnight and as halls close, so this page stays fresh. */
-export const revalidate = 900;
+/** Which weekday it is can wait an hour. Open, later, and closed follow the browser clock. */
+export const revalidate = 3600;
 
 export const metadata: Metadata = pageMeta({
   title: copyText(siteCopy["/markets/open-today"].title),
@@ -28,7 +29,7 @@ export const metadata: Metadata = pageMeta({
 
 export default async function OpenTodayPage() {
   const now = new Date(serverNowMs());
-  const { weekday, minutes } = zonedParts(now, LAUNCH_TZ);
+  const { weekday } = zonedParts(now, LAUNCH_TZ);
   const [markets, schedules, stalls] = await Promise.all([
     listMarkets(),
     listSchedules(),
@@ -36,10 +37,6 @@ export default async function OpenTodayPage() {
   ]);
   const scheduleMap = scheduleMapFrom(schedules);
   const today = marketsOnWeekday({ weekday, markets, scheduleMap, stalls, now });
-
-  const openNow = today.filter((row) => row.openNow);
-  const laterToday = today.filter((row) => !row.openNow && row.opensMinutes > minutes);
-  const closed = today.filter((row) => !row.openNow && row.opensMinutes <= minutes);
   const tomorrow = marketsOnWeekday({
     weekday: (weekday + 1) % 7,
     markets,
@@ -68,32 +65,7 @@ export default async function OpenTodayPage() {
       />
       <BackButton href="/markets" />
       <h1>{copyText(siteCopy["/markets/open-today"].h1)}</h1>
-      <p className="type-lede mt-2 max-w-2xl text-muted-foreground">
-        {today.length
-          ? `${today.length} ${LAUNCH_CITY} ${today.length === 1 ? "market runs" : "markets run"} on ${dayName(weekday)}. ${openNow.length ? `${openNow.length} ${openNow.length === 1 ? "is" : "are"} open right now.` : "None are open at this hour."}`
-          : `No ${LAUNCH_CITY} market in the directory runs on ${dayName(weekday)}.`}
-      </p>
-
-      {openNow.length ? (
-        <section className="mt-8">
-          <h2>{siteCopy["/markets/open-today"].openRightNow}</h2>
-          <MarketDayList rows={openNow} nowMs={now.getTime()} />
-        </section>
-      ) : null}
-
-      {laterToday.length ? (
-        <section className="mt-8">
-          <h2>{siteCopy["/markets/open-today"].openingLater}</h2>
-          <MarketDayList rows={laterToday} nowMs={now.getTime()} />
-        </section>
-      ) : null}
-
-      {closed.length ? (
-        <section className="mt-8">
-          <h2>{siteCopy["/markets/open-today"].alreadyClosed}</h2>
-          <MarketDayList rows={closed} nowMs={now.getTime()} />
-        </section>
-      ) : null}
+      <OpenTodaySplit rows={today} weekday={weekday} nowMs={now.getTime()} />
 
       {tomorrow.length ? (
         <section className="mt-8">

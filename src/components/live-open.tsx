@@ -5,6 +5,7 @@ import { Hours } from "@/components/hours";
 import { NowLabel } from "@/components/now-label";
 import { siteCopy } from "@/content/site-copy";
 import { WEEKDAYS } from "@/lib/constants";
+import { offsetToWeekday } from "@/lib/landing";
 import { sessionIsOpen } from "@/lib/open-state";
 import { formatHours, nextOpenLabel, nextOpenSlot, type ScheduleRow } from "@/lib/schedule";
 import { rankVendorMarkets, vendorMarketWait } from "@/lib/vendor-markets";
@@ -79,15 +80,17 @@ export function DayOpenMark({
   rows,
   nowMs,
   count,
-  isToday,
+  weekday,
 }: {
   rows: Array<{ date: string; opensMinutes: number; closesMinutes: number }>;
   nowMs: number;
   count: number;
-  isToday: boolean;
+  weekday: number;
 }) {
   const now = useNow(nowMs);
-  const open = rows.some((row) => sessionIsOpen(row, new Date(now)));
+  const clock = new Date(now);
+  const open = rows.some((row) => sessionIsOpen(row, clock));
+  const isToday = offsetToWeekday(weekday, clock) === 0;
   if (open) return <NowLabel>{siteCopy["every page"].status.openNow}</NowLabel>;
   return (
     <p className="text-sm text-muted-foreground">

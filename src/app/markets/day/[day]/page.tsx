@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BackButton } from "@/components/back-button";
 import { BrowseLinks } from "@/components/browse-links";
+import { DayWhenWord, OpenTodayLink } from "@/components/day-clock";
 import { JsonLd } from "@/components/json-ld";
 import { MarketDayList } from "@/components/market-day-list";
 import { listMarkets, listSchedules, listStalls } from "@/lib/data/catalog";
@@ -11,17 +12,15 @@ import {
   dayName,
   daySlug,
   marketsOnWeekday,
-  offsetToWeekday,
   scheduleMapFrom,
   weekdayFromSlug,
-  whenWord,
 } from "@/lib/landing";
 import { serverNowMs } from "@/lib/clock";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { LAUNCH_CITY, LAUNCH_REGION } from "@/lib/launch";
 import { breadcrumbJsonLd, itemListJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
 
-export const revalidate = 900;
+export const revalidate = 3600;
 export const dynamicParams = false;
 
 export function generateStaticParams() {
@@ -83,7 +82,7 @@ export default async function MarketDayPage({
   const rows = marketsOnWeekday({ weekday, markets, scheduleMap, stalls });
   const stallCount = rows.reduce((sum, row) => sum + row.stallCount, 0);
   const name = dayName(weekday);
-  const offset = offsetToWeekday(weekday);
+  const nowMs = serverNowMs();
   const previous = daySlug(weekday - 1);
   const next = daySlug(weekday + 1);
 
@@ -112,7 +111,8 @@ export default async function MarketDayPage({
       </h1>
       {rows.length ? (
         <p className="type-lede mt-2 max-w-2xl text-muted-foreground">
-          {rows.length} {rows.length === 1 ? "market" : "markets"} {whenWord(weekday)}, sorted
+          {rows.length} {rows.length === 1 ? "market" : "markets"}{" "}
+          <DayWhenWord weekday={weekday} nowMs={nowMs} />, sorted
           by opening time, with {stallCount.toLocaleString("en-CA")}{" "}
           {stallCount === 1 ? "vendor" : "vendors"} between them. Hours are the{" "}
           {name} session.
@@ -124,7 +124,7 @@ export default async function MarketDayPage({
         </p>
       )}
 
-      <MarketDayList rows={rows} nowMs={serverNowMs()} />
+      <MarketDayList rows={rows} nowMs={nowMs} />
 
       <nav aria-label="Other days" className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Link href={`/markets/day/${previous}`} className="text-base font-medium hover:underline">
@@ -133,11 +133,7 @@ export default async function MarketDayPage({
         <Link href={`/markets/day/${next}`} className="text-base font-medium hover:underline">
           {dayName(weekday + 1)} markets
         </Link>
-        {offset === 0 ? null : (
-          <Link href="/markets/open-today" className="text-base font-medium hover:underline">
-            Open today
-          </Link>
-        )}
+        <OpenTodayLink weekday={weekday} nowMs={nowMs} />
       </nav>
 
       <BrowseLinks className="mt-10" exceptDay={weekday} />

@@ -63,8 +63,7 @@ test("cached directory reads stay on the hourly clock", () => {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     const numbers = [...source.matchAll(/revalidate:\s*(\d+)/g)].map((match) => Number(match[1]));
     for (const value of numbers) {
-      const searchCache = file.endsWith("product-search.ts") && value === 60;
-      assert.ok(searchCache || value >= 900, `${file} revalidates in ${value}s`);
+      assert.ok(value >= 900, `${file} revalidates in ${value}s`);
     }
   }
 });
@@ -101,6 +100,37 @@ test("the stylesheet is a cached file, not copied into every page", () => {
   assert.equal(config.includes("inlineCss"), false);
 });
 
+test("day routes rebuild hourly and read the clock in the browser", () => {
+  const files = [
+    "../src/app/markets/day/page.tsx",
+    "../src/app/markets/day/[day]/page.tsx",
+    "../src/app/markets/open-today/page.tsx",
+  ];
+  for (const file of files) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /export const revalidate = 3600/, file);
+    assert.equal(source.includes("whenWord("), false, file);
+    assert.equal(source.includes("revalidate = 900"), false, file);
+  }
+  const day = readFileSync(new URL("../src/app/markets/day/[day]/page.tsx", import.meta.url), "utf8");
+  assert.match(day, /DayWhenWord/);
+  assert.match(day, /OpenTodayLink/);
+  const open = readFileSync(new URL("../src/app/markets/open-today/page.tsx", import.meta.url), "utf8");
+  assert.match(open, /OpenTodaySplit/);
+  const hub = readFileSync(new URL("../src/app/markets/day/page.tsx", import.meta.url), "utf8");
+  assert.equal(hub.includes("offsetToWeekday("), false);
+  const mark = readFileSync(new URL("../src/components/live-open.tsx", import.meta.url), "utf8");
+  assert.match(mark, /offsetToWeekday\(weekday/);
+});
+
+test("a search string is not its own durable cache entry", () => {
+  const source = readFileSync(new URL("../src/lib/data/product-search.ts", import.meta.url), "utf8");
+  assert.equal(source.includes("revalidate: 60"), false);
+  assert.equal(/search-products-v\d/.test(source), false);
+  assert.equal(/search-vendors-v\d/.test(source), false);
+  assert.match(source, /SEARCH_MEMORY_TTL_MS = 60_000/);
+});
+
 test("product browse is cached and product search cannot run for a minute", () => {
   const browse = readFileSync(
     new URL("../src/app/products/browse/[aisle]/[sort]/page.tsx", import.meta.url),
@@ -118,6 +148,7 @@ test("a docs-only commit can skip a build and a blog commit cannot", () => {
   const vercel = readFileSync(new URL("../vercel.json", import.meta.url), "utf8");
   const ignore = readFileSync(new URL("../scripts/vercel-ignore-build.mjs", import.meta.url), "utf8");
   assert.match(vercel, /vercel-ignore-build\.mjs/);
+  assert.match(vercel, /skipMiddlewareRequestBody/);
   assert.match(ignore, /docs\//);
   assert.equal(ignore.includes('file.startsWith("content/")'), false);
   assert.match(ignore, /content\//);
@@ -263,7 +294,8 @@ test("bulk extraction surfaces stay closed and bounded", () => {
   );
   assert.match(searchLib, /MIN_PRODUCT_SEARCH_CHARS/);
   assert.match(searchLib, /MAX_PRODUCT_SEARCH_OFFSET/);
-  assert.match(searchLib, /search-vendors-v2/);
+  assert.match(searchLib, /vendorsMatchingName/);
+  assert.match(searchLib, /listVendors\(\)/);
   assert.equal(searchLib.includes('.from("published_vendors")'), false);
   assert.equal(searchLib.includes("4000"), false);
 

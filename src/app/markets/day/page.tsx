@@ -10,14 +10,13 @@ import {
   DAY_SLUGS,
   dayName,
   marketsOnWeekday,
-  offsetToWeekday,
   scheduleMapFrom,
 } from "@/lib/landing";
 import { serverNowMs } from "@/lib/clock";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { breadcrumbJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
 
-export const revalidate = 900;
+export const revalidate = 3600;
 
 export const metadata: Metadata = pageMeta({
   title: copyText(siteCopy["/markets/day"].title),
@@ -41,8 +40,6 @@ export default async function MarketDayHubPage() {
       weekday,
       name: dayName(weekday),
       rows,
-      isToday: offsetToWeekday(weekday) === 0,
-      openNow: rows.some((row) => row.openNow),
     };
   });
 
@@ -73,7 +70,7 @@ export default async function MarketDayHubPage() {
                 rows={day.rows}
                 nowMs={nowMs}
                 count={day.rows.length}
-                isToday={day.isToday}
+                weekday={day.weekday}
               />
             </div>
             {day.rows.length ? (

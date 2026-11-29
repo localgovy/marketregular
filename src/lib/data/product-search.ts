@@ -392,41 +392,41 @@ function rememberMapEntry<T>(
   if (oldestKey !== undefined) map.delete(oldestKey);
 }
 
-const loadCachedSearchRows = unstable_cache(
-  async (
-    q: string,
-    openToday: boolean,
-    marketSlug: string,
-    day: number,
-    offset: number,
-  ): Promise<RpcRow[]> => {
-    const supabase = createServiceClient();
-    if (!supabase) return [];
-    const { data, error } = await supabase
-      .rpc("search_products", {
-        q,
-        open_today: openToday,
-        market_slug: marketSlug || null,
-        day: day >= 0 && day <= 6 ? day : null,
-        lim: PRODUCT_PAGE,
-        off: offset,
-      })
-      .abortSignal(AbortSignal.timeout(8000));
-    if (error) {
-      const message = error.message ?? "";
-      if (error.code === "20" || /abort|timeout/i.test(message)) {
-        const timeout = new Error("search timed out");
-        timeout.name = "SearchTimeout";
-        throw timeout;
-      }
-      throw new Error("Could not search products");
+/**
+ * One lookup, held in this process for a minute. A durable entry per query
+ * string would be rewritten on every distinct search.
+ */
+async function loadSearchRows(
+  q: string,
+  openToday: boolean,
+  marketSlug: string,
+  day: number,
+  offset: number,
+): Promise<RpcRow[]> {
+  const supabase = createServiceClient();
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .rpc("search_products", {
+      q,
+      open_today: openToday,
+      market_slug: marketSlug || null,
+      day: day >= 0 && day <= 6 ? day : null,
+      lim: PRODUCT_PAGE,
+      off: offset,
+    })
+    .abortSignal(AbortSignal.timeout(8000));
+  if (error) {
+    const message = error.message ?? "";
+    if (error.code === "20" || /abort|timeout/i.test(message)) {
+      const timeout = new Error("search timed out");
+      timeout.name = "SearchTimeout";
+      throw timeout;
     }
-    assertPublicSearchPayload(data);
-    return (data ?? []) as RpcRow[];
-  },
-  ["search-products-v7"],
-  { revalidate: 60 },
-);
+    throw new Error("Could not search products");
+  }
+  assertPublicSearchPayload(data);
+  return (data ?? []) as RpcRow[];
+}
 
 async function readSearchRows(
   q: string,
@@ -438,7 +438,7 @@ async function readSearchRows(
   const key = `${q}\0${openToday ? 1 : 0}\0${marketSlug}\0${day}\0${offset}`;
   const hit = searchRowMemory.get(key);
   if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return hit.rows;
-  const rows = await loadCachedSearchRows(q, openToday, marketSlug, day, offset);
+  const rows = await loadSearchRows(q, openToday, marketSlug, day, offset);
   rememberMapEntry(searchRowMemory, key, rows);
   return rows;
 }
@@ -569,21 +569,17 @@ function namedVendorHit(vendor: NamedVendor): VendorHit {
 
 /**
  * Vendor names are already loaded in the cached published directory (~3,850 rows,
- * refreshed daily and on edits). Filtering in memory matches exact phrases and
- * slash-joined names ("Dish/Spoon") with zero per-query Supabase calls.
+ * refreshed daily and on edits). Filtering that list matches exact phrases and
+ * slash-joined names ("Dish/Spoon") with zero per-query Supabase calls, and the
+ * minute map keeps a repeat off the directory read.
  */
-const loadCachedVendorsByName = unstable_cache(
-  async (needle: string, limit: number): Promise<VendorHit[]> => {
-    const vendors = await listVendors();
-    return vendors
-      .filter((vendor) => foldSearchText(vendor.name).includes(needle))
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, limit)
-      .map((vendor) => namedVendorHit(vendor));
-  },
-  ["search-vendors-v2"],
-  { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] },
-);
+function vendorsMatchingName(needle: string, limit: number, vendors: Awaited<ReturnType<typeof listVendors>>) {
+  return vendors
+    .filter((vendor) => foldSearchText(vendor.name).includes(needle))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map((vendor) => namedVendorHit(vendor));
+}
 
 export async function searchVendorsByName(q: string, limit = 20): Promise<VendorHit[]> {
   const normalized = normalizeSearchQuery(q);
@@ -595,7 +591,7 @@ export async function searchVendorsByName(q: string, limit = 20): Promise<Vendor
   const hit = vendorSearchMemory.get(key);
   if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return hit.rows;
   try {
-    const rows = await loadCachedVendorsByName(needle, cappedLimit);
+    const rows = vendorsMatchingName(needle, cappedLimit, await listVendors());
     rememberMapEntry(vendorSearchMemory, key, rows);
     return rows;
   } catch (error) {
