@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { applyHomeClock } from "@/lib/home-atlas-clock";
@@ -31,6 +31,7 @@ import {
   TagMark,
   TallyMark,
   WeekMark,
+  type MarkProps,
 } from "@/components/marks";
 import { MarketMapLazy } from "@/components/market-map-lazy";
 import { NowLabel } from "@/components/now-label";
@@ -57,6 +58,44 @@ const AISLE_GUIDE_CHIP_INITIAL = 6;
 const PLACE_CARD_INITIAL = 6;
 const PLACE_CARD_MARKETS = 4;
 const FILTER_PAGE_SIZE = 4;
+
+function CensusStamp({
+  href,
+  count,
+  label,
+  mark: Mark,
+  className,
+  figureClass,
+  markClass,
+  labelClass,
+}: {
+  href: string;
+  count: number;
+  label: string;
+  mark: ComponentType<MarkProps>;
+  className?: string;
+  figureClass: string;
+  markClass: string;
+  labelClass: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cn(
+        "flex min-w-0 flex-col justify-center gap-1.5 px-2.5 py-3 transition-colors sm:px-3.5 sm:py-4",
+        className,
+      )}
+    >
+      <span className="flex items-end justify-between gap-1.5">
+        <span className={cn("type-census min-w-0 text-2xl leading-none sm:text-3xl lg:text-4xl", figureClass)}>
+          {formatCensus(count)}
+        </span>
+        <Mark className={cn("mb-0.5 size-3.5 shrink-0 sm:size-4", markClass)} />
+      </span>
+      <span className={cn("text-sm font-medium leading-snug", labelClass)}>{label}</span>
+    </Link>
+  );
+}
 
 function pagedItems<T>(items: readonly T[], start: number, size: number): T[] {
   if (items.length <= size) return [...items];
@@ -1273,62 +1312,36 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                 aria-label={home.censusLabel}
                 className="grid grid-cols-[repeat(3,minmax(0,1fr))] divide-x divide-border bg-card ring-1 ring-board"
               >
-                <Link
+                <CensusStamp
                   href="/markets#directory-vendors"
-                  className="flex min-w-0 flex-col justify-between bg-secondary/45 px-1.5 py-2.5 transition-colors hover:bg-secondary sm:p-3.5"
-                >
-                  <span className="type-kicker block min-w-0 leading-snug font-medium hyphens-auto text-primary">
-                    {home.priorityVendors}
-                  </span>
-                  <span className="mt-1 flex items-end justify-between gap-0.5">
-                    <span className="type-census min-w-0 text-2xl leading-none text-board sm:text-3xl lg:text-4xl">
-                      {formatCensus(data.census.vendors)}
-                    </span>
-                    <CrateMark className="mb-0.5 size-3 shrink-0 text-primary sm:size-4" />
-                  </span>
-                  <span className="mt-1 text-sm font-medium text-primary">{home.vendors}</span>
-                </Link>
-                <Link
+                  count={data.census.vendors}
+                  label={home.vendors}
+                  mark={CrateMark}
+                  className="bg-secondary/45 hover:bg-secondary"
+                  figureClass="text-board"
+                  markClass="text-primary"
+                  labelClass="text-primary"
+                />
+                <CensusStamp
                   href="/products"
-                  className="flex min-w-0 flex-col justify-between px-1.5 py-2.5 transition-colors hover:bg-secondary/60 sm:p-3.5"
-                >
-                  <span className="type-kicker block min-w-0 leading-snug hyphens-auto text-muted-foreground">
-                    {home.products}
-                  </span>
-                  <span className="mt-1 flex items-end justify-between gap-0.5">
-                    <span className="type-census min-w-0 text-2xl leading-none text-stamp sm:text-3xl lg:text-4xl">
-                      {formatCensus(data.census.menus)}
-                    </span>
-                    <TagMark className="mb-0.5 size-3 shrink-0 text-stamp sm:size-4" />
-                  </span>
-                  <span className="mt-1 text-sm font-medium text-stamp">{home.menuItems}</span>
-                </Link>
-                <Link
+                  count={data.census.menus}
+                  label={home.menuItems}
+                  mark={TagMark}
+                  className="hover:bg-secondary/60"
+                  figureClass="text-stamp"
+                  markClass="text-stamp"
+                  labelClass="text-stamp"
+                />
+                <CensusStamp
                   href="/markets"
-                  className="flex min-w-0 flex-col justify-between px-1.5 py-2.5 transition-colors hover:bg-secondary/60 sm:p-3.5"
-                >
-                  <span className="type-kicker block min-w-0 leading-snug text-muted-foreground">
-                    {home.neighbourhoods === "Neighbourhoods" ? (
-                      <>
-                        <span className="sm:hidden">
-                          Neighbour-
-                          <br />
-                          hoods
-                        </span>
-                        <span className="hidden sm:inline">{home.neighbourhoods}</span>
-                      </>
-                    ) : (
-                      home.neighbourhoods
-                    )}
-                  </span>
-                  <span className="mt-1 flex items-end justify-between gap-0.5">
-                    <span className="type-census min-w-0 text-2xl leading-none text-board sm:text-3xl lg:text-4xl">
-                      {formatCensus(data.census.markets)}
-                    </span>
-                    <RulesMark className="mb-0.5 size-3 shrink-0 text-board sm:size-4" />
-                  </span>
-                  <span className="mt-1 text-sm font-medium text-primary">{home.markets}</span>
-                </Link>
+                  count={data.census.markets}
+                  label={home.markets}
+                  mark={RulesMark}
+                  className="hover:bg-secondary/60"
+                  figureClass="text-board"
+                  markClass="text-board"
+                  labelClass="text-primary"
+                />
               </nav>
             </div>
           </div>
