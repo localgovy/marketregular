@@ -103,3 +103,54 @@ test("the default cap stays at 3MB and four parts", () => {
   assert.equal(AGENT_CATALOG_BYTE_CAP, 3 * 1024 * 1024);
   assert.equal(AGENT_CATALOG_MAX_PARTS, 4);
 });
+
+test("a split part is the same document as that stall alone", () => {
+  const vendors: AgentCatalogVendor[] = ["A", "B", "C"].map((name) => ({
+    name: `Stall ${name}`,
+    slug: `stall-${name}`,
+    about: null,
+    markets: [{ name: "Café", slug: "cafe" }],
+    items: [{ name: "Honey 🍯", priceCents: 500, category: "Honey" }],
+  }));
+  const alone = vendors.map((vendor) => buildAgentCatalog([vendor], ORIGIN));
+  const split = buildAgentCatalog(vendors, ORIGIN, { byteCap: alone[0].bytes, maxParts: 4 });
+  assert.equal(split.withheldItems, false);
+  assert.deepEqual(split.parts, alone.map((doc) => doc.index));
+  const encoder = new TextEncoder();
+  for (const doc of alone) {
+    assert.equal(encoder.encode(doc.index).length, doc.bytes);
+  }
+});
+
+test("a roster past the cap splits without rebuilding every prefix", () => {
+  const vendors: AgentCatalogVendor[] = Array.from({ length: 2500 }, (_, index) => ({
+    name: `Stall ${String(index).padStart(4, "0")}`,
+    slug: `stall-${index}`,
+    about: "Fresh this week. ".repeat(12),
+    markets: [{ name: "Wychwood Barns", slug: "wychwood-barns" }],
+    items: Array.from({ length: 20 }, (_, item) => ({
+      name: `Item ${item} for stall ${index} with a longer label`,
+      priceCents: 350 + item,
+      category: "Produce",
+    })),
+  }));
+  const started = Date.now();
+  const doc = buildAgentCatalog(vendors, ORIGIN);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 2000, `catalog build took ${elapsed}ms`);
+  assert.equal(doc.droppedAbout, true);
+  assert.equal(doc.withheldItems, false);
+  assert.ok(doc.parts.length >= 2 && doc.parts.length <= AGENT_CATALOG_MAX_PARTS);
+  const encoder = new TextEncoder();
+  const headings: string[] = [];
+  for (const part of doc.parts) {
+    assert.ok(encoder.encode(part).length <= AGENT_CATALOG_BYTE_CAP);
+    assert.equal(part.includes("Fresh this week."), false);
+    headings.push(...(part.match(/^# Stall \d{4}$/gm) ?? []));
+  }
+  assert.equal(headings.length, vendors.length);
+  assert.deepEqual(
+    headings,
+    vendors.map((vendor) => `# ${vendor.name}`),
+  );
+});

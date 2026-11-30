@@ -32,9 +32,22 @@ export type AgentCatalogResult = {
 };
 
 const HEADING = "# MarketRegular catalog\nPublished vendors and the items they sell.\n";
+const HEADING_PREFIX = HEADING.trimEnd();
+const encoder = new TextEncoder();
 
 function utf8Length(value: string) {
-  return new TextEncoder().encode(value).length;
+  return encoder.encode(value).length;
+}
+
+/** Bytes of the document `joinBlocks` returns for these stall blocks. */
+function documentBytes(blockBytes: readonly number[]) {
+  if (!blockBytes.length) return utf8Length(HEADING);
+  let total = utf8Length(HEADING_PREFIX) + 2 + 1;
+  for (let index = 0; index < blockBytes.length; index += 1) {
+    if (index) total += 2;
+    total += blockBytes[index];
+  }
+  return total;
 }
 
 function singleLine(value: string) {
@@ -60,26 +73,27 @@ function marketUrl(origin: string, slug: string) {
   return `${origin}/markets/${encodeURIComponent(slug)}`;
 }
 
-function renderVendors(
-  vendors: readonly AgentCatalogVendor[],
+function vendorBlock(
+  vendor: AgentCatalogVendor,
   origin: string,
   flags: { about: boolean; items: boolean },
 ) {
-  if (!vendors.length) return HEADING;
-  const lines = [HEADING.trimEnd(), ""];
-  for (const vendor of vendors) {
-    lines.push(`# ${singleLine(vendor.name)}`);
-    const about = vendor.about?.trim();
-    if (flags.about && about) lines.push(about);
-    for (const market of vendor.markets) {
-      lines.push(`- Markets: ${singleLine(market.name)} ${marketUrl(origin, market.slug)}`);
-    }
-    if (flags.items) {
-      for (const item of vendor.items) lines.push(`- ${itemLine(item)}`);
-    }
-    lines.push(`- Stall: ${vendorUrl(origin, vendor.slug)}`, "");
+  const lines = [`# ${singleLine(vendor.name)}`];
+  const about = vendor.about?.trim();
+  if (flags.about && about) lines.push(about);
+  for (const market of vendor.markets) {
+    lines.push(`- Markets: ${singleLine(market.name)} ${marketUrl(origin, market.slug)}`);
   }
-  return lines.join("\n").trimEnd() + "\n";
+  if (flags.items) {
+    for (const item of vendor.items) lines.push(`- ${itemLine(item)}`);
+  }
+  lines.push(`- Stall: ${vendorUrl(origin, vendor.slug)}`);
+  return lines.join("\n");
+}
+
+function joinBlocks(blocks: readonly string[]) {
+  if (!blocks.length) return HEADING;
+  return `${HEADING_PREFIX}\n\n${blocks.join("\n\n")}\n`;
 }
 
 function renderPartIndex(origin: string, count: number) {
@@ -90,36 +104,44 @@ function renderPartIndex(origin: string, count: number) {
   return lines.join("\n") + "\n";
 }
 
-function packVendors(
-  vendors: readonly AgentCatalogVendor[],
-  origin: string,
-  byteCap: number,
-  maxParts: number,
-) {
+/**
+ * Each stall block is measured once. Re-rendering the growing part for every
+ * stall allocated gigabytes during prerender and the catalog route timed out.
+ */
+function packBlocks(blocks: readonly string[], byteCap: number, maxParts: number) {
+  const sizes = blocks.map((block) => utf8Length(block));
   const parts: string[] = [];
-  let batch: AgentCatalogVendor[] = [];
-  const flush = () => {
-    if (!batch.length) return;
-    parts.push(renderVendors(batch, origin, { about: false, items: true }));
-    batch = [];
+  let start = 0;
+  let count = 0;
+  let batchBytes = 0;
+  const flush = (end: number) => {
+    if (end <= start) return;
+    parts.push(joinBlocks(blocks.slice(start, end)));
+    start = end;
+    count = 0;
+    batchBytes = 0;
   };
-  for (const vendor of vendors) {
-    const next = [...batch, vendor];
-    if (utf8Length(renderVendors(next, origin, { about: false, items: true })) <= byteCap) {
-      batch = next;
+  for (let index = 0; index < blocks.length; index += 1) {
+    const nextBytes =
+      count === 0
+        ? utf8Length(HEADING_PREFIX) + 2 + sizes[index] + 1
+        : batchBytes + 2 + sizes[index];
+    if (nextBytes <= byteCap) {
+      batchBytes = nextBytes;
+      count += 1;
       continue;
     }
-    if (!batch.length) return null;
-    flush();
+    if (count === 0) return null;
+    flush(index);
     if (parts.length >= maxParts) return null;
-    if (utf8Length(renderVendors([vendor], origin, { about: false, items: true })) > byteCap) {
-      return null;
-    }
-    batch = [vendor];
+    const alone = utf8Length(HEADING_PREFIX) + 2 + sizes[index] + 1;
+    if (alone > byteCap) return null;
+    batchBytes = alone;
+    count = 1;
   }
-  if (batch.length) {
+  if (count > 0) {
     if (parts.length >= maxParts) return null;
-    flush();
+    flush(blocks.length);
   }
   if (parts.length < 2 || parts.length > maxParts) return null;
   return parts;
@@ -143,18 +165,30 @@ export function buildAgentCatalog(
   const byteCap = options?.byteCap ?? AGENT_CATALOG_BYTE_CAP;
   const maxParts = options?.maxParts ?? AGENT_CATALOG_MAX_PARTS;
   const rows = sortedVendors(vendors);
-  const withAbout = renderVendors(rows, origin, { about: true, items: true });
-  const bytes = utf8Length(withAbout);
+  const withAbout = rows.map((vendor) => vendorBlock(vendor, origin, { about: true, items: true }));
+  const bytes = documentBytes(withAbout.map((block) => utf8Length(block)));
   if (bytes <= byteCap) {
-    return { index: withAbout, parts: [], droppedAbout: false, withheldItems: false, bytes };
+    return {
+      index: joinBlocks(withAbout),
+      parts: [],
+      droppedAbout: false,
+      withheldItems: false,
+      bytes,
+    };
   }
 
-  const noAbout = renderVendors(rows, origin, { about: false, items: true });
-  if (utf8Length(noAbout) <= byteCap) {
-    return { index: noAbout, parts: [], droppedAbout: true, withheldItems: false, bytes };
+  const noAbout = rows.map((vendor) => vendorBlock(vendor, origin, { about: false, items: true }));
+  if (documentBytes(noAbout.map((block) => utf8Length(block))) <= byteCap) {
+    return {
+      index: joinBlocks(noAbout),
+      parts: [],
+      droppedAbout: true,
+      withheldItems: false,
+      bytes,
+    };
   }
 
-  const parts = packVendors(rows, origin, byteCap, maxParts);
+  const parts = packBlocks(noAbout, byteCap, maxParts);
   if (parts) {
     return {
       index: renderPartIndex(origin, parts.length),
@@ -165,9 +199,15 @@ export function buildAgentCatalog(
     };
   }
 
-  const brief = renderVendors(rows, origin, { about: false, items: false });
-  if (utf8Length(brief) <= byteCap) {
-    return { index: brief, parts: [], droppedAbout: true, withheldItems: true, bytes };
+  const brief = rows.map((vendor) => vendorBlock(vendor, origin, { about: false, items: false }));
+  if (documentBytes(brief.map((block) => utf8Length(block))) <= byteCap) {
+    return {
+      index: joinBlocks(brief),
+      parts: [],
+      droppedAbout: true,
+      withheldItems: true,
+      bytes,
+    };
   }
   return { index: HEADING, parts: [], droppedAbout: true, withheldItems: true, bytes };
 }
