@@ -61,6 +61,9 @@ export const metadata: Metadata = {
   ...(process.env.GOOGLE_SITE_VERIFICATION
     ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
     : {}),
+  other: {
+    "is-agentic-site-type": "store",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

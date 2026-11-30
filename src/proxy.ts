@@ -121,6 +121,11 @@ function requestIp(request: NextRequest) {
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
+/** Catalog is a prerendered file. Skip the session read so a fetch cannot call auth. */
+function isAgentCatalogPath(pathname: string) {
+  return pathname === "/agents/catalog" || pathname.startsWith("/agents/catalog/");
+}
+
 export async function proxy(request: NextRequest) {
   if (hasRequestProbe(request)) {
     return new NextResponse("Forbidden", {
@@ -184,6 +189,7 @@ export async function proxy(request: NextRequest) {
   }
   const product = productHop(request);
   if (product?.status === 308) return product;
+  if (isAgentCatalogPath(pathname)) return NextResponse.next();
   if (isProductSearchRequest(request)) {
     if (hasEmptyUserAgent(userAgent)) {
       return new NextResponse("Forbidden", {

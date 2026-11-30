@@ -405,3 +405,48 @@ test("request-path warmups and full-site login invalidation stay out", () => {
   assert.equal(auth.includes('revalidatePath("/", "layout")'), false);
   assert.equal(directory.includes('"layout"'), false);
 });
+
+test("the agent catalog cannot read, write, or refresh the directory", () => {
+  const files = [
+    "../src/app/agents/catalog/route.ts",
+    "../src/app/agents/catalog/[part]/route.ts",
+    "../src/lib/agent-catalog.ts",
+    "../src/lib/agent-catalog-load.ts",
+    "../src/lib/agent-catalog-local.ts",
+  ];
+  const banned = [
+    "publicDb",
+    "createServiceClient",
+    "createPublicSupabaseClient",
+    "getPublishedDirectory",
+    "search_products",
+    "published_menus",
+    "takeCatalogSlot",
+    "unstable_cache",
+    "headers(",
+    "cookies(",
+    "revalidatePath",
+  ];
+  for (const file of files) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    for (const word of banned) {
+      assert.equal(source.includes(word), false, `${file} mentions ${word}`);
+    }
+  }
+  for (const file of files.slice(0, 2)) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /export const dynamic = "force-static"/);
+    assert.equal(/export const revalidate\b/.test(source), false, file);
+  }
+  const directory = readFileSync(new URL("../src/lib/revalidate-directory.ts", import.meta.url), "utf8");
+  assert.equal(directory.includes("/agents/catalog"), false);
+  const proxy = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
+  const catalogAt = proxy.indexOf("isAgentCatalogPath(pathname)");
+  const sessionAt = proxy.indexOf("const session = await updateSession");
+  assert.ok(catalogAt > 0 && catalogAt < sessionAt);
+  const layout = readFileSync(new URL("../src/app/layout.tsx", import.meta.url), "utf8");
+  assert.match(layout, /"is-agentic-site-type": "store"/);
+  const llms = readFileSync(new URL("../public/llms.txt", import.meta.url), "utf8");
+  assert.match(llms, /\/agents\/catalog/);
+  assert.match(llms, /Do not fetch \/products\/search/);
+});

@@ -10,5 +10,9 @@ MarketRegular is a directory of Toronto farmers' markets. Use it to see who is o
 - [Events](https://www.marketregular.com/events): calendar of market days
 - [Markets](https://www.marketregular.com/markets): searchable directory
 - [Feed](https://www.marketregular.com/feed): posts from the stalls
+- [Products](https://www.marketregular.com/products): published items and the vendors that sell them
+- [Catalog](https://www.marketregular.com/agents/catalog): published vendors, markets, and item names
+
+Fetch the catalog for product and vendor facts. Do not fetch /products/search, /products/browse, /products with a query string, or every stall URL.
 
 Do not crawl /admin, /account, or /auth.
