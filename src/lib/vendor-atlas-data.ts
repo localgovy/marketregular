@@ -13,8 +13,7 @@ import {
   listProductPhotos,
   productPhoto,
 } from "@/lib/data/product-photos";
-import { menuCategoryLabel } from "@/lib/data/product-search";
-import { FIND_CATEGORIES, FIND_PAGES } from "@/data/find-pages";
+import { FIND_PAGES } from "@/data/find-pages";
 import { DIRECTORY_REVALIDATE_SECONDS } from "@/lib/directory-cache";
 import { FIND_AREAS, sortTagsForDisplay } from "@/lib/find-paths";
 import { listingMarkSrc } from "@/lib/format";
@@ -32,7 +31,11 @@ import {
   orderedSectionNames,
   stallCompareLabel,
 } from "@/lib/vendor-atlas-match";
-import { vendorProductTags } from "@/lib/vendor-tags";
+import {
+  categoryIdsForVendor,
+  categoryLabel as labelForCategory,
+  vendorSummaryLine,
+} from "@/lib/vendor-category";
 import type {
   FloorItem,
   Market,
@@ -52,8 +55,8 @@ export type VendorAtlasMenuItem = {
   season: string | null;
   dietary: string[];
   imageUrl: string | null;
-  productCategory: string;
-  productCategoryLabel: string;
+  productCategory: string | null;
+  productCategoryLabel: string | null;
   productSlug: string | null;
   compareHref: string;
   compareLabel: string;
@@ -109,8 +112,8 @@ export type VendorAtlasPeer = {
   ratingAvg: number | null;
   reviewCount: number;
   badge: "Selling now" | "Later today" | "Selling this weekend" | "On the schedule";
-  primaryCategoryId: string;
-  primaryCategoryLabel: string;
+  primaryCategoryId: string | null;
+  primaryCategoryLabel: string | null;
   photoUrl: string | null;
   photoAlt: string | null;
   sharedMarketName: string | null;
@@ -167,8 +170,8 @@ export type VendorAtlasData = {
     openNow: boolean;
     sellingToday: boolean;
     nextSessionSummary: string | null;
-    primaryCategoryId: string;
-    primaryCategoryLabel: string;
+    primaryCategoryId: string | null;
+    primaryCategoryLabel: string | null;
     secondaryCategoryLabel: string | null;
     bannerPhoto: { url: string; alt: string } | null;
     contact: {
@@ -189,27 +192,6 @@ export type VendorAtlasData = {
   feed: FloorItem[];
   geoMarkets: GeoMarket[];
   gateStalls: StallPick[];
-};
-
-const TAG_TO_CATEGORY: Record<string, string> = {
-  bakery: "bread-and-bakery",
-  bread: "bread-and-bakery",
-  sweets: "pies-and-sweets",
-  "prepared-food": "prepared-foods",
-  produce: "vegetables",
-  organic: "vegetables",
-  fruit: "apples-and-fruit",
-  meat: "meat-and-turkey",
-  poultry: "meat-and-turkey",
-  seafood: "seafood",
-  eggs: "eggs",
-  cheese: "cheese-and-dairy",
-  dairy: "cheese-and-dairy",
-  honey: "honey",
-  maple: "maple",
-  preserves: "preserves-and-sauces",
-  coffee: "coffee-and-tea",
-  tea: "coffee-and-tea",
 };
 
 function inferNeighbourhood(market: Pick<Market, "slug" | "city">): string {
@@ -242,14 +224,6 @@ function fallbackSharedContext(): SharedVendorAtlasContext {
     schedulesByMarketId: new Map(),
     photos: EMPTY_PRODUCT_PHOTOS,
   };
-}
-
-function categoryFromTags(name: string, tags: string[] | undefined) {
-  for (const tag of vendorProductTags(name, tags)) {
-    const category = TAG_TO_CATEGORY[tag];
-    if (category) return category;
-  }
-  return null;
 }
 
 /**
@@ -336,12 +310,8 @@ export async function buildVendorAtlasData({
   } = ctx;
   const now = new Date(nowMs);
 
-  // Determine fallback categories from vendor tags and name
-  const vendorTags = vendorProductTags(resolvedVendor.name, resolvedVendor.tags);
-  const tagCategories = [
-    ...new Set(vendorTags.map((t) => TAG_TO_CATEGORY[t]).filter((c): c is string => Boolean(c))),
-  ];
-  const fallbackVendorCategory = tagCategories[0] ?? "vegetables";
+  // Tags name a category only when the map has one. Nothing else fills the gap.
+  const tagCategories = categoryIdsForVendor(resolvedVendor.name, resolvedVendor.tags);
 
   const liveSalesEnabled = VENDOR_SALES_OPEN && stripeChargesConfigured();
 
@@ -350,21 +320,22 @@ export async function buildVendorAtlasData({
     const rawCategory = item.product_category ?? null;
     const rawSlug = item.product_slug ?? null;
     const matchedFindPage = matchFindPageByName(item.name, rawSlug);
+    const shortName = item.name.split("(")[0]?.trim() || item.name;
 
-    const productCategory =
-      rawCategory ?? matchedFindPage?.category ?? fallbackVendorCategory;
-    const productCategoryLabel =
-      menuCategoryLabel(productCategory) ??
-      FIND_CATEGORIES.find((c) => c.id === productCategory)?.label ??
-      "Market goods";
+    const productCategory = rawCategory ?? matchedFindPage?.category ?? null;
+    const productCategoryLabel = productCategory ? labelForCategory(productCategory) : null;
 
     const productSlug = rawSlug ?? matchedFindPage?.matchSlugs[0] ?? null;
     const compareHref = matchedFindPage
       ? `/find/${matchedFindPage.slug}`
-      : `/products?aisle=${encodeURIComponent(productCategory)}&q=${encodeURIComponent(item.name.split("(")[0]?.trim() || item.name)}`;
+      : productCategory
+        ? `/products?aisle=${encodeURIComponent(productCategory)}&q=${encodeURIComponent(shortName)}`
+        : `/products?q=${encodeURIComponent(shortName)}`;
     const compareLabel = matchedFindPage
       ? stallCompareLabel(matchedFindPage.vendors, matchedFindPage.term)
-      : `Compare in ${productCategoryLabel.toLowerCase()}`;
+      : productCategoryLabel
+        ? `Compare in ${productCategoryLabel.toLowerCase()}`
+        : `Find ${shortName}`;
     const compareVendorsCount = matchedFindPage?.vendors ?? null;
 
     const alcohol = reservesAtStall(rawCategory, item.contains_alcohol === true);
@@ -376,7 +347,7 @@ export async function buildVendorAtlasData({
     const delivery = false;
 
     const namedSection = item.menu_section?.trim() || null;
-    const section = namedSection || productCategoryLabel;
+    const section = namedSection || productCategoryLabel || "Menu";
     const sectionOrder = namedSection
       ? typeof item.menu_section_order === "number"
         ? item.menu_section_order
@@ -398,7 +369,9 @@ export async function buildVendorAtlasData({
       compareHref,
       compareLabel,
       compareVendorsCount,
-      categoryHref: `/products?aisle=${encodeURIComponent(productCategory)}`,
+      categoryHref: productCategory
+        ? `/products?aisle=${encodeURIComponent(productCategory)}`
+        : compareHref,
       priceCents,
       canBuy,
       canReserve,
@@ -417,60 +390,51 @@ export async function buildVendorAtlasData({
     ...new Set(menus.flatMap((item) => item.dietary.map((d) => d.trim())).filter(Boolean)),
   ];
 
-  // Build category counts from menu items or vendor specialty tags
+  // Menu rows first. Tags fill in only when no row named a category.
   const categoryCounts = new Map<string, number>();
   for (const item of menus) {
+    if (!item.productCategory) continue;
     categoryCounts.set(
       item.productCategory,
       (categoryCounts.get(item.productCategory) ?? 0) + 1,
     );
   }
   if (categoryCounts.size === 0) {
-    if (tagCategories.length > 0) {
-      for (const cat of tagCategories.slice(0, 3)) {
-        categoryCounts.set(cat, 0);
-      }
-    } else {
-      categoryCounts.set(fallbackVendorCategory, 0);
+    for (const cat of tagCategories.slice(0, 3)) {
+      categoryCounts.set(cat, 0);
     }
   }
 
   const sortedCategoryEntries = [...categoryCounts.entries()].sort(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
   );
-  const primaryCategoryId = sortedCategoryEntries[0]?.[0] ?? fallbackVendorCategory;
-  const primaryCategoryLabel =
-    menuCategoryLabel(primaryCategoryId) ??
-    FIND_CATEGORIES.find((c) => c.id === primaryCategoryId)?.label ??
-    "Market vendor";
+  const primaryCategoryId = sortedCategoryEntries[0]?.[0] ?? null;
+  const primaryCategoryLabel = primaryCategoryId ? labelForCategory(primaryCategoryId) : null;
 
   const secondaryEntry = sortedCategoryEntries.find(([id]) => id !== primaryCategoryId);
-  const secondaryCategoryLabel = secondaryEntry
-    ? (menuCategoryLabel(secondaryEntry[0]) ??
-      FIND_CATEGORIES.find((c) => c.id === secondaryEntry[0])?.label ??
-      null)
-    : null;
+  const secondaryCategoryLabel = secondaryEntry ? labelForCategory(secondaryEntry[0]) : null;
 
   const orderedCategoryEntries = [
     ...sortedCategoryEntries.filter(([id]) => id === primaryCategoryId),
     ...sortedCategoryEntries.filter(([id]) => id !== primaryCategoryId),
   ];
 
-  const firstProductSlug =
-    menus.find((m) => m.productCategory === primaryCategoryId && m.productSlug)?.productSlug ??
-    menus.find((m) => m.productSlug)?.productSlug ??
-    FIND_PAGES.find((p) => p.category === primaryCategoryId && p.vendors > 0)?.slug ??
-    null;
-  const bannerPhotoObj = firstProductSlug
-    ? productPhoto(photos, firstProductSlug, primaryCategoryId)
-    : (photos.aisle[primaryCategoryId] ?? null);
+  const firstProductSlug = primaryCategoryId
+    ? (menus.find((m) => m.productCategory === primaryCategoryId && m.productSlug)?.productSlug ??
+      menus.find((m) => m.productSlug)?.productSlug ??
+      FIND_PAGES.find((p) => p.category === primaryCategoryId && p.vendors > 0)?.slug ??
+      null)
+    : null;
+  const bannerPhotoObj =
+    primaryCategoryId == null
+      ? null
+      : firstProductSlug
+        ? productPhoto(photos, firstProductSlug, primaryCategoryId)
+        : (photos.aisle[primaryCategoryId] ?? null);
 
   const categoryGuides: VendorAtlasCategoryGuide[] = orderedCategoryEntries.map(
     ([categoryId, count]) => {
-      const label =
-        menuCategoryLabel(categoryId) ??
-        FIND_CATEGORIES.find((c) => c.id === categoryId)?.label ??
-        "Product category";
+      const label = labelForCategory(categoryId);
       const matchingPages = FIND_PAGES.filter(
         (p) => p.category === categoryId && p.vendors > 0,
       ).slice(0, 6);
@@ -511,8 +475,8 @@ export async function buildVendorAtlasData({
     const fellowVendors: VendorAtlasFellowStall[] = rawFellows
       .map((st) => {
         const v = vendorById.get(st.id);
-        const catId = categoryFromTags(st.name, v?.tags) ?? "vegetables";
-        const categoryLabel = menuCategoryLabel(catId) ?? "Market vendor";
+        const catId = categoryIdsForVendor(st.name, v?.tags)[0] ?? null;
+        const categoryLabel = catId ? labelForCategory(catId) : "";
         const specialty = categoryLabel;
         return {
           slug: st.slug,
@@ -559,12 +523,14 @@ export async function buildVendorAtlasData({
   // Similar stalls in the same product category
   const vendorMarketSlugSet = new Set(markets.map((m) => m.slug));
 
-  const peerPhoto = photos.aisle[primaryCategoryId] ?? null;
-  const peerLabel = menuCategoryLabel(primaryCategoryId) ?? primaryCategoryLabel;
-  const rankedPeers = [...vendorById.values()]
-    .flatMap((vendor) => {
+  const peerPhoto = primaryCategoryId ? (photos.aisle[primaryCategoryId] ?? null) : null;
+  const peerLabel = primaryCategoryLabel;
+  const rankedPeers =
+    primaryCategoryId == null
+      ? []
+      : [...vendorById.values()].flatMap((vendor) => {
       if (vendor.slug === resolvedVendor.slug) return [];
-      if (categoryFromTags(vendor.name, vendor.tags) !== primaryCategoryId) return [];
+      if (categoryIdsForVendor(vendor.name, vendor.tags)[0] !== primaryCategoryId) return [];
       const stalls = stallsByVendorId.get(vendor.id);
       if (!stalls?.length) return [];
       const shared = stalls.find((stall) => {
@@ -613,9 +579,9 @@ export async function buildVendorAtlasData({
       reviewCount: vendor.review_count ?? 0,
       badge: "On the schedule",
       primaryCategoryId,
-      primaryCategoryLabel: peerLabel,
+      primaryCategoryLabel: peerLabel ?? "",
       photoUrl: peerPhoto?.url ?? null,
-      photoAlt: peerPhoto?.alt ?? peerLabel,
+      photoAlt: peerPhoto?.alt ?? peerLabel ?? "",
       sharedMarketName: sharedMarket?.name ?? null,
       sharedMarketSlug: sharedMarket?.slug ?? null,
       items: [],
@@ -623,14 +589,12 @@ export async function buildVendorAtlasData({
     };
   });
 
-  const summaryLine =
-    resolvedVendor.about?.trim() ||
-    (markets.length > 0
-      ? `${resolvedVendor.name} brings ${primaryCategoryLabel.toLowerCase()} and seasonal market goods to ${markets
-          .map((m) => m.name)
-          .slice(0, 2)
-          .join(" and ")}${markets.length > 2 ? `, and ${markets.length - 2} other Ontario farmers' ${markets.length - 2 === 1 ? "market" : "markets"}` : ""}.`
-      : `${resolvedVendor.name} is a Toronto & Ontario farmers' market vendor known for ${primaryCategoryLabel.toLowerCase()}.`);
+  const summaryLine = vendorSummaryLine({
+    name: resolvedVendor.name,
+    about: resolvedVendor.about,
+    categoryLabel: primaryCategoryLabel,
+    marketNames: markets.map((market) => market.name),
+  });
 
   return applyVendorClock({
     nowMs,

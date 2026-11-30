@@ -37,6 +37,8 @@ import {
 } from "@/lib/schedule";
 import { stallHall } from "@/lib/season-fold";
 import { upcomingByDay } from "@/lib/upcoming";
+import { menuCategoryLabel } from "@/lib/product-categories";
+import { TAG_TO_CATEGORY } from "@/lib/vendor-category";
 import { vendorProductTags } from "@/lib/vendor-tags";
 import {
   topVendorsThisWeek,
@@ -120,7 +122,7 @@ export type HomeAtlasNeighbourhoodCircuit = {
     name: string;
     slug: string;
     logoUrl: string | null;
-    specialty: string;
+    specialty: string | null;
     marketName: string;
   }>;
 };
@@ -173,7 +175,7 @@ export type HomeAtlasVendorSpotlight = {
   reviewCount: number;
   tags: string[];
   aisleIds: string[];
-  primaryAisleLabel: string;
+  primaryAisleLabel: string | null;
   /** Aisle or find-page picture for the card banner. Item rows carry their own pictures. */
   photoUrl: string | null;
   photoAlt: string | null;
@@ -671,14 +673,13 @@ export async function loadHomeAtlasData(): Promise<HomeAtlasSource> {
 
     if (!publishedMenu) {
       for (const tag of tags) {
-        const mapped = TAG_TO_AISLE_FALLBACK[tag];
-        if (!mapped) continue;
-        aisleSet.add(mapped.aisleId);
-        if (!primaryProductSlug) primaryProductSlug = mapped.slug;
+        const aisleId = TAG_TO_CATEGORY[tag];
+        if (!aisleId) continue;
+        aisleSet.add(aisleId);
+        const photoSlug = TAG_TO_AISLE_FALLBACK[tag]?.slug;
+        if (!primaryProductSlug && photoSlug) primaryProductSlug = photoSlug;
       }
     }
-
-    if (aisleSet.size === 0) aisleSet.add("vegetables");
 
     const spotMarkets: HomeAtlasVendorMarket[] = [];
     const seenMarketSlug = new Set<string>();
@@ -718,13 +719,17 @@ export async function loadHomeAtlasData(): Promise<HomeAtlasSource> {
           : "On the schedule";
 
     const aisleIds = [...aisleSet];
-    const primaryAisleId = aisleIds[0] ?? "vegetables";
-    const primaryAisleLabel = AISLE_LABEL_BY_ID[primaryAisleId] ?? "Market vendor";
+    const primaryAisleId = aisleIds[0] ?? null;
+    const primaryAisleLabel = primaryAisleId
+      ? (AISLE_LABEL_BY_ID[primaryAisleId] ?? menuCategoryLabel(primaryAisleId))
+      : null;
 
     // Resolve the single general product/category photo for this vendor card
-    const generalPhoto = primaryProductSlug
-      ? productPhoto(photos, primaryProductSlug, primaryAisleId)
-      : (photos.aisle[primaryAisleId] ?? null);
+    const generalPhoto = !primaryAisleId
+      ? null
+      : primaryProductSlug
+        ? productPhoto(photos, primaryProductSlug, primaryAisleId)
+        : (photos.aisle[primaryAisleId] ?? null);
 
     vendorSpotlightsAll.push({
       id: vendor.id,

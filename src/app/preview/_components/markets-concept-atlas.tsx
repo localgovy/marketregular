@@ -150,7 +150,7 @@ export function MarketsConceptAtlas({
         if (!v.markets.some((m) => matchingSlugs.has(m.slug))) return false;
       }
       if (needle) {
-        const hay = `${v.name} ${v.primaryAisleLabel} ${v.items.map((i) => i.name).join(" ")} ${v.markets.map((m) => m.name).join(" ")}`.toLowerCase();
+        const hay = `${v.name} ${v.primaryAisleLabel ?? ""} ${v.items.map((i) => i.name).join(" ")} ${v.markets.map((m) => m.name).join(" ")}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
@@ -536,7 +536,7 @@ export function MarketsConceptAtlas({
             {spotlightMarket ? (
               <div className="p-5">
                 <ProductPhotoFrame
-                  name={spotlightMarket.primaryCategoryLabel}
+                  name={spotlightMarket.primaryCategoryLabel || spotlightMarket.name}
                   photo={
                     spotlightMarket.bannerPhotoUrl
                       ? {

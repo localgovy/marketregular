@@ -35,6 +35,8 @@ import {
 } from "@/lib/schedule";
 import { stallHall } from "@/lib/season-fold";
 import { slimUpcomingGroups, upcomingByDay, type UpcomingGroup, type WeekListGroup } from "@/lib/upcoming";
+import { menuCategoryLabel } from "@/lib/product-categories";
+import { TAG_TO_CATEGORY } from "@/lib/vendor-category";
 import { vendorProductTags } from "@/lib/vendor-tags";
 import { topVendorsThisWeek, vendorsSellingToday, type VendorTodayRow, type VendorWeekPick } from "@/lib/vendor-week";
 import type { FloorItem, Market, MarketSchedule, Vendor } from "@/types/database";
@@ -105,7 +107,7 @@ export type PreviewNeighbourhoodCircuit = {
     name: string;
     slug: string;
     logoUrl: string | null;
-    specialty: string;
+    specialty: string | null;
     marketName: string;
     photoUrl: string | null;
   }>;
@@ -158,7 +160,7 @@ export type PreviewVendorSpotlight = {
   reviewCount: number;
   tags: string[];
   aisleIds: string[];
-  primaryAisleLabel: string;
+  primaryAisleLabel: string | null;
   photoUrl: string | null;
   photoAlt: string | null;
   badge: "Selling now" | "Later today" | "Selling this weekend" | "On the schedule";
@@ -582,14 +584,13 @@ export async function loadHomePreviewData(): Promise<HomePreviewData> {
 
     if (!publishedMenu) {
       for (const tag of tags) {
-        const mapped = TAG_TO_AISLE_FALLBACK[tag];
-        if (!mapped) continue;
-        aisleSet.add(mapped.aisleId);
-        if (!primaryProductSlug) primaryProductSlug = mapped.slug;
+        const aisleId = TAG_TO_CATEGORY[tag];
+        if (!aisleId) continue;
+        aisleSet.add(aisleId);
+        const photoSlug = TAG_TO_AISLE_FALLBACK[tag]?.slug;
+        if (!primaryProductSlug && photoSlug) primaryProductSlug = photoSlug;
       }
     }
-
-    if (aisleSet.size === 0) aisleSet.add("vegetables");
 
     const spotMarkets: PreviewVendorSpotlightMarket[] = [];
     const seenMarketSlug = new Set<string>();
@@ -629,11 +630,15 @@ export async function loadHomePreviewData(): Promise<HomePreviewData> {
           : "On the schedule";
 
     const aisleIds = [...aisleSet];
-    const primaryAisleId = aisleIds[0] ?? "vegetables";
-    const primaryAisleLabel = AISLE_LABEL_BY_ID[primaryAisleId] ?? "Market vendor";
-    const generalPhoto = primaryProductSlug
-      ? productPhoto(photos, primaryProductSlug, primaryAisleId)
-      : (photos.aisle[primaryAisleId] ?? null);
+    const primaryAisleId = aisleIds[0] ?? null;
+    const primaryAisleLabel = primaryAisleId
+      ? (AISLE_LABEL_BY_ID[primaryAisleId] ?? menuCategoryLabel(primaryAisleId))
+      : null;
+    const generalPhoto = !primaryAisleId
+      ? null
+      : primaryProductSlug
+        ? productPhoto(photos, primaryProductSlug, primaryAisleId)
+        : (photos.aisle[primaryAisleId] ?? null);
     const vendorPhotoUrl = generalPhoto?.url ?? null;
     const vendorPhotoAlt = generalPhoto?.alt ?? primaryAisleLabel;
 

@@ -344,6 +344,7 @@ export function VendorConceptAtlas({
             />
             <span>{vendor.badge}</span>
           </span>
+          {vendor.primaryAisleId && vendor.primaryAisleLabel ? (
           <Link
             href={`/products?aisle=${encodeURIComponent(vendor.primaryAisleId)}`}
             className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
@@ -351,6 +352,7 @@ export function VendorConceptAtlas({
             <span>Compare {vendor.primaryAisleLabel.toLowerCase()} vendors</span>
             <CaretRightMark className="size-3.5" />
           </Link>
+          ) : null}
         </div>
       </div>
 
@@ -371,9 +373,9 @@ export function VendorConceptAtlas({
                 />
                 <div className="min-w-0 flex-1">
                   <p className="type-kicker text-primary-foreground/90">
-                    {vendor.primaryAisleLabel}
-                    {vendor.secondaryAisleLabel ? ` · ${vendor.secondaryAisleLabel}` : ""} ·
-                    Toronto market vendor
+                    {vendor.primaryAisleLabel
+                      ? `${vendor.primaryAisleLabel}${vendor.secondaryAisleLabel ? ` · ${vendor.secondaryAisleLabel}` : ""} · Toronto market vendor`
+                      : "Toronto market vendor"}
                   </p>
                   <h1 className="mt-1 text-primary-foreground">
                     <VerifiedName slug={vendor.slug} name={vendor.name} />
@@ -453,7 +455,7 @@ export function VendorConceptAtlas({
 
             <div className="p-5">
               <ProductPhotoFrame
-                name={vendor.primaryAisleLabel}
+                name={vendor.primaryAisleLabel ?? vendor.name}
                 photo={vendor.bannerPhoto}
                 className="aspect-[16/9] w-full border border-border"
               />
@@ -1038,9 +1040,12 @@ export function VendorConceptAtlas({
           <div>
             <p className="type-kicker text-primary">More vendors to explore</p>
             <h2 className="mt-0.5">
-              Other vendors known for {vendor.primaryAisleLabel.toLowerCase()}
+              {vendor.primaryAisleLabel
+                ? `Other vendors known for ${vendor.primaryAisleLabel.toLowerCase()}`
+                : "Other vendors at these markets"}
             </h2>
           </div>
+          {vendor.primaryAisleId && vendor.primaryAisleLabel ? (
           <Link
             href={`/products?aisle=${encodeURIComponent(vendor.primaryAisleId)}`}
             className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
@@ -1048,6 +1053,7 @@ export function VendorConceptAtlas({
             <span>Browse all {vendor.primaryAisleLabel.toLowerCase()} vendors</span>
             <CaretRightMark className="size-3.5" />
           </Link>
+          ) : null}
         </div>
 
         <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -1100,13 +1106,13 @@ export function VendorConceptAtlas({
                   <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 border-b border-border bg-card px-4 py-2.5">
                     <Link href={`/vendors/${peer.slug}`} className="block">
                       <ProductPhotoFrame
-                        name={peer.primaryAisleLabel}
+                        name={peer.primaryAisleLabel ?? peer.name}
                         decorative
                         photo={
                           peer.photoUrl
                             ? {
                                 url: peer.photoUrl,
-                                alt: peer.photoAlt ?? peer.primaryAisleLabel,
+                                alt: peer.photoAlt ?? peer.primaryAisleLabel ?? peer.name,
                               }
                             : null
                         }
