@@ -17,3 +17,12 @@ export function productsBrowsePath(aisle: string | null, sort: CatalogueSort) {
 export function productsBrowseHref(aisle: string | null, sort: CatalogueSort) {
   return productsBrowsePath(aisle, sort);
 }
+
+/** A products URL whose only filters are aisle and sort. */
+export function isCatalogueBrowseUrl(url: URL) {
+  if (url.pathname !== "/products") return false;
+  for (const key of url.searchParams.keys()) {
+    if (key !== "aisle" && key !== "sort") return false;
+  }
+  return true;
+}

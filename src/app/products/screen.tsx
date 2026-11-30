@@ -1,6 +1,5 @@
 import { permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
-import type { CatalogueCard } from "@/components/product-catalogue";
 import { ProductsAtlas } from "@/components/products-atlas";
 import { productPhoto } from "@/lib/data/product-photos";
 import { listMarkets } from "@/lib/data/catalog";
@@ -14,15 +13,11 @@ import { copyText, siteCopy } from "@/content/site-copy";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import { parseCatalogueSort, type CatalogueSort } from "@/lib/product-browse-href";
 import {
-  BREAKFAST_ID,
-  BREAKFAST_SLUGS,
   canonicalProductPath,
   catalogueAisles,
-  catalogueHeading,
-  filterCatalogue,
   liveFindPages,
   parseAisle,
-  sortCatalogue,
+  type BrowseGuide,
 } from "@/lib/product-catalogue";
 import { torontoWeekday } from "@/lib/product-sort";
 import { loadProductsHubContext } from "@/lib/products-atlas-data";
@@ -172,25 +167,14 @@ export async function ProductsScreen({
   const today = torontoWeekday();
   const live = liveFindPages();
   const aisles = catalogueAisles(live);
-  const heading = catalogueHeading(aisleId);
-
-  const cards: CatalogueCard[] = sortCatalogue(filterCatalogue(live, aisleId), catalogueSort, aisleId).map(
-    (page) => {
-      const photo = productPhoto(photos, page.slug, page.category);
-      return {
-        term: page.term,
-        slug: page.slug,
-        imageUrl: photo?.url ?? null,
-        imageAlt: photo?.alt ?? null,
-      };
-    },
-  );
-
-  const choices = [
-    { id: null, label: "All products", count: live.length },
-    { id: BREAKFAST_ID, label: "Breakfast staples", count: BREAKFAST_SLUGS.length },
-    ...aisles.map((item) => ({ id: item.id, label: item.label, count: item.pages.length })),
-  ];
+  const guides: BrowseGuide[] = live.map((page) => {
+    const photo = productPhoto(photos, page.slug, page.category);
+    return {
+      ...page,
+      imageUrl: photo?.url ?? null,
+      imageAlt: photo?.alt ?? null,
+    };
+  });
 
   return (
     <ProductsAtlas
@@ -205,10 +189,8 @@ export async function ProductsScreen({
       halls={halls}
       products={products}
       shops={shops}
+      guides={guides}
       aisles={aisles}
-      cards={cards}
-      choices={choices}
-      heading={heading}
       aislePhotos={photos.aisle}
       census={census}
       renderedAt={renderedAt}

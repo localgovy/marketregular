@@ -8,6 +8,7 @@ import {
   canonicalBrowsePath,
   canonicalProductPath,
   catalogueAisles,
+  catalogueSpotlightView,
   filterCatalogue,
   liveFindPages,
   parseAisle,
@@ -125,4 +126,30 @@ test("an unknown aisle is ignored and every live aisle has a page", () => {
   const drinks = aisles.find((aisle) => aisle.id === "beverages");
   assert.ok(drinks?.pages.some((page) => page.slug === "juices-toronto"));
   assert.ok(aisles.every((aisle) => aisle.pages.length > 0));
+});
+
+test("alcohol spotlight lists wine and beer without leaving the catalogue", () => {
+  const guides = live.map((page) => ({ ...page, imageUrl: null, imageAlt: null }));
+  const aisles = catalogueAisles(live);
+  const alcohol = catalogueSpotlightView({
+    guides,
+    aisles,
+    aisle: "alcohol",
+    aislePhotos: {},
+  });
+  assert.equal(alcohol.label, "Alcohol");
+  assert.equal(alcohol.blurb, "Wine and beer");
+  assert.deepEqual(
+    alcohol.topGuides.map((guide) => guide.slug),
+    ["wine-toronto", "beer-toronto"],
+  );
+  const cuisine = catalogueSpotlightView({
+    guides,
+    aisles,
+    aisle: "cuisine",
+    aislePhotos: {},
+  });
+  assert.equal(cuisine.label, "Featured market products");
+  assert.equal(filterCatalogue(guides, "alcohol").length, 2);
+  assert.ok(filterCatalogue(guides, null).length > filterCatalogue(guides, "alcohol").length);
 });

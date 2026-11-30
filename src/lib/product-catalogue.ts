@@ -189,8 +189,8 @@ export function splitAisles(aisles: CatalogueAisle[]) {
   };
 }
 
-export function filterCatalogue(pages: CataloguePage[], aisle: string | null) {
-  if (!aisle) return pages;
+export function filterCatalogue<T extends CataloguePage>(pages: readonly T[], aisle: string | null): T[] {
+  if (!aisle) return [...pages];
   if (aisle === BREAKFAST_ID) {
     const wanted = new Set<string>(BREAKFAST_SLUGS);
     return pages.filter((page) => wanted.has(page.slug));
@@ -203,7 +203,11 @@ const AISLE_FEATURED_LEADS: Partial<Record<string, string>> = {
   "bread-and-bakery": "bread-toronto",
 };
 
-export function sortCatalogue(pages: CataloguePage[], sort: CatalogueSort, aisle: string | null = null) {
+export function sortCatalogue<T extends CataloguePage>(
+  pages: readonly T[],
+  sort: CatalogueSort,
+  aisle: string | null = null,
+): T[] {
   if (sort === "name") {
     return [...pages].sort((a, b) => a.term.localeCompare(b.term, "en-CA"));
   }
@@ -221,7 +225,7 @@ export function sortCatalogue(pages: CataloguePage[], sort: CatalogueSort, aisle
   const index = sorted.findIndex((page) => page.slug === lead);
   if (index <= 0) return sorted;
   const [page] = sorted.splice(index, 1);
-  sorted.unshift(page);
+  if (page) sorted.unshift(page);
   return sorted;
 }
 
@@ -237,5 +241,82 @@ export function catalogueHeading(aisle: string | null) {
   return {
     title: label,
     blurb: line && line !== label ? line : "Vendors that list it, and the markets where they set up.",
+  };
+}
+
+export type BrowseGuide = CataloguePage & {
+  imageUrl: string | null;
+  imageAlt: string | null;
+};
+
+export type CatalogueSpotlightView = {
+  label: string;
+  blurb: string;
+  guideCount: number;
+  vendorCount: number;
+  photo: { url: string; alt: string } | null;
+  topGuides: Array<{
+    term: string;
+    slug: string;
+    vendors: number;
+    photoUrl: string | null;
+  }>;
+};
+
+const BREAKFAST_BLURB =
+  "Fresh-baked sourdough, free-run farm eggs, raw Ontario honey, small-batch coffee, and wood-fired maple syrup.";
+const ALL_SPOTLIGHT_BLURB =
+  "Compare what Toronto market vendors grow, bake, and prepare — with listed prices, vendor ratings, and weekly market hours.";
+
+/** Spotlight copy for one aisle. Attribute aisles stay on the default plate. */
+export function catalogueSpotlightView(input: {
+  guides: readonly BrowseGuide[];
+  aisles: readonly CatalogueAisle[];
+  aisle: string | null;
+  aislePhotos: Readonly<Record<string, { url: string; alt: string }>>;
+}): CatalogueSpotlightView {
+  const aisleObj =
+    input.aisle && input.aisle !== BREAKFAST_ID
+      ? input.aisles.find((item) => item.id === input.aisle) ?? null
+      : null;
+  const bySlug = new Map(input.guides.map((guide) => [guide.slug, guide]));
+  const pages = !input.aisle
+    ? input.guides.slice(0, 8)
+    : input.aisle === BREAKFAST_ID
+      ? input.guides.filter((guide) => (BREAKFAST_SLUGS as readonly string[]).includes(guide.slug))
+      : aisleObj
+        ? aisleObj.pages.flatMap((page) => {
+            const guide = bySlug.get(page.slug);
+            return guide ? [guide] : [];
+          })
+        : input.guides.slice(0, 8);
+  const lead = pages[0];
+  const aislePhoto = aisleObj ? input.aislePhotos[aisleObj.id] : undefined;
+  const photo =
+    aislePhoto ??
+    (lead?.imageUrl ? { url: lead.imageUrl, alt: lead.imageAlt ?? lead.term } : null);
+  return {
+    label:
+      input.aisle === BREAKFAST_ID
+        ? "Breakfast staples"
+        : aisleObj
+          ? aisleObj.label
+          : "Featured market products",
+    blurb:
+      input.aisle === BREAKFAST_ID
+        ? BREAKFAST_BLURB
+        : aisleObj
+          ? aisleObj.line ||
+            `Compare ${aisleObj.label.toLowerCase()} across Toronto farmers' markets.`
+          : ALL_SPOTLIGHT_BLURB,
+    guideCount: pages.length,
+    vendorCount: pages.reduce((sum, page) => sum + page.vendors, 0),
+    photo,
+    topGuides: pages.slice(0, 6).map((page) => ({
+      term: page.term.replace(/^General\s+/i, ""),
+      slug: page.slug,
+      vendors: page.vendors,
+      photoUrl: page.imageUrl,
+    })),
   };
 }

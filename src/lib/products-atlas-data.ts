@@ -21,15 +21,21 @@ import {
   type FindVendor,
 } from "@/lib/data/product-search";
 import { FIND_CATEGORIES, type FindPage } from "@/data/find-pages";
-import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG } from "@/lib/directory-cache";
+import {
+  DIRECTORY_CACHE_BUDGET,
+  DIRECTORY_DATA_REVALIDATE_SECONDS,
+  DIRECTORY_TAG,
+  serializedBytes,
+} from "@/lib/directory-cache";
 import { weekdayInToronto } from "@/lib/find-paths";
 import { listingMarkSrc } from "@/lib/format";
 import { LAUNCH_CITY } from "@/lib/launch";
 import {
   BREAKFAST_ID,
-  BREAKFAST_SLUGS,
   catalogueAisles,
+  catalogueSpotlightView,
   liveFindPages,
+  type BrowseGuide,
 } from "@/lib/product-catalogue";
 import { knownPrice, sortFindVendors, torontoWeekday } from "@/lib/product-sort";
 import { isMarketOpen } from "@/lib/schedule";
@@ -228,7 +234,7 @@ const TAG_TO_AISLE_PREVIEW: Record<
   },
 };
 
-async function buildProductsHubContext(activeAisle: string | null) {
+async function buildProductsHubBase() {
   const [markets, vendors, stalls, schedules, photos, census] = await Promise.all([
     listMarkets(),
     listVendors(),
@@ -351,65 +357,6 @@ async function buildProductsHubContext(activeAisle: string | null) {
     }
   }
 
-  const activeAisleObj =
-    activeAisle && activeAisle !== BREAKFAST_ID
-      ? aisles.find((a) => a.id === activeAisle) ?? null
-      : null;
-
-  const spotlightPages =
-    activeAisle === BREAKFAST_ID
-      ? live.filter((p) => (BREAKFAST_SLUGS as readonly string[]).includes(p.slug))
-      : activeAisleObj
-        ? activeAisleObj.pages
-        : live.slice(0, 8);
-
-  const spotlightId = activeAisle ?? "all";
-  const spotlightLabel =
-    activeAisle === BREAKFAST_ID
-      ? "Breakfast staples"
-      : activeAisleObj
-        ? activeAisleObj.label
-        : "Featured market products";
-  const spotlightBlurb =
-    activeAisle === BREAKFAST_ID
-      ? "Fresh-baked sourdough, free-run farm eggs, raw Ontario honey, small-batch coffee, and wood-fired maple syrup."
-      : activeAisleObj
-        ? activeAisleObj.line ||
-          `Compare ${activeAisleObj.label.toLowerCase()} across Toronto farmers' markets.`
-        : "Compare what Toronto market vendors grow, bake, and prepare — with listed prices, vendor ratings, and weekly market hours.";
-
-  const leadSlug = spotlightPages[0]?.slug ?? "sourdough-toronto";
-  const leadCategory = spotlightPages[0]?.category ?? "bread-and-bakery";
-  const heroPhoto =
-    (activeAisleObj ? photos.aisle[activeAisleObj.id] : null) ??
-    productPhoto(photos, leadSlug, leadCategory);
-
-  const featuredStallsForSpotlight: ProductsAtlasStallPreview[] =
-    activeAisle && activeAisle !== BREAKFAST_ID && stallsByAisle[activeAisle]?.length
-      ? stallsByAisle[activeAisle]!
-      : allPreviews.slice(0, 4);
-
-  const totalVendorsInSpotlight = spotlightPages.reduce((sum, p) => sum + p.vendors, 0);
-
-  const spotlight: ProductsAtlasSpotlight = {
-    id: spotlightId,
-    label: spotlightLabel,
-    blurb: spotlightBlurb,
-    photo: heroPhoto,
-    guideCount: spotlightPages.length,
-    vendorCount: totalVendorsInSpotlight,
-    topGuides: spotlightPages.slice(0, 6).map((p) => {
-      const pPhoto = productPhoto(photos, p.slug, p.category);
-      return {
-        term: p.term.replace(/^General\s+/i, ""),
-        slug: p.slug,
-        vendors: p.vendors,
-        photoUrl: pPhoto?.url ?? null,
-      };
-    }),
-    featuredStalls: featuredStallsForSpotlight,
-  };
-
   const stallsByMarketWeekday = new Map<string, number[]>();
   for (const stall of stalls) {
     const counts = stallsByMarketWeekday.get(stall.market_id) ?? [0, 0, 0, 0, 0, 0, 0];
@@ -437,7 +384,6 @@ async function buildProductsHubContext(activeAisle: string | null) {
     openNowCount,
     sellingTodayCount: sellingTodayRaw.length,
     photos,
-    spotlight,
     stallsByAisle,
     featuredStalls: allPreviews.slice(0, 18),
     renderedAt: Date.now(),
@@ -445,15 +391,57 @@ async function buildProductsHubContext(activeAisle: string | null) {
   };
 }
 
+type ProductsHubBase = Awaited<ReturnType<typeof buildProductsHubBase>>;
+
+type ProductsHubCacheEntry = { ok: true; base: ProductsHubBase } | { ok: false };
+
 const loadCachedProductsHub = unstable_cache(
-  async (activeAisle: string) => buildProductsHubContext(activeAisle || null),
-  ["products-hub-v3"],
+  async (): Promise<ProductsHubCacheEntry> => {
+    const base = await buildProductsHubBase();
+    if (serializedBytes(base) > DIRECTORY_CACHE_BUDGET) return { ok: false };
+    return { ok: true, base };
+  },
+  ["products-hub-v4"],
   { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] },
 );
 
-/** Aisle shells are shared. Search queries must not rebuild this on every hit. */
+function spotlightForHub(base: ProductsHubBase, activeAisle: string | null): ProductsAtlasSpotlight {
+  const live = liveFindPages();
+  const guides: BrowseGuide[] = live.map((page) => {
+    const photo = productPhoto(base.photos, page.slug, page.category);
+    return {
+      ...page,
+      imageUrl: photo?.url ?? null,
+      imageAlt: photo?.alt ?? null,
+    };
+  });
+  const view = catalogueSpotlightView({
+    guides,
+    aisles: catalogueAisles(live),
+    aisle: activeAisle,
+    aislePhotos: base.photos.aisle,
+  });
+  const featuredStalls =
+    activeAisle && activeAisle !== BREAKFAST_ID && base.stallsByAisle[activeAisle]?.length
+      ? base.stallsByAisle[activeAisle]!
+      : base.featuredStalls.slice(0, 4);
+  return {
+    id: activeAisle ?? "all",
+    label: view.label,
+    blurb: view.blurb,
+    photo: view.photo,
+    guideCount: view.guideCount,
+    vendorCount: view.vendorCount,
+    topGuides: view.topGuides,
+    featuredStalls,
+  };
+}
+
+/** One shared hub. The aisle only changes the spotlight, after the cache read. */
 export async function loadProductsHubContext(activeAisle: string | null) {
-  return loadCachedProductsHub(activeAisle ?? "");
+  const entry = await loadCachedProductsHub();
+  const base = entry.ok ? entry.base : await buildProductsHubBase();
+  return { ...base, spotlight: spotlightForHub(base, activeAisle) };
 }
 
 export async function loadFindProductAtlasData(

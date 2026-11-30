@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { countLabel } from "@/lib/format";
@@ -9,9 +9,6 @@ import { cn } from "@/lib/utils";
 
 const FIRST = 6;
 const MORE = 9;
-
-/** Survives a remount when a category click swaps the products page. */
-let catalogueHasMounted = false;
 
 export type CatalogueCard = {
   term: string;
@@ -37,6 +34,7 @@ export function ProductCatalogue({
   sort,
   title,
   blurb,
+  onSort,
 }: {
   pages: CatalogueCard[];
   choices: AisleChoice[];
@@ -44,41 +42,11 @@ export function ProductCatalogue({
   sort: CatalogueSort;
   title: string;
   blurb: string;
+  onSort: (sort: CatalogueSort) => void;
 }) {
-  const [limit, setLimit] = useState(FIRST);
+  const [shownWindow, setShownWindow] = useState({ aisle, sort, limit: FIRST });
+  const limit = shownWindow.aisle === aisle && shownWindow.sort === sort ? shownWindow.limit : FIRST;
   const shown = pages.slice(0, limit);
-
-  useEffect(() => {
-    setLimit(FIRST);
-    let alive = true;
-    let timer = 0;
-    const frame = requestAnimationFrame(() => {
-      if (!alive) return;
-      const openOnCatalogue = aisle != null || window.location.hash === "#products";
-      if (!catalogueHasMounted && !openOnCatalogue) {
-        catalogueHasMounted = true;
-        return;
-      }
-      catalogueHasMounted = true;
-      const node = document.getElementById("catalogue-heading");
-      if (!node) return;
-      const place = () => {
-        const current = document.getElementById("catalogue-heading");
-        if (!current) return;
-        const header = document.querySelector("header");
-        const offset = header?.getBoundingClientRect().bottom ?? 0;
-        const top = current.getBoundingClientRect().top + window.scrollY - offset;
-        window.scrollTo(0, Math.max(0, top));
-      };
-      place();
-      timer = window.setTimeout(place, 50);
-    });
-    return () => {
-      alive = false;
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, [aisle, sort]);
 
   return (
     <section id="products" className="mt-12 border-t border-border pt-6">
@@ -86,25 +54,21 @@ export function ProductCatalogue({
         <div className="min-w-0 lg:col-start-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
             <h2 id="catalogue-heading">{title}</h2>
-            <form action="/products" className="inline-flex items-baseline gap-1.5 text-sm text-muted-foreground">
-              {aisle ? <input type="hidden" name="aisle" value={aisle} /> : null}
-              <label>
-                <span>Sort by</span>{" "}
-                <select
-                  name="sort"
-                  aria-label="Sort by"
-                  defaultValue={sort}
-                  onChange={(event) => event.currentTarget.form?.requestSubmit()}
-                  className="bg-transparent font-medium text-foreground"
-                >
+            <label className="inline-flex items-baseline gap-1.5 text-sm text-muted-foreground">
+              <span>Sort by</span>{" "}
+              <select
+                aria-label="Sort by"
+                value={sort}
+                onChange={(event) => onSort(event.target.value === "name" ? "name" : "featured")}
+                className="bg-transparent font-medium text-foreground"
+              >
                   {SORTS.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.label}
                     </option>
                   ))}
                 </select>
-              </label>
-            </form>
+            </label>
           </div>
           {blurb ? (
             <p className="mt-2 max-w-2xl text-base text-muted-foreground">{blurb}</p>
@@ -145,7 +109,7 @@ export function ProductCatalogue({
           {limit < pages.length ? (
             <button
               type="button"
-              onClick={() => setLimit((current) => current + MORE)}
+              onClick={() => setShownWindow({ aisle, sort, limit: limit + MORE })}
               className="mt-3 text-base font-medium hover:underline"
             >
               Show more
