@@ -188,7 +188,7 @@ export async function ProductsScreen({
 
   const choices = [
     { id: null, label: "All products", count: live.length },
-    { id: BREAKFAST_ID, label: "Breakfast", count: BREAKFAST_SLUGS.length },
+    { id: BREAKFAST_ID, label: "Breakfast staples", count: BREAKFAST_SLUGS.length },
     ...aisles.map((item) => ({ id: item.id, label: item.label, count: item.pages.length })),
   ];
 

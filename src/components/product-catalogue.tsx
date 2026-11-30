@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { countLabel } from "@/lib/format";
@@ -9,6 +9,9 @@ import { cn } from "@/lib/utils";
 
 const FIRST = 6;
 const MORE = 9;
+
+/** Survives a remount when a category click swaps the products page. */
+let catalogueHasMounted = false;
 
 export type CatalogueCard = {
   term: string;
@@ -45,12 +48,44 @@ export function ProductCatalogue({
   const [limit, setLimit] = useState(FIRST);
   const shown = pages.slice(0, limit);
 
+  useEffect(() => {
+    setLimit(FIRST);
+    let alive = true;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      if (!alive) return;
+      const openOnCatalogue = aisle != null || window.location.hash === "#products";
+      if (!catalogueHasMounted && !openOnCatalogue) {
+        catalogueHasMounted = true;
+        return;
+      }
+      catalogueHasMounted = true;
+      const node = document.getElementById("catalogue-heading");
+      if (!node) return;
+      const place = () => {
+        const current = document.getElementById("catalogue-heading");
+        if (!current) return;
+        const header = document.querySelector("header");
+        const offset = header?.getBoundingClientRect().bottom ?? 0;
+        const top = current.getBoundingClientRect().top + window.scrollY - offset;
+        window.scrollTo(0, Math.max(0, top));
+      };
+      place();
+      timer = window.setTimeout(place, 50);
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [aisle, sort]);
+
   return (
     <section id="products" className="mt-12 border-t border-border pt-6">
       <div className="grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8">
         <div className="min-w-0 lg:col-start-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-            <h2>{title}</h2>
+            <h2 id="catalogue-heading">{title}</h2>
             <form action="/products" className="inline-flex items-baseline gap-1.5 text-sm text-muted-foreground">
               {aisle ? <input type="hidden" name="aisle" value={aisle} /> : null}
               <label>
@@ -127,6 +162,8 @@ export function ProductCatalogue({
               <Link
                 key={choice.id ?? "all"}
                 href={productsBrowseHref(choice.id, sort)}
+                prefetch={false}
+                scroll={false}
                 aria-current={active ? "true" : undefined}
                 className={cn(
                   "text-base hover:underline",

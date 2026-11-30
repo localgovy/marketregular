@@ -1590,6 +1590,8 @@ export function MarketsFloor({
               ))}
               <Link
                 href={productsBrowseHref(category, "featured")}
+                prefetch={false}
+                scroll={false}
                 className="text-sm font-medium text-primary hover:underline"
               >
                 All {categoryLabel(category)}
