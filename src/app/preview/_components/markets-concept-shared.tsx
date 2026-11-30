@@ -327,7 +327,7 @@ export function AtlasMarketCard({
           <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 border-b border-border bg-card px-4 py-2.5">
             <Link href={`/markets/${market.slug}`} className="block">
               <ProductPhotoFrame
-                name={market.primaryCategoryLabel}
+                name={market.primaryCategoryLabel || market.name}
                 decorative
                 photo={
                   market.bannerPhotoUrl
@@ -348,10 +348,9 @@ export function AtlasMarketCard({
                     : "Local market vendors"}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {market.primaryCategoryLabel}
-                  {market.displayTags.length > 0
-                    ? ` · ${market.displayTags.slice(0, 2).join(", ")}`
-                    : ""}
+                  {[market.primaryCategoryLabel, market.displayTags.slice(0, 2).join(", ")]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
               {onInspect ? (
@@ -515,9 +514,11 @@ export function AtlasVendorDirectoryCard({
                     {vendor.badge}
                   </span>
                 )}
+                {vendor.primaryAisleLabel ? (
                 <span className="rounded bg-card px-2 py-0.5 text-sm font-medium text-muted-foreground ring-1 ring-border">
                   {vendor.primaryAisleLabel}
                 </span>
+                ) : null}
               </div>
             </div>
           </div>

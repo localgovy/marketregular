@@ -163,7 +163,7 @@ export function VendorConceptCatalogue({
   const [selectedSection, setSelectedSection] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeExplorerAisleId, setActiveExplorerAisleId] = useState<string>(
-    aisleGuides[0]?.id ?? vendor.primaryAisleId,
+    aisleGuides[0]?.id ?? vendor.primaryAisleId ?? "",
   );
 
   // Quick-order state
@@ -341,17 +341,19 @@ export function VendorConceptCatalogue({
           <div>
             <div className="flex items-center justify-between gap-2">
               <p className="type-kicker text-primary-foreground/85">Featured products</p>
-              <Link
-                href={`/products?aisle=${encodeURIComponent(vendor.primaryAisleId)}`}
-                className="text-sm font-medium text-primary-foreground underline decoration-primary-foreground/40 underline-offset-4 hover:decoration-primary-foreground"
-              >
-                {vendor.primaryAisleLabel} guide →
-              </Link>
+              {vendor.primaryAisleId && vendor.primaryAisleLabel ? (
+                <Link
+                  href={`/products?aisle=${encodeURIComponent(vendor.primaryAisleId)}`}
+                  className="text-sm font-medium text-primary-foreground underline decoration-primary-foreground/40 underline-offset-4 hover:decoration-primary-foreground"
+                >
+                  {vendor.primaryAisleLabel} guide →
+                </Link>
+              ) : null}
             </div>
 
             <div className="mt-3">
               <ProductPhotoFrame
-                name={vendor.primaryAisleLabel}
+                name={vendor.primaryAisleLabel ?? vendor.name}
                 photo={vendor.bannerPhoto}
                 className="aspect-[16/9] w-full rounded-xl ring-1 ring-primary-foreground/20"
               />

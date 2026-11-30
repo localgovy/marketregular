@@ -355,13 +355,15 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             />
             <span>{vendor.badge}</span>
           </span>
-          <Link
-            href={`/products?aisle=${encodeURIComponent(vendor.primaryCategoryId)}`}
-            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-          >
-            <span>Compare {vendor.primaryCategoryLabel.toLowerCase()} vendors</span>
-            <CaretRightMark className="size-3.5" />
-          </Link>
+          {vendor.primaryCategoryId && vendor.primaryCategoryLabel ? (
+            <Link
+              href={`/products?aisle=${encodeURIComponent(vendor.primaryCategoryId)}`}
+              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            >
+              <span>Compare {vendor.primaryCategoryLabel.toLowerCase()} vendors</span>
+              <CaretRightMark className="size-3.5" />
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -382,9 +384,17 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 />
                 <div className="min-w-0 flex-1">
                   <p className="type-kicker text-primary-foreground/90">
-                    {vendor.primaryCategoryLabel}
-                    {vendor.secondaryCategoryLabel ? ` · ${vendor.secondaryCategoryLabel}` : ""} ·{" "}
-                    {stallCopy.stallLine}
+                    {vendor.primaryCategoryLabel ? (
+                      <>
+                        {vendor.primaryCategoryLabel}
+                        {vendor.secondaryCategoryLabel
+                          ? ` · ${vendor.secondaryCategoryLabel}`
+                          : ""}{" "}
+                        · {stallCopy.stallLine}
+                      </>
+                    ) : (
+                      stallCopy.stallLine
+                    )}
                   </p>
                   <h1 className="mt-1 text-primary-foreground">
                     <VerifiedName slug={vendor.slug} name={vendor.name} />
@@ -431,7 +441,12 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
 
           {/* Bottom 2-Stamp Census Strip */}
           <div className="mt-6 border-t border-primary-foreground/15 pt-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div
+              className={cn(
+                "grid gap-3",
+                menus.length > 0 || categoryGuides.length > 0 ? "grid-cols-2" : "grid-cols-1",
+              )}
+            >
               {menus.length > 0 ? (
                 <div className="rounded-lg bg-primary-foreground/12 px-4 py-2.5">
                   <p className="type-census text-2xl text-primary-foreground">{menus.length}</p>
@@ -439,7 +454,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     Menu {menus.length === 1 ? "item" : "items"}
                   </p>
                 </div>
-              ) : (
+              ) : categoryGuides.length > 0 ? (
                 <div className="rounded-lg bg-primary-foreground/12 px-4 py-2.5">
                   <p className="type-census text-2xl text-primary-foreground">
                     {categoryGuides.length}
@@ -448,7 +463,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     Product {categoryGuides.length === 1 ? "category" : "categories"}
                   </p>
                 </div>
-              )}
+              ) : null}
               <div className="rounded-lg bg-primary-foreground/12 px-4 py-2.5">
                 <p className="type-census text-2xl text-primary-foreground">{markets.length}</p>
                 <p className="text-sm text-primary-foreground/85">
@@ -470,14 +485,20 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                   {stallCopy.productsAndMarkets}
                 </p>
               </div>
-              <span className="stall-chip-sm bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">
-                {menus.length > 0 ? stallCopy.publishedMenu : vendor.primaryCategoryLabel}
-              </span>
+              {menus.length > 0 ? (
+                <span className="stall-chip-sm bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">
+                  {stallCopy.publishedMenu}
+                </span>
+              ) : vendor.primaryCategoryLabel ? (
+                <span className="stall-chip-sm bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">
+                  {vendor.primaryCategoryLabel}
+                </span>
+              ) : null}
             </div>
 
             <div className="p-5">
               <ProductPhotoFrame
-                name={vendor.primaryCategoryLabel}
+                name={vendor.primaryCategoryLabel ?? vendor.name}
                 photo={vendor.bannerPhoto}
                 className="aspect-[16/9] w-full border border-border"
               />
@@ -517,6 +538,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             </div>
           </div>
 
+          {categoryGuides.length > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-receipt px-5 py-3 text-sm">
             <span className="font-medium text-muted-foreground">Product categories:</span>
             <div className="flex flex-wrap gap-1.5">
@@ -536,6 +558,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               ))}
             </div>
           </div>
+          ) : null}
         </div>
       </section>
 
@@ -754,12 +777,14 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                         <p className="text-base font-medium text-foreground">
                                           {item.name}
                                         </p>
-                                        <Link
-                                          href={item.categoryHref}
-                                          className="rounded bg-card px-2 py-0.5 text-sm font-medium text-muted-foreground ring-1 ring-border hover:text-foreground"
-                                        >
-                                          {item.productCategoryLabel}
-                                        </Link>
+                                        {item.productCategory && item.productCategoryLabel ? (
+                                          <Link
+                                            href={item.categoryHref}
+                                            className="rounded bg-card px-2 py-0.5 text-sm font-medium text-muted-foreground ring-1 ring-border hover:text-foreground"
+                                          >
+                                            {item.productCategoryLabel}
+                                          </Link>
+                                        ) : null}
                                         {item.season ? (
                                           <span className="text-sm text-muted-foreground">
                                             · {item.season}
@@ -848,20 +873,25 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     <p className="type-kicker text-primary">{stallCopy.specialtiesKicker}</p>
                     <h2 className="mt-0.5">{copyText(stallCopy.brings, { stall: vendor.name })}</h2>
                   </div>
-                  <Link
-                    href={`/products?aisle=${encodeURIComponent(vendor.primaryCategoryId)}`}
-                    className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                  >
-                    <span>{copyText(stallCopy.browseCategory, { category: vendor.primaryCategoryLabel.toLowerCase() })}</span>
-                    <CaretRightMark className="size-3.5" />
-                  </Link>
+                  {vendor.primaryCategoryId && vendor.primaryCategoryLabel ? (
+                    <Link
+                      href={`/products?aisle=${encodeURIComponent(vendor.primaryCategoryId)}`}
+                      className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                    >
+                      <span>{copyText(stallCopy.browseCategory, { category: vendor.primaryCategoryLabel.toLowerCase() })}</span>
+                      <CaretRightMark className="size-3.5" />
+                    </Link>
+                  ) : null}
                 </div>
 
                 <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-                  {vendor.summaryLine} Explore this vendor&apos;s product categories below or compare
-                  other {vendor.primaryCategoryLabel.toLowerCase()} vendors across Toronto markets.
+                  {vendor.summaryLine}
+                  {vendor.primaryCategoryLabel
+                    ? ` Explore this vendor's product categories below or compare other ${vendor.primaryCategoryLabel.toLowerCase()} vendors across Toronto markets.`
+                    : null}
                 </p>
 
+                {categoryGuides.length > 0 ? (
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   {categoryGuides.map((guide) => (
                     <div
@@ -912,6 +942,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     </div>
                   ))}
                 </div>
+                ) : null}
               </div>
             )}
           </section>
@@ -1062,12 +1093,14 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                   >
                                     {fellow.name}
                                   </Link>
-                                  <p className="text-sm text-muted-foreground">
-                                    {fellow.categoryLabel}
-                                    {formatStallNote(fellow.stall)
-                                      ? ` · ${formatStallNote(fellow.stall)}`
-                                      : ""}
-                                  </p>
+                                  {fellow.categoryLabel || formatStallNote(fellow.stall) ? (
+                                    <p className="text-sm text-muted-foreground">
+                                      {fellow.categoryLabel}
+                                      {fellow.categoryLabel && formatStallNote(fellow.stall)
+                                        ? ` · ${formatStallNote(fellow.stall)}`
+                                        : formatStallNote(fellow.stall)}
+                                    </p>
+                                  ) : null}
                                 </div>
                               </div>
                               <Link
@@ -1144,8 +1177,9 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
       </div>
 
       {/* Bottom Discovery Spread: Similar Stalls + Broad Product Guides */}
+      {similarVendors.length > 0 || categoryGuides.length > 0 ? (
       <section className="mt-10 bg-card p-5 ring-1 ring-board sm:p-6">
-        {similarVendors.length > 0 ? (
+        {similarVendors.length > 0 && vendor.primaryCategoryId && vendor.primaryCategoryLabel ? (
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-4">
             <div>
               <p className="type-kicker text-primary">{stallCopy.moreStalls}</p>
@@ -1195,9 +1229,11 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                         reviewCount={peer.reviewCount}
                       />
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <span className="stall-chip-sm bg-secondary px-2 py-0.5 text-sm font-medium text-foreground">
-                          {peer.primaryCategoryLabel}
-                        </span>
+                        {peer.primaryCategoryLabel ? (
+                          <span className="stall-chip-sm bg-secondary px-2 py-0.5 text-sm font-medium text-foreground">
+                            {peer.primaryCategoryLabel}
+                          </span>
+                        ) : null}
                         {peer.sharedMarketName ? (
                           <span className="text-sm text-primary">
                             · Also at {peer.sharedMarketName}
@@ -1214,13 +1250,13 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                   <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 border-b border-border bg-card px-4 py-2.5">
                     <Link href={`/vendors/${peer.slug}`} className="block">
                       <ProductPhotoFrame
-                        name={peer.primaryCategoryLabel}
+                        name={peer.primaryCategoryLabel || peer.name}
                         decorative
                         photo={
                           peer.photoUrl
                             ? {
                                 url: peer.photoUrl,
-                                alt: peer.photoAlt ?? peer.primaryCategoryLabel,
+                                alt: peer.photoAlt ?? peer.primaryCategoryLabel ?? peer.name,
                               }
                             : null
                         }
@@ -1305,6 +1341,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             </Link>
           </div>
 
+          {categoryGuides.length > 0 ? (
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {categoryGuides.slice(0, 3).map((guide) => (
               <div
@@ -1362,8 +1399,10 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               </div>
             ))}
           </div>
+          ) : null}
         </div>
       </section>
+      ) : null}
 
       {/* Shopper Notes & Reviews */}
       <section className="mt-8 bg-card p-5 ring-1 ring-board sm:p-6">

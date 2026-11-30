@@ -251,6 +251,7 @@ export function VendorConceptCounter({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <BackButton href={homeMarket ? `/markets/${homeMarket.slug}` : "/markets"} />
+          {vendor.primaryAisleId && vendor.primaryAisleLabel ? (
           <Link
             href={`/products?aisle=${encodeURIComponent(vendor.primaryAisleId)}`}
             className="inline-flex items-center gap-1.5 rounded-lg bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
@@ -258,6 +259,7 @@ export function VendorConceptCounter({
             <TagMark className="size-3.5 text-primary" />
             <span>{vendor.primaryAisleLabel}</span>
           </Link>
+          ) : null}
           {homeMarket ? (
             <Link
               href={`/markets/${homeMarket.slug}`}
@@ -391,7 +393,7 @@ export function VendorConceptCounter({
             {/* Visual Table Banner */}
             <div className="grid gap-4 rounded-xl bg-secondary/55 p-4 ring-1 ring-border sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-center">
               <ProductPhotoFrame
-                name={vendor.primaryAisleLabel}
+                name={vendor.primaryAisleLabel ?? vendor.name}
                 photo={vendor.bannerPhoto}
                 className="aspect-[16/10] w-full rounded-lg ring-1 ring-foreground/10"
               />
@@ -790,9 +792,12 @@ export function VendorConceptCounter({
                 <div>
                   <p className="type-kicker text-primary">More vendors to explore</p>
                   <h2 className="mt-0.5">
-                    Other vendors known for {vendor.primaryAisleLabel.toLowerCase()}
+                    {vendor.primaryAisleLabel
+                      ? `Other vendors known for ${vendor.primaryAisleLabel.toLowerCase()}`
+                      : "Other vendors at these markets"}
                   </h2>
                 </div>
+                {vendor.primaryAisleId && vendor.primaryAisleLabel ? (
                 <Link
                   href={`/products?aisle=${encodeURIComponent(vendor.primaryAisleId)}`}
                   className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
@@ -800,6 +805,7 @@ export function VendorConceptCounter({
                   <span>See all {vendor.primaryAisleLabel.toLowerCase()} vendors</span>
                   <CaretRightMark className="size-3.5" />
                 </Link>
+                ) : null}
               </div>
 
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
