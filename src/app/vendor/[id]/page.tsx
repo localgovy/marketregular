@@ -5,7 +5,7 @@ import { VendorPortalEditor } from "@/components/vendor-portal-editor";
 import { settleStallFeeReturn } from "@/app/actions/selling";
 import { loadVendorPortal } from "@/app/actions/vendor-portal";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { refreshStallCapabilities } from "@/lib/stall-payments";
+import { refreshStallCapabilities, sweepOrderDeadlines } from "@/lib/stall-payments";
 import { VENDOR_SALES_OPEN } from "@/lib/selling";
 import { stripeChargesConfigured, stripeConnectConfigured } from "@/lib/stripe";
 import { pageMeta } from "@/lib/seo";
@@ -32,6 +32,7 @@ export default async function VendorEditorPage({
   const { id } = await params;
   const query = await searchParams;
   if (!isUuid(id)) notFound();
+  await sweepOrderDeadlines();
 
   if (query.fee === "paid" && query.session_id) {
     await settleStallFeeReturn(id, query.session_id);

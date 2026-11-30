@@ -69,12 +69,16 @@ export function isAlcoholCategory(category: string | null | undefined) {
 }
 
 /** Only a classified alcohol item is reserved and paid at the stall. */
-export function reservesAtStall(category: string | null | undefined, _markedAlcohol = false) {
-  return isAlcoholCategory(category);
+export function reservesAtStall(category: string | null | undefined, markedAlcohol = false) {
+  return isAlcoholCategory(category) || markedAlcohol === true;
 }
 
-export function visiblePriceCents(category: string | null | undefined, cents: number | null) {
-  if (isAlcoholCategory(category)) return null;
+export function visiblePriceCents(
+  category: string | null | undefined,
+  cents: number | null,
+  markedAlcohol = false,
+) {
+  if (reservesAtStall(category, markedAlcohol)) return null;
   return cents;
 }
 

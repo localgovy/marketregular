@@ -14,7 +14,7 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-export type OrderMailKind = "paid" | "reserved" | "ready" | "cancelled" | "pickup";
+export type OrderMailKind = "paid" | "reserved" | "ready" | "confirmed" | "cancelled" | "declined" | "refunded" | "pickup";
 
 export type OrderMailInput = {
   kind: OrderMailKind;
@@ -70,6 +70,30 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
             priceLine,
             url,
           ]
+      : input.kind === "confirmed"
+        ? [
+            audience === "stall"
+              ? `You confirmed ${input.order.item_name}.`
+              : `${input.vendorName} confirmed ${input.order.item_name}.`,
+            priceLine,
+            url,
+          ]
+      : input.kind === "declined"
+        ? [
+            audience === "stall"
+              ? `You declined ${input.order.item_name}. The shopper is refunded.`
+              : `${input.vendorName} cancelled ${input.order.item_name}. You are refunded in full, including the service fee.`,
+            priceLine,
+            url,
+          ]
+      : input.kind === "refunded"
+        ? [
+            audience === "stall"
+              ? `You refunded ${input.order.item_name}.`
+              : `${input.vendorName} refunded ${input.order.item_name}.`,
+            priceLine,
+            url,
+          ]
       : input.kind === "cancelled"
         ? [
             audience === "stall"
@@ -98,8 +122,14 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
       ? `Pickup time for ${input.order.item_name}`
       : input.kind === "ready"
       ? `${input.order.item_name} is ready for pickup`
-      : input.kind === "cancelled"
-        ? `Cancelled order for ${input.order.item_name}`
+      : input.kind === "confirmed"
+        ? `${input.order.item_name} is confirmed`
+        : input.kind === "declined"
+          ? `${input.order.item_name} was cancelled`
+          : input.kind === "refunded"
+            ? `${input.order.item_name} was refunded`
+            : input.kind === "cancelled"
+              ? `Cancelled order for ${input.order.item_name}`
         : input.kind === "reserved"
           ? `Reservation for ${input.order.item_name}`
           : `Order for ${input.order.item_name}`;

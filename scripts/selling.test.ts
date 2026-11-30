@@ -6,7 +6,7 @@ import { orderLetter } from "../src/lib/order-mail.ts";
 import { isStallCheckoutPath, onboardingExemptPath } from "../src/lib/onboarding.ts";
 import { reservesAtStall } from "../src/lib/product-hits.ts";
 import { checkoutSiteOrigin, originFromHost } from "../src/lib/site-host.ts";
-import { readStripeWebhook, thinEventSyncsAccount } from "../src/lib/stripe.ts";
+import { readStripeWebhook, stripeWebhookModeStatus, thinEventSyncsAccount } from "../src/lib/stripe.ts";
 import {
   formatTorontoStamp,
   applicationFeeCents,
@@ -37,6 +37,10 @@ import {
   chosenMarket,
   orderStatusLabel,
   shopperRefundWindowCopy,
+  confirmationExpired,
+  pickupCloseInstant,
+  pickupCounted,
+  shopperNoShowAllowed,
   stallCardStatusCopy,
   torontoDateTimeLocal,
   futurePickupStart,
@@ -51,14 +55,56 @@ test("listing an item for sale is open", () => {
   assert.equal(VENDOR_SALES_OPEN, true);
 });
 
-test("a new stall pays 4 percent of the item subtotal plus the shopper service fee", () => {
+test("a vendor has 24 hours to confirm, and an unclaimed order ends at market close", () => {
+  const paid = "2026-11-12T15:00:00.000Z";
+  assert.equal(confirmationExpired(paid, null, new Date("2026-11-13T15:00:00.000Z")), true);
+  assert.equal(confirmationExpired(paid, null, new Date("2026-11-13T14:59:00.000Z")), false);
+  assert.equal(confirmationExpired(paid, "2026-11-12T16:00:00.000Z", new Date("2026-11-13T16:00:00.000Z")), false);
+  assert.equal(
+    shopperNoShowAllowed({
+      status: "paid",
+      confirmedAt: paid,
+      pickupEndsAt: "2026-11-12T21:00:00.000Z",
+      now: new Date("2026-11-12T20:00:00.000Z"),
+    }),
+    true,
+  );
+  assert.equal(
+    shopperNoShowAllowed({
+      status: "paid",
+      confirmedAt: paid,
+      pickupEndsAt: "2026-11-12T21:00:00.000Z",
+      now: new Date("2026-11-12T22:00:00.000Z"),
+    }),
+    false,
+  );
+  assert.equal(
+    pickupCloseInstant("2026-11-12", [
+      { weekday: 4, closesAt: "14:00", seasonStart: null, seasonEnd: null },
+    ]),
+    "2026-11-12T19:00:00.000Z",
+  );
+  assert.equal(pickupCloseInstant("2026-11-12", []), "2026-11-13T04:59:00.000Z");
+  const now = new Date("2026-11-12T22:00:00.000Z");
+  assert.equal(
+    pickupCounted({ pickupStartsAt: "2026-11-14T14:00:00.000Z", pickupEndsAt: "2026-11-12T21:00:00.000Z", now }),
+    false,
+  );
+  assert.equal(
+    pickupCounted({ pickupStartsAt: "2026-11-12T14:00:00.000Z", pickupEndsAt: "2026-11-12T21:00:00.000Z", now }),
+    true,
+  );
+  assert.equal(pickupCounted({ pickupStartsAt: null, pickupEndsAt: null, now }), false);
+});
+
+test("a new stall pays 4 percent plus 25 cents, and the shopper pays the service fee", () => {
   assert.equal(serviceFeeCents(1499), 50);
   assert.equal(serviceFeeCents(1500), 99);
-  assert.equal(commissionCents(1000), 40);
-  assert.equal(applicationFeeCents(1000), 40 + 50);
+  assert.equal(commissionCents(1000), 40 + 25);
+  assert.equal(applicationFeeCents(1000), 65 + 50);
   assert.equal(checkoutTotalCents(1000), 1050);
-  assert.equal(commissionCents(50), 2);
-  assert.equal(applicationFeeCents(50), 52);
+  assert.equal(commissionCents(50), 2 + 25);
+  assert.equal(applicationFeeCents(50), 77);
   assert.equal(checkoutTotalCents(50), 100);
   assert.equal(SERVICE_FEE_FALLBACK_CENTS, 70);
   assert.notEqual(serviceFeeCents(50), SERVICE_FEE_FALLBACK_CENTS);
@@ -159,8 +205,8 @@ test("a refund of the item price does not return the service fee", () => {
   );
 });
 
-test("a refund of the whole checkout voids the commission and the service fee", () => {
-  const schedule = { commissionBps: 400, flatCents: 0 };
+test("a refund of the whole checkout keeps the 4 percent unless the vendor caused it", () => {
+  const schedule = { commissionBps: 400, flatCents: 25 };
   assert.equal(itemRefundedCents(1000, 50, 1050), 1000);
   assert.equal(serviceFeeRefunded(1000, 50, 1050), true);
   assert.deepEqual(
@@ -170,6 +216,18 @@ test("a refund of the whole checkout voids the commission and the service fee", 
       schedule,
       serviceFeeCents: 50,
       serviceFeeReturned: true,
+      retainPlatformFee: true,
+    }),
+    { commissionCents: 40, flatCents: 25, serviceFeeCents: 0, voided: false },
+  );
+  assert.deepEqual(
+    feeAfterRefund({
+      subtotalCents: 1000,
+      refundedSubtotalCents: 1000,
+      schedule,
+      serviceFeeCents: 50,
+      serviceFeeReturned: true,
+      retainPlatformFee: false,
     }),
     { commissionCents: 0, flatCents: 0, serviceFeeCents: 0, voided: true },
   );
@@ -368,27 +426,21 @@ test("checkout stays on this host and does not require the shopper profile", () 
 
 test("checkout returns use the public site, not the request host", () => {
   const site = "https://www.marketregular.com";
-  assert.equal(shopperCancelAllowed({ status: "paid", readyAt: null, pickupStartsAt: "2026-11-12T19:00:00Z", now: new Date("2026-11-12T15:00:00Z") }), true);
-  assert.equal(shopperCancelAllowed({ status: "partially_refunded", readyAt: null, pickupStartsAt: null, now: new Date("2026-11-12T15:00:00Z") }), true);
-  assert.equal(shopperCancelAllowed({ status: "refund_pending", readyAt: null, pickupStartsAt: null }), false);
+  assert.equal(shopperCancelAllowed({ status: "paid", confirmedAt: null }), true);
+  assert.equal(shopperCancelAllowed({ status: "partially_refunded", confirmedAt: null }), true);
+  assert.equal(shopperCancelAllowed({ status: "refund_pending", confirmedAt: null }), false);
+  assert.equal(shopperCancelAllowed({ status: "paid", confirmedAt: "2026-11-12T14:00:00Z" }), false);
+  assert.equal(shopperCancelAllowed({ status: "reserved", confirmedAt: null }), true);
+  assert.equal(shopperCancelAllowed({ status: "reserved", confirmedAt: "2026-11-12T14:00:00Z" }), false);
+  assert.equal(shopperCancelAllowed({ status: "paid", confirmedAt: null, disputedAt: "2026-11-12T14:00:00Z" }), false);
   assert.equal(
     sameDayPickupStart(new Date("2026-11-12T15:00:00Z"), [
       { weekday: 4, opensAt: "08:00", seasonStart: null, seasonEnd: null },
     ]),
     null,
   );
-  assert.equal(shopperCancelAllowed({ status: "paid", readyAt: "2026-11-12T14:00:00Z", pickupStartsAt: "2026-11-12T19:00:00Z", now: new Date("2026-11-12T15:00:00Z") }), true);
-  assert.equal(shopperCancelAllowed({ status: "paid", readyAt: "2026-11-12T14:00:00Z", pickupStartsAt: "2026-11-12T19:00:00Z", now: new Date("2026-11-12T20:00:00Z") }), false);
-  assert.equal(shopperCancelAllowed({ status: "paid", readyAt: "2026-11-12T14:00:00Z", pickupStartsAt: null, now: new Date("2026-11-12T20:00:00Z") }), true);
-  assert.equal(
-    shopperCancelAllowed({
-      status: "paid",
-      readyAt: null,
-      pickupStartsAt: null,
-      disputedAt: "2026-11-12T14:00:00Z",
-    }),
-    false,
-  );
+  assert.equal(shopperCancelAllowed({ status: "paid", confirmedAt: "2026-11-12T14:00:00Z" }), false);
+  assert.equal(reservesAtStall("bread-and-bakery", true), true);
   assert.equal(canadianPhone("(416) 555-0199"), "+14165550199");
   assert.equal(canadianPhone("1 416 555 0199"), "+14165550199");
   assert.equal(canadianPhone("555"), null);
@@ -408,17 +460,17 @@ test("checkout returns use the public site, not the request host", () => {
   });
   assert.equal(cardStatementParts("Pie"), null);
   assert.equal(cardStatementParts("River")?.suffix, null);
-  assert.equal(orderStatusLabel("reserved", "2026-11-12T14:00:00.000Z"), "Ready for pickup");
+  assert.equal(orderStatusLabel("reserved", "2026-11-12T14:00:00.000Z"), "Confirmed");
   assert.equal(orderStatusLabel("reserved", null), "Reserved");
+  assert.equal(orderStatusLabel("paid", null), "Waiting for the vendor");
+  assert.equal(orderStatusLabel("paid", null, { pickedUpAt: "2026-11-12T20:00:00Z" }), "Picked up");
   assert.equal(torontoDateTimeLocal("2026-11-12T14:00:00.000Z"), "2026-11-12T09:00");
   assert.equal(
     shopperRefundWindowCopy({
       status: "paid",
-      readyAt: "2026-11-12T14:00:00Z",
-      pickupStartsAt: "2026-11-12T19:00:00Z",
-      now: new Date("2026-11-12T20:00:00Z"),
+      confirmedAt: null,
     }),
-    "A refund from here is closed.",
+    "You can cancel for a refund of the item and the service fee until the vendor confirms.",
   );
   assert.equal(
     stallCardStatusCopy({
@@ -440,7 +492,7 @@ test("checkout returns use the public site, not the request host", () => {
   assert.equal(chosenMarket([{ id: "m1", name: "Wychwood" }, { id: "m2", name: "Evergreen" }], "").error, "Pick a market.");
   assert.equal(safePath("/vendors/river/orders/abc?session_id=cs_test_123"), "/vendors/river/orders/abc?session_id=cs_test_123");
   assert.equal(reservesAtStall("alcohol"), true);
-  assert.equal(reservesAtStall("bread-and-bakery", true), false);
+  assert.equal(reservesAtStall("bread-and-bakery", true), true);
   assert.equal(reservesAtStall("bread-and-bakery"), false);
   const now = new Date("2026-11-12T15:00:00Z");
   assert.equal(futurePickupStart("2026-11-12T09:00", now, null).error, "Pick a pickup time that has not started.");
@@ -456,6 +508,20 @@ test("checkout returns use the public site, not the request host", () => {
       schedule,
       serviceFeeCents: 50,
       serviceFeeReturned: true,
+      retainPlatformFee: true,
+    }),
+    50,
+  );
+  assert.equal(
+    applicationFeeRefundCents({
+      applicationFeeCents: 115,
+      alreadyRefundedCents: 0,
+      subtotalCents: 1000,
+      refundedSubtotalCents: 1000,
+      schedule,
+      serviceFeeCents: 50,
+      serviceFeeReturned: true,
+      retainPlatformFee: false,
     }),
     115,
   );
@@ -517,6 +583,23 @@ test("checkout returns use the public site, not the request host", () => {
     checkoutSiteOrigin(site),
     originFromHost("preview.marketregular.com", "https", site),
   );
+});
+
+test("a webhook for the other Stripe mode is not acknowledged", () => {
+  const previous = process.env.STRIPE_SECRET_KEY;
+  try {
+    process.env.STRIPE_SECRET_KEY = "sk_live_123";
+    assert.equal(stripeWebhookModeStatus(false), 500);
+    assert.equal(stripeWebhookModeStatus(true), 200);
+    process.env.STRIPE_SECRET_KEY = "sk_test_123";
+    assert.equal(stripeWebhookModeStatus(true), 500);
+    assert.equal(stripeWebhookModeStatus(false), 200);
+    process.env.STRIPE_SECRET_KEY = "rk_live_123";
+    assert.equal(stripeWebhookModeStatus(false), 500);
+  } finally {
+    if (previous === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previous;
+  }
 });
 
 test("a thin capability notice names the stall account after the signature matches", () => {

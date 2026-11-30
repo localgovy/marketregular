@@ -6,8 +6,10 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   beginStallPayments,
-  markStallOrderReady,
+  confirmStallOrderAction,
+  declineStallOrderAction,
   openStallDashboard,
+  refundStallOrderAction,
   saveStallPickupStart,
 } from "@/app/actions/selling";
 import {
@@ -380,46 +382,78 @@ function LogoForm({ listing }: { listing: PortalListing }) {
 function StallOrderControls({
   vendorId,
   orderId,
-  readyAt,
-  pickupStartsAt,
+  confirmedAt,
+  pickedUpAt,
   disputedAt,
+  pickupStartsAt,
 }: {
   vendorId: string;
   orderId: string;
-  readyAt: string | null;
-  pickupStartsAt: string | null;
+  confirmedAt: string | null;
+  pickedUpAt: string | null;
   disputedAt: string | null;
+  pickupStartsAt: string | null;
 }) {
-  const [readyState, markReady, readyPending] = useActionState(
-    (_prev: PortalResult | undefined, formData: FormData) => markStallOrderReady(formData),
+  const [confirmState, confirm, confirmPending] = useActionState(
+    (_prev: PortalResult | undefined, formData: FormData) => confirmStallOrderAction(formData),
+    undefined,
+  );
+  const [declineState, decline, declinePending] = useActionState(
+    (_prev: PortalResult | undefined, formData: FormData) => declineStallOrderAction(formData),
+    undefined,
+  );
+  const [refundState, refund, refundPending] = useActionState(
+    (_prev: PortalResult | undefined, formData: FormData) => refundStallOrderAction(formData),
     undefined,
   );
   const [timeState, saveTime, timePending] = useActionState(
     (_prev: PortalResult | undefined, formData: FormData) => saveStallPickupStart(formData),
     undefined,
   );
-  usePortalRefresh(readyState);
+  usePortalRefresh(confirmState);
+  usePortalRefresh(declineState);
+  usePortalRefresh(refundState);
   usePortalRefresh(timeState);
   const pickupStamp = pickupStartsAt ? formatTorontoStamp(pickupStartsAt) : null;
   return (
     <div className="mt-2 flex flex-wrap items-end gap-3">
       {disputedAt ? (
         <p className="basis-full text-sm text-muted-foreground">
-          This payment is being reviewed. Respond in the payments panel above. Ready stays off until that
-          review closes.
+          This payment is being reviewed. Respond in the payments panel above.
         </p>
       ) : null}
-      {readyAt || disputedAt ? null : (
-        <form action={markReady} className="flex flex-wrap items-center gap-2">
+      {!confirmedAt && !pickedUpAt && !disputedAt ? (
+        <>
+          <form action={confirm}>
+            <input type="hidden" name="vendor_id" value={vendorId} />
+            <input type="hidden" name="order_id" value={orderId} />
+            <Button type="submit" variant="outline" disabled={confirmPending}>
+              {confirmPending ? "Saving…" : "Confirm"}
+            </Button>
+          </form>
+          <form action={decline}>
+            <input type="hidden" name="vendor_id" value={vendorId} />
+            <input type="hidden" name="order_id" value={orderId} />
+            <Button type="submit" variant="outline" disabled={declinePending}>
+              {declinePending ? "Saving…" : "Decline"}
+            </Button>
+          </form>
+          {confirmState?.error ? <p className="text-sm text-destructive">{confirmState.error}</p> : null}
+          {declineState?.error ? <p className="text-sm text-destructive">{declineState.error}</p> : null}
+          {confirmState?.message ? <p className="text-sm text-muted-foreground">{confirmState.message}</p> : null}
+        </>
+      ) : null}
+      {confirmedAt && !pickedUpAt && !disputedAt ? (
+        <form action={refund}>
           <input type="hidden" name="vendor_id" value={vendorId} />
           <input type="hidden" name="order_id" value={orderId} />
-          <Button type="submit" variant="outline" disabled={readyPending}>
-            {readyPending ? "Saving…" : "Ready for pickup"}
+          <Button type="submit" variant="outline" disabled={refundPending}>
+            {refundPending ? "Saving…" : "Refund the shopper"}
           </Button>
-          {readyState?.error ? <p className="text-sm text-destructive">{readyState.error}</p> : null}
-          {readyState?.message ? <p className="text-sm text-muted-foreground">{readyState.message}</p> : null}
+          {refundState?.error ? <p className="text-sm text-destructive">{refundState.error}</p> : null}
+          {refundState?.message ? <p className="text-sm text-muted-foreground">{refundState.message}</p> : null}
         </form>
-      )}
+      ) : null}
       <form action={saveTime} className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="vendor_id" value={vendorId} />
         <input type="hidden" name="order_id" value={orderId} />
@@ -493,7 +527,7 @@ function SaleFields({
         <span>
           {classifiedAlcohol
             ? "Alcohol. Buyers reserve it, pay at the vendor, and show ID."
-            : "Contains alcohol. Buyers still pay by card."}
+            : "Contains alcohol. Buyers reserve it, pay at the vendor, and show ID."}
         </span>
       </label>
       <p className="text-sm text-muted-foreground">
@@ -881,7 +915,9 @@ export function VendorPortalEditor({
                     })}
                   </p>
                   <p className="text-base text-muted-foreground">
-                    {listing.payouts_active ? "Payouts are on." : "Payouts are not on yet."}
+                    {listing.payouts_active
+                      ? "Payouts are on. Stripe pays this vendor on Stripe's schedule. A new Canadian account is currently daily, 7 days after the charge."
+                      : "Payouts are not on yet. Stripe pays a new vendor on Stripe's schedule. A new Canadian account is currently daily, 7 days after the charge, once payouts are on."}
                   </p>
                   {listing.card_payments_active ? (
                     <form action={dashboard} className="flex flex-wrap items-center gap-3">
@@ -911,14 +947,11 @@ export function VendorPortalEditor({
             )}
             <p className="text-base text-muted-foreground">
               Buyers pay this vendor. {SITE_NAME} keeps {listing.commission_bps / 100}% of the item
-              subtotal
-              {listing.commission_flat_cents > 0
-                ? ` plus ${formatPrice(listing.commission_flat_cents)} on each order`
-                : ""}
-              . The shopper also pays a service fee of $0.50 when the order is under $15, or $0.99 when it
-              is $15 or more. That fee is its own line, and the percentage is not charged on it. Stripe&apos;s
-              card processing fee comes out of this vendor. On a refund, Stripe usually keeps that processing
-              fee.
+              subtotal plus {formatPrice(listing.commission_flat_cents)} on each order. The shopper also pays
+              a service fee of $0.50 when the order is under $15, or $0.99 when it is $15 or more. That fee is
+              its own line, and the percentage is not charged on it. Stripe&apos;s card processing fee comes out
+              of this vendor. On a refund, Stripe usually keeps that processing fee. The {listing.commission_bps / 100}%
+              and the flat fee come back only when this vendor cancels.
             </p>
           </div>
         ) : (
@@ -929,8 +962,9 @@ export function VendorPortalEditor({
         {listing.orders.length ? (
           <>
           <p className="mt-4 text-base text-muted-foreground">
-            A shopper can cancel for a full refund until the order is marked ready and the pickup time has
-            started.
+            A shopper can cancel until you confirm. After 24 hours with no confirmation, the order is
+            cancelled and the shopper is refunded in full. After you confirm, an order left at close counts
+            as picked up.
             {listing.card_payments_active ? " After that, a refund is in the payments panel." : ""}
           </p>
           <ul className="divide-y divide-border">
@@ -945,7 +979,7 @@ export function VendorPortalEditor({
                     ? ` plus ${formatPrice(order.service_fee_cents)} service fee · ${formatPrice(order.charge_cents + order.service_fee_cents)}`
                     : ""}{" "}
                   · {fulfillmentLabel(order.fulfillment)}
-                  {pickupStamp ? ` · ${pickupStamp}` : ""} · {orderStatusLabel(order.status, order.ready_at)}
+                  {pickupStamp ? ` · ${pickupStamp}` : ""} · {orderStatusLabel(order.status, order.ready_at, { confirmedAt: order.confirmed_at, pickedUpAt: order.picked_up_at })}
                 </p>
                 {order.status === "refund_pending" ? (
                   <p className="text-sm text-muted-foreground">The refund is on its way.</p>
@@ -954,7 +988,8 @@ export function VendorPortalEditor({
                   <StallOrderControls
                     vendorId={listing.id}
                     orderId={order.id}
-                    readyAt={order.ready_at}
+                    confirmedAt={order.confirmed_at}
+                    pickedUpAt={order.picked_up_at}
                     pickupStartsAt={order.pickup_starts_at}
                     disputedAt={order.disputed_at}
                   />

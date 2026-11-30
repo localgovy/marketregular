@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { confirmStallCheckout, reconcileBuyerOrder } from "@/lib/stall-payments";
+import { confirmStallCheckout, reconcileBuyerOrder, sweepOrderDeadlines } from "@/lib/stall-payments";
 import { BackButton } from "@/components/back-button";
 import { OrderCancel } from "@/components/order-cancel";
 import { formatPrice } from "@/lib/format";
@@ -11,6 +11,7 @@ import {
   orderIsReady,
   orderStatusLabel,
   shopperCancelAllowed,
+  shopperNoShowAllowed,
   shopperRefundWindowCopy,
 } from "@/lib/selling";
 import { pageMeta } from "@/lib/seo";
@@ -44,6 +45,7 @@ export default async function StallOrderPage({
     : `/vendors/${slug}/orders/${orderId}`;
   const { user } = await createAuthedServerClient();
   if (!user) redirect(`/login?next=${encodeURIComponent(receiptPath)}`);
+  await sweepOrderDeadlines();
 
   let order = null;
   let confirmFailed = false;
@@ -83,6 +85,9 @@ export default async function StallOrderPage({
   const reserved = order.status === "reserved";
   const serviceFee = "service_fee_cents" in order && typeof order.service_fee_cents === "number" ? order.service_fee_cents : 0;
   const readyAt = "ready_at" in order && typeof order.ready_at === "string" ? order.ready_at : null;
+  const confirmedAt = "confirmed_at" in order && typeof order.confirmed_at === "string" ? order.confirmed_at : null;
+  const pickedUpAt = "picked_up_at" in order && typeof order.picked_up_at === "string" ? order.picked_up_at : null;
+  const pickupEnds = "pickup_ends_at" in order && typeof order.pickup_ends_at === "string" ? order.pickup_ends_at : null;
   const pickupStarts =
     "pickup_starts_at" in order && typeof order.pickup_starts_at === "string" ? order.pickup_starts_at : null;
   const pickupStamp = pickupStarts ? formatTorontoStamp(pickupStarts) : null;
@@ -93,14 +98,22 @@ export default async function StallOrderPage({
   const ready = orderIsReady(status, readyAt);
   const canCancel = shopperCancelAllowed({
     status,
-    readyAt,
-    pickupStartsAt: pickupStarts,
+    confirmedAt,
+    pickedUpAt,
+    disputedAt,
+  });
+  const canReport = shopperNoShowAllowed({
+    status,
+    confirmedAt,
+    pickedUpAt,
+    pickupEndsAt: pickupEnds,
     disputedAt,
   });
   const windowCopy = shopperRefundWindowCopy({
     status,
-    readyAt,
-    pickupStartsAt: pickupStarts,
+    confirmedAt,
+    pickedUpAt,
+    pickupEndsAt: pickupEnds,
     disputedAt,
   });
 
@@ -135,7 +148,7 @@ export default async function StallOrderPage({
               : reserved
                 ? "is holding this reservation. Pay at the vendor and show ID."
                 : "has this order."}{" "}
-            {orderStatusLabel(status, readyAt)}.
+            {orderStatusLabel(status, readyAt, { confirmedAt, pickedUpAt })}.
           </>
         )}
       </p>
@@ -152,6 +165,7 @@ export default async function StallOrderPage({
       </p>
       {pickupName ? <p className="mt-3 text-base">{pickupName}</p> : null}
       {canCancel ? <OrderCancel orderId={String(order.id)} /> : null}
+      {canReport ? <OrderCancel orderId={String(order.id)} intent="noshow" /> : null}
       {order.fulfillment_note ? (
         <p className="mt-3 whitespace-pre-wrap text-base text-muted-foreground">{order.fulfillment_note}</p>
       ) : null}

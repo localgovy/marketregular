@@ -12,12 +12,15 @@ import {
   cardStatementParts,
   checkoutAmountMatches,
   checkoutTotalCents,
+  confirmationExpired,
   feeAfterRefund,
   feeCreditAfterReturn,
   futurePickupStart,
   ledgerFee,
   introUntilFromFirstPaid,
   itemRefundedCents,
+  pickupCloseInstant,
+  pickupCounted,
   platformFeeBinds,
   returnedCents,
   sameDayPickupStart,
@@ -25,6 +28,7 @@ import {
   scheduleForOverride,
   serviceFeeCents,
   shopperCancelAllowed,
+  shopperNoShowAllowed,
   stallCheckoutBinds,
   stallExpireBinds,
   torontoDate,
@@ -70,7 +74,13 @@ type OrderRow = {
   commission_bps: number;
   flat_fee_cents: number;
   ready_at: string | null;
+  confirmed_at: string | null;
+  declined_at: string | null;
+  picked_up_at: string | null;
   pickup_starts_at: string | null;
+  pickup_ends_at: string | null;
+  refund_cause: "shopper" | "vendor" | null;
+  created_at: string | null;
   disputed_at: string | null;
   stripe_account_id: string | null;
 };
@@ -435,7 +445,13 @@ async function loadOrder(id: string) {
   order.commission_bps = Number(order.commission_bps ?? 400);
   order.flat_fee_cents = Number(order.flat_fee_cents ?? 0);
   order.ready_at = order.ready_at ?? null;
+  order.confirmed_at = order.confirmed_at ?? null;
+  order.declined_at = order.declined_at ?? null;
+  order.picked_up_at = order.picked_up_at ?? null;
   order.pickup_starts_at = order.pickup_starts_at ?? null;
+  order.pickup_ends_at = order.pickup_ends_at ?? null;
+  order.refund_cause = order.refund_cause === "vendor" || order.refund_cause === "shopper" ? order.refund_cause : null;
+  order.created_at = order.created_at ?? null;
   order.pickup_name = typeof order.pickup_name === "string" ? order.pickup_name : null;
   order.market_name = typeof order.market_name === "string" ? order.market_name : null;
   order.disputed_at = typeof order.disputed_at === "string" ? order.disputed_at : null;
@@ -461,6 +477,7 @@ async function syncFee(order: OrderRow, actualApplicationFeeCents?: number | nul
     },
     serviceFeeCents: order.service_fee_cents,
     serviceFeeReturned: order.service_fee_refunded,
+    retainPlatformFee: order.refund_cause !== "vendor",
   });
   const recorded = ledgerFee(parts, actualApplicationFeeCents);
   const expectedFee = parts.voided
@@ -694,7 +711,6 @@ async function applyReturnedAmount(order: OrderRow, returned: number, paymentInt
     return;
   }
   const open = order.status === "pending" || order.status === "expired";
-  const pendingRefund = order.status === "refund_pending";
   const status = open ? order.status : paidStatus(order.charge_cents, refunded);
   const patch = {
     refunded_cents: refunded,
@@ -719,7 +735,6 @@ async function applyReturnedAmount(order: OrderRow, returned: number, paymentInt
   }
   const fresh = await loadOrder(order.id);
   if (fresh) await syncFee(fresh);
-  if (data?.length && pendingRefund) await sendCancelledOrderMail(order);
 }
 
 async function applyPlatformFeeReturn(charge: Stripe.Charge, returned: number) {
@@ -792,7 +807,7 @@ async function createRemainingRefund(
   for (const [index, idempotencyKey] of keys.entries()) {
     try {
       return await stripe.refunds.create(
-        { payment_intent: paymentIntentId, refund_application_fee: true },
+        { payment_intent: paymentIntentId },
         { stripeAccount: accountId, idempotencyKey },
       );
     } catch (err) {
@@ -833,6 +848,7 @@ async function refundApplicationFee(
     schedule: { commissionBps: order.commission_bps, flatCents: order.flat_fee_cents },
     serviceFeeCents: order.service_fee_cents,
     serviceFeeReturned: serviceReturned,
+    retainPlatformFee: order.refund_cause !== "vendor",
   });
   if (refundCents <= 0) return;
   try {
@@ -1017,35 +1033,44 @@ export async function loadStallMarkets(vendorId: string) {
     .sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
 
-async function pickupStartFor(vendorId: string, fulfillment: string, marketId: string | null) {
-  if (fulfillment !== "pickup" || !marketId) return null;
+async function marketSessions(vendorId: string, marketId: string | null) {
+  if (!marketId) return [];
   const db = service();
-  if (!db) return null;
+  if (!db) return [];
   const { data: linked } = await db
     .from("market_vendors")
     .select("market_id")
     .eq("vendor_id", vendorId)
     .eq("market_id", marketId)
     .maybeSingle();
-  if (!linked) return null;
+  if (!linked) return [];
   const { data: sessions } = await db
     .from("market_schedules")
-    .select("weekday, opens_at, season_start, season_end")
+    .select("weekday, opens_at, closes_at, season_start, season_end")
     .eq("market_id", marketId);
-  return sameDayPickupStart(
-    new Date(),
-    (sessions ?? []).flatMap((row) => {
-      if (typeof row.weekday !== "number" || typeof row.opens_at !== "string") return [];
-      return [
-        {
-          weekday: row.weekday,
-          opensAt: row.opens_at,
-          seasonStart: typeof row.season_start === "string" ? row.season_start : null,
-          seasonEnd: typeof row.season_end === "string" ? row.season_end : null,
-        },
-      ];
-    }),
-  );
+  return (sessions ?? []).flatMap((row) => {
+    if (typeof row.weekday !== "number" || typeof row.opens_at !== "string" || typeof row.closes_at !== "string") {
+      return [];
+    }
+    return [
+      {
+        weekday: row.weekday,
+        opensAt: row.opens_at,
+        closesAt: row.closes_at,
+        seasonStart: typeof row.season_start === "string" ? row.season_start : null,
+        seasonEnd: typeof row.season_end === "string" ? row.season_end : null,
+      },
+    ];
+  });
+}
+
+async function pickupStartFor(vendorId: string, fulfillment: string, marketId: string | null) {
+  if (fulfillment !== "pickup") return null;
+  return sameDayPickupStart(new Date(), await marketSessions(vendorId, marketId));
+}
+
+async function pickupEndFor(vendorId: string, marketId: string | null, day = torontoDate()) {
+  return pickupCloseInstant(day, await marketSessions(vendorId, marketId));
 }
 
 async function orderMailContext(order: OrderRow) {
@@ -1226,6 +1251,10 @@ export async function startStallCheckout(input: {
       commission_bps: schedule.commissionBps,
       flat_fee_cents: schedule.flatCents,
       pickup_starts_at: await pickupStartFor(sellable.vendor_id, details.fulfillment, details.marketId),
+      pickup_ends_at:
+        details.fulfillment === "preorder"
+          ? null
+          : await pickupEndFor(sellable.vendor_id, details.marketId),
       stripe_account_id: sellable.stripe_account_id,
     })
     .select("id")
@@ -1407,6 +1436,10 @@ async function startReservation(input: {
       commission_bps: 0,
       flat_fee_cents: 0,
       pickup_starts_at: await pickupStartFor(sellable.vendor_id, details.fulfillment, details.marketId),
+      pickup_ends_at:
+        details.fulfillment === "preorder"
+          ? null
+          : await pickupEndFor(sellable.vendor_id, details.marketId),
       stripe_account_id: sellable.stripe_account_id || null,
     })
     .select("id")
@@ -1483,9 +1516,12 @@ export async function setOrderPickupStart(
   if (order.pickup_starts_at && Date.parse(order.pickup_starts_at) === Date.parse(starts)) {
     return { error: null };
   }
+  const markets = await loadStallMarkets(vendorId);
+  const marketId = markets.find((market) => market.name === order.market_name)?.id ?? null;
+  const ends = await pickupEndFor(vendorId, marketId, torontoDate(new Date(starts)));
   const { error } = await db
     .from("orders")
-    .update({ pickup_starts_at: starts })
+    .update({ pickup_starts_at: starts, pickup_ends_at: ends })
     .eq("id", order.id);
   if (error) return { error: "Could not save the pickup time." as const };
   const fresh = await loadOrder(order.id);
@@ -1514,10 +1550,10 @@ async function ensurePaymentIntent(order: OrderRow) {
   return (await loadOrder(order.id)) ?? { ...order, stripe_payment_intent_id: paymentIntent };
 }
 
-async function sendCancelledOrderMail(order: OrderRow) {
+async function sendCancelledOrderMail(order: OrderRow, mail: "cancelled" | "declined" | "refunded" = "cancelled") {
   const context = await orderMailContext(order);
   if (!context) return;
-  await sendOrderMail({ kind: "cancelled", order, ...context });
+  await sendOrderMail({ kind: mail, order, ...context });
 }
 
 const OPEN_DISPUTE = new Set([
@@ -1575,12 +1611,27 @@ export async function reconcileBuyerOrder(orderId: string, buyerId: string) {
   return reconcileStallPayment(order);
 }
 
-async function claimShopperRefund(orderId: string) {
+async function refundRecordedFee(order: OrderRow, returned: number) {
+  const stripe = getStripe();
+  const accountId = await chargeAccountId(order);
+  const paymentIntentId = order.stripe_payment_intent_id;
+  if (!stripe || !accountId || !paymentIntentId || returned <= 0) return;
+  const intent = await stripe.paymentIntents.retrieve(
+    paymentIntentId,
+    { expand: ["latest_charge"] },
+    { stripeAccount: accountId },
+  );
+  const charge = intent.latest_charge;
+  if (!charge || typeof charge === "string") return;
+  await refundApplicationFee(charge, accountId, order, returned);
+}
+
+async function claimShopperRefund(orderId: string, cause: "shopper" | "vendor" = "shopper") {
   const db = service();
   if (!db) return false;
   const { data, error } = await db
     .from("orders")
-    .update({ status: "refund_pending" })
+    .update({ status: "refund_pending", refund_cause: cause })
     .eq("id", orderId)
     .in("status", ["paid", "partially_refunded"])
     .is("disputed_at", null)
@@ -1604,8 +1655,8 @@ export async function cancelShopperOrder(orderId: string, buyerId: string) {
   if (
     !shopperCancelAllowed({
       status: loaded.status,
-      readyAt: loaded.ready_at,
-      pickupStartsAt: loaded.pickup_starts_at,
+      confirmedAt: loaded.confirmed_at,
+      pickedUpAt: loaded.picked_up_at,
       disputedAt: loaded.disputed_at,
     })
   ) {
@@ -1616,48 +1667,71 @@ export async function cancelShopperOrder(orderId: string, buyerId: string) {
     !current ||
     !shopperCancelAllowed({
       status: current.status,
-      readyAt: current.ready_at,
-      pickupStartsAt: current.pickup_starts_at,
+      confirmedAt: current.confirmed_at,
+      pickedUpAt: current.picked_up_at,
       disputedAt: current.disputed_at,
     })
   ) {
     return { error: "This order can no longer be cancelled here." as const };
   }
-  if (current.status === "reserved") {
-    const { data: cancelled, error } = await db
+  if (current.status === "reserved") return refundHeldOrder(current, "shopper");
+  return refundHeldOrder(current, "shopper");
+}
+
+async function refundHeldOrder(
+  order: OrderRow,
+  cause: "shopper" | "vendor",
+  mail: "cancelled" | "declined" | "refunded" = cause === "vendor" ? "declined" : "cancelled",
+) {
+  const db = service();
+  if (!db) return { error: "Could not refund that order." as const };
+  if (order.disputed_at) return { error: "This payment is being reviewed." as const };
+  if (order.status === "refunded" || order.status === "cancelled") return { error: null };
+  if (order.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
+  if (order.status === "reserved") {
+    const { data, error } = await db
       .from("orders")
-      .update({ status: "cancelled" })
-      .eq("id", current.id)
+      .update({
+        status: "cancelled",
+        refund_cause: cause,
+        ...(cause === "vendor" ? { declined_at: new Date().toISOString() } : {}),
+      })
+      .eq("id", order.id)
       .eq("status", "reserved")
-      .is("ready_at", null)
       .is("disputed_at", null)
       .select("id");
-    if (error || !cancelled?.length) return { error: "This order can no longer be cancelled here." as const };
-    await sendCancelledOrderMail(current);
+    if (error || !data?.length) return { error: "That order can no longer be cancelled." as const };
+    await sendCancelledOrderMail(order, mail);
     return { error: null };
   }
-  const claimed = await claimShopperRefund(current.id);
-  if (!claimed) {
-    const again = await loadOrder(current.id);
-    if (again?.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
-    return { error: "This order can no longer be cancelled here." as const };
+  if (order.status !== "paid" && order.status !== "partially_refunded") {
+    return { error: "That order cannot be refunded." as const };
   }
-  const prepared = await ensurePaymentIntent(current);
+  const claimed = await claimShopperRefund(order.id, cause);
+  if (!claimed) {
+    const again = await loadOrder(order.id);
+    if (again?.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
+    return { error: "That order can no longer be refunded." as const };
+  }
+  if (cause === "vendor") {
+    await db.from("orders").update({ declined_at: new Date().toISOString() }).eq("id", order.id);
+  }
+  const prepared = await ensurePaymentIntent(order);
   const stripe = getStripe();
   const accountId = await chargeAccountId(prepared);
   const paymentIntentId = prepared.stripe_payment_intent_id;
   if (!stripe || !accountId || !paymentIntentId) {
-    await releaseShopperRefund(current);
+    await releaseShopperRefund(order);
     return { error: "That payment is not ready to refund." as const };
   }
-  const order = { ...current, status: "refund_pending" };
+  const pending = { ...prepared, status: "refund_pending", refund_cause: cause };
   try {
     const refund = await createRemainingRefund(stripe, paymentIntentId, accountId, order.id);
     if (refund.status === "pending" || refund.status === "requires_action") {
       return { error: null, message: "The refund is on its way." as const };
     }
     if (refund.status !== "succeeded") {
-      await releaseShopperRefund(current);
+      await releaseShopperRefund(order);
       return { error: "Could not refund that order." as const };
     }
   } catch (err) {
@@ -1670,14 +1744,223 @@ export async function cancelShopperOrder(orderId: string, buyerId: string) {
       const latestCharge = intent.latest_charge;
       const returned = latestCharge && typeof latestCharge === "object" ? latestCharge.amount_refunded : 0;
       if (returned > 0) {
-        await applyReturnedAmount(order, returned, paymentIntentId);
+        await applyReturnedAmount(pending, returned, paymentIntentId);
+        const fresh = await loadOrder(order.id);
+        if (fresh) await refundRecordedFee(fresh, returned);
         return { error: null };
       }
     }
-    await releaseShopperRefund(current);
-    console.error("vendor cancel", err instanceof Error ? err.message : "stripe");
+    await releaseShopperRefund(order);
+    console.error("vendor refund", err instanceof Error ? err.message : "stripe");
     return { error: "Could not refund that order." as const };
   }
-  await applyReturnedAmount(order, order.charge_cents + order.service_fee_cents, paymentIntentId);
+  const returned = order.charge_cents + order.service_fee_cents;
+  await applyReturnedAmount(pending, returned, paymentIntentId);
+  const fresh = await loadOrder(order.id);
+  if (fresh) await refundRecordedFee(fresh, returned);
+  await sendCancelledOrderMail(order, mail);
   return { error: null };
+}
+
+export async function confirmStallOrder(vendorId: string, orderId: string, userId: string) {
+  const db = service();
+  const order = await ownedOrder(vendorId, orderId, userId);
+  if (!db || !order) return { error: "That order is not yours." as const };
+  if (order.disputed_at) return { error: "This payment is being reviewed." as const };
+  if (order.confirmed_at) return { error: null };
+  if (order.status !== "paid" && order.status !== "partially_refunded" && order.status !== "reserved") {
+    return { error: "That order cannot be confirmed." as const };
+  }
+  const anchor = order.paid_at ?? order.created_at;
+  if (confirmationExpired(anchor, null)) {
+    await refundHeldOrder(order, "vendor");
+    return { error: "That order was open for 24 hours, so it was cancelled." as const };
+  }
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from("orders")
+    .update({ confirmed_at: now, ready_at: order.ready_at ?? now })
+    .eq("id", order.id)
+    .is("confirmed_at", null)
+    .is("disputed_at", null)
+    .select("id");
+  if (error || !data?.length) return { error: "Could not confirm that order." as const };
+  const fresh = await loadOrder(order.id);
+  if (fresh) {
+    const context = await orderMailContext(fresh);
+    if (context) await sendOrderMail({ kind: "confirmed", order: fresh, ...context });
+  }
+  return { error: null, message: "Confirmed." as const };
+}
+
+export async function declineStallOrder(vendorId: string, orderId: string, userId: string) {
+  const order = await ownedOrder(vendorId, orderId, userId);
+  if (!order) return { error: "That order is not yours." as const };
+  if (order.confirmed_at) return { error: "This order is already confirmed." as const };
+  return refundHeldOrder(order, "vendor");
+}
+
+export async function refundConfirmedStallOrder(vendorId: string, orderId: string, userId: string) {
+  const order = await ownedOrder(vendorId, orderId, userId);
+  if (!order) return { error: "That order is not yours." as const };
+  if (!order.confirmed_at) return { error: "Confirm or decline this order first." as const };
+  return refundHeldOrder(order, "shopper", "refunded");
+}
+
+export async function reportVendorNoShow(orderId: string, buyerId: string) {
+  const order = await loadOrder(orderId);
+  if (!order || order.buyer_id !== buyerId) return { error: "That order is missing." as const };
+  if (
+    !shopperNoShowAllowed({
+      status: order.status,
+      confirmedAt: order.confirmed_at,
+      pickedUpAt: order.picked_up_at,
+      pickupEndsAt: order.pickup_ends_at,
+      disputedAt: order.disputed_at,
+    })
+  ) {
+    return { error: "That report is closed." as const };
+  }
+  return refundHeldOrder(order, "vendor");
+}
+
+const SWEEP_PAGE = 40;
+
+async function drainOrders(
+  load: (after: string | null) => Promise<Array<{ id: string; cursor: string }> | null>,
+  visit: (id: string) => Promise<void>,
+) {
+  const seen = new Set<string>();
+  let after: string | null = null;
+  for (;;) {
+    const rows = await load(after);
+    if (!rows?.length) return;
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      try {
+        await visit(row.id);
+      } catch (err) {
+        console.error("order sweep", err instanceof Error ? err.message : "failed");
+      }
+    }
+    const next = rows[rows.length - 1]?.cursor ?? null;
+    if (!next || next === after || rows.length < SWEEP_PAGE) return;
+    after = next;
+  }
+}
+
+function sweepRows(rows: Array<{ id?: string }> | null) {
+  return (rows ?? []).flatMap((row) =>
+    typeof row.id === "string" ? [{ id: row.id, cursor: row.id }] : [],
+  );
+}
+
+async function reconcileOpenCheckouts() {
+  const stripe = getStripe();
+  const db = service();
+  if (!stripe || !db) return;
+  await drainOrders(
+    async (after) => {
+      let query = db
+        .from("orders")
+        .select("id")
+        .eq("status", "pending")
+        .not("stripe_checkout_session_id", "is", null)
+        .order("id")
+        .limit(SWEEP_PAGE);
+      if (after) query = query.gt("id", after);
+      const { data } = await query;
+      return sweepRows(data);
+    },
+    async (id) => {
+      const order = await loadOrder(id);
+      const sessionId = order?.stripe_checkout_session_id;
+      if (!order || order.status !== "pending" || !sessionId) return;
+      const account = order.stripe_account_id ?? (await stallAccountId(order.vendor_id));
+      if (!account) return;
+      const session = await stripe.checkout.sessions.retrieve(sessionId, {}, { stripeAccount: account });
+      if (session.payment_status === "paid") await recordStallCheckout(session, account);
+      else if (session.status === "expired") await expireStallCheckout(session);
+    },
+  );
+}
+
+export async function sweepOrderDeadlines(now = new Date()) {
+  const db = service();
+  if (!db) return;
+  await reconcileOpenCheckouts();
+  const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  await drainOrders(
+    async (after) => {
+      let query = db
+        .from("orders")
+        .select("id")
+        .in("status", ["paid", "partially_refunded"])
+        .is("confirmed_at", null)
+        .is("declined_at", null)
+        .lt("paid_at", cutoff)
+        .order("id")
+        .limit(SWEEP_PAGE);
+      if (after) query = query.gt("id", after);
+      const { data } = await query;
+      return sweepRows(data);
+    },
+    async (id) => {
+      const order = await loadOrder(id);
+      if (!order || !confirmationExpired(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
+      await refundHeldOrder(order, "vendor");
+    },
+  );
+  await drainOrders(
+    async (after) => {
+      let query = db
+        .from("orders")
+        .select("id")
+        .eq("status", "reserved")
+        .is("confirmed_at", null)
+        .lt("created_at", cutoff)
+        .order("id")
+        .limit(SWEEP_PAGE);
+      if (after) query = query.gt("id", after);
+      const { data } = await query;
+      return sweepRows(data);
+    },
+    async (id) => {
+      const order = await loadOrder(id);
+      if (!order || !confirmationExpired(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
+      await refundHeldOrder(order, "vendor");
+    },
+  );
+  await drainOrders(
+    async (after) => {
+      let query = db
+        .from("orders")
+        .select("id")
+        .in("status", ["paid", "partially_refunded", "reserved"])
+        .not("confirmed_at", "is", null)
+        .is("picked_up_at", null)
+        .lte("pickup_ends_at", now.toISOString())
+        .or(`pickup_starts_at.is.null,pickup_starts_at.lte.${now.toISOString()}`)
+        .order("id")
+        .limit(SWEEP_PAGE);
+      if (after) query = query.gt("id", after);
+      const { data } = await query;
+      return sweepRows(data);
+    },
+    async (id) => {
+      const order = await loadOrder(id);
+      if (
+        !order ||
+        !pickupCounted({
+          pickupStartsAt: order.pickup_starts_at,
+          pickupEndsAt: order.pickup_ends_at,
+          now,
+        })
+      ) {
+        return;
+      }
+      await db.from("orders").update({ picked_up_at: now.toISOString() }).eq("id", order.id).is("picked_up_at", null);
+    },
+  );
 }

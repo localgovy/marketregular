@@ -1,5 +1,6 @@
 {
   "regions": ["yul1"],
   "ignoreCommand": "node scripts/vercel-ignore-build.mjs",
-  "skipMiddlewareRequestBody": true
+  "skipMiddlewareRequestBody": true,
+  "crons": [{ "path": "/api/orders/sweep", "schedule": "0 * * * *" }]
 }

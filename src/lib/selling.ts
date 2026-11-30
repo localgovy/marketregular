@@ -1,9 +1,13 @@
 import { inSeason } from "@/lib/schedule";
 
 /**
- * New stalls: 4% of the item subtotal. Shoppers also pay a service fee of $0.50
- * under $15, or $0.99 at $15 and up. A per-vendor override can change the
- * commission. The $0.70 fallback is reserved and is not charged.
+ * Every stall: 4% of the item subtotal plus $0.25, taken from the vendor on the
+ * charge. Shoppers also pay a service fee of $0.50 under $15, or $0.99 at $15
+ * and up. That service fee is not part of the 4%. The $0.70 fallback is reserved
+ * and is not charged.
+ *
+ * The 4% and $0.25 come back only when the vendor causes the cancellation.
+ * A shopper cancel, or a refund with no recorded cause, leaves them in place.
  *
  * Public Buy also needs published_menus.can_buy, admin approval, and an active
  * card account. Alcohol reservations do not charge a card.
@@ -11,6 +15,10 @@ import { inSeason } from "@/lib/schedule";
 export const VENDOR_SALES_OPEN = true;
 
 export const DEFAULT_COMMISSION_BPS = 400;
+/** $0.25 on every paid order, from the vendor, on top of the 4%. */
+export const DEFAULT_FLAT_CENTS = 25;
+/** A vendor has this long to confirm a paid order or a reservation. */
+export const CONFIRM_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const SERVICE_FEE_THRESHOLD_CENTS = 1500;
 export const SERVICE_FEE_UNDER_CENTS = 50;
 export const SERVICE_FEE_AT_LEAST_CENTS = 99;
@@ -85,7 +93,7 @@ export type FeeSchedule = {
 
 export const DEFAULT_FEE_SCHEDULE: FeeSchedule = {
   commissionBps: DEFAULT_COMMISSION_BPS,
-  flatCents: 0,
+  flatCents: DEFAULT_FLAT_CENTS,
 };
 
 export type FeeOverride = {
@@ -101,7 +109,7 @@ function commissionBps(value: number) {
   }
 }
 
-/** 4% of the item subtotal, or the stall's override. The service fee is not in the base. */
+/** 4% of the item subtotal plus the stall's flat fee. The service fee is not in the base. */
 export function commissionCents(subtotalCents: number, schedule: FeeSchedule = DEFAULT_FEE_SCHEDULE) {
   wholeCents(subtotalCents, "Subtotal");
   wholeCents(schedule.flatCents, "Flat fee");
@@ -338,6 +346,7 @@ export function applicationFeeRefundCents(input: {
   schedule: FeeSchedule;
   serviceFeeCents: number;
   serviceFeeReturned: boolean;
+  retainPlatformFee?: boolean;
 }) {
   wholeCents(input.applicationFeeCents, "Application fee");
   wholeCents(input.alreadyRefundedCents, "Refunded fee");
@@ -350,18 +359,24 @@ export function applicationFeeRefundCents(input: {
     schedule: input.schedule,
     serviceFeeCents: input.serviceFeeCents,
     serviceFeeReturned: input.serviceFeeReturned,
+    retainPlatformFee: input.retainPlatformFee,
   });
   const stillDue = parts.voided ? 0 : parts.commissionCents + parts.flatCents + parts.serviceFeeCents;
   return Math.max(0, input.applicationFeeCents - input.alreadyRefundedCents - stillDue);
 }
 
-/** A full refund voids the commission, the flat amount, and the service fee. */
+/**
+ * A vendor-caused full refund voids the 4%, the flat fee, and the service fee.
+ * Any other full refund keeps the 4% and the flat fee, and returns the service
+ * fee only when that fee itself was refunded to the shopper.
+ */
 export function feeAfterRefund(input: {
   subtotalCents: number;
   refundedSubtotalCents: number;
   schedule: FeeSchedule;
   serviceFeeCents: number;
   serviceFeeReturned?: boolean;
+  retainPlatformFee?: boolean;
 }): FeeParts {
   wholeCents(input.subtotalCents, "Subtotal");
   wholeCents(input.refundedSubtotalCents, "Refund");
@@ -371,6 +386,17 @@ export function feeAfterRefund(input: {
   }
   const itemRefunded =
     input.refundedSubtotalCents === input.subtotalCents && input.subtotalCents > 0;
+  commissionBps(input.schedule.commissionBps);
+  wholeCents(input.schedule.flatCents, "Flat fee");
+  const platform = Math.round((input.subtotalCents * input.schedule.commissionBps) / 10_000);
+  if (itemRefunded && input.retainPlatformFee) {
+    return {
+      commissionCents: platform,
+      flatCents: input.schedule.flatCents,
+      serviceFeeCents: input.serviceFeeReturned ? 0 : input.serviceFeeCents,
+      voided: false,
+    };
+  }
   if (itemRefunded && input.serviceFeeReturned) {
     return { commissionCents: 0, flatCents: 0, serviceFeeCents: 0, voided: true };
   }
@@ -512,12 +538,17 @@ export function orderIsReady(status: string, readyAt?: string | null) {
   return Boolean(readyAt) && (status === "paid" || status === "partially_refunded" || status === "reserved");
 }
 
-export function orderStatusLabel(value: string, readyAt?: string | null) {
-  if (orderIsReady(value, readyAt)) return "Ready for pickup";
-  if (value === "paid") return "Paid";
-  if (value === "partially_refunded") return "Partly refunded";
-  if (value === "refund_pending") return "Refund on the way";
+export function orderStatusLabel(
+  value: string,
+  readyAt?: string | null,
+  marks?: { confirmedAt?: string | null; pickedUpAt?: string | null },
+) {
+  const open = value === "paid" || value === "partially_refunded" || value === "reserved";
+  if (open && marks?.pickedUpAt) return "Picked up";
+  if (open && (marks?.confirmedAt || readyAt)) return "Confirmed";
+  if (value === "paid" || value === "partially_refunded") return "Waiting for the vendor";
   if (value === "refunded") return "Refunded";
+  if (value === "refund_pending") return "Refund on the way";
   if (value === "reserved") return "Reserved";
   if (value === "cancelled") return "Cancelled";
   if (value === "pending") return "Waiting for payment";
@@ -601,48 +632,112 @@ export function sameDayPickupStart(
   return starts;
 }
 
-/** Full refund until the order is ready and a real pickup time has started. */
+/** The latest close that day, or 11:59 p.m. Toronto when the stall has no hours. */
+export function pickupCloseInstant(
+  day: string,
+  sessions: Array<{
+    weekday: number;
+    closesAt: string;
+    seasonStart: string | null;
+    seasonEnd: string | null;
+  }>,
+) {
+  const noon = torontoInstant(day, "12:00");
+  const weekday = noon ? torontoWeekday(new Date(noon)) : null;
+  const closes =
+    weekday === null
+      ? []
+      : sessions
+          .filter(
+            (session) =>
+              session.weekday === weekday &&
+              inSeason(new Date(noon as string), session.seasonStart, session.seasonEnd, TORONTO),
+          )
+          .map((session) => session.closesAt.slice(0, 5))
+          .filter((value) => /^\d{2}:\d{2}$/.test(value))
+          .sort();
+  return torontoInstant(day, closes[closes.length - 1] ?? "23:59");
+}
+
+/** A confirmed order counts as picked up only after its close, and not before its pickup start. */
+export function pickupCounted(input: {
+  pickupStartsAt: string | null;
+  pickupEndsAt: string | null;
+  now?: Date;
+}) {
+  const ends = input.pickupEndsAt ? Date.parse(input.pickupEndsAt) : Number.NaN;
+  if (!Number.isFinite(ends)) return false;
+  const now = input.now ?? new Date();
+  if (now.getTime() < ends) return false;
+  const starts = input.pickupStartsAt ? Date.parse(input.pickupStartsAt) : Number.NaN;
+  if (Number.isFinite(starts) && now.getTime() < starts) return false;
+  return true;
+}
+
+export function confirmationDeadline(anchor: string | null) {
+  const paid = anchor ? Date.parse(anchor) : Number.NaN;
+  if (!Number.isFinite(paid)) return null;
+  return new Date(paid + CONFIRM_WINDOW_MS).toISOString();
+}
+
+export function confirmationExpired(anchor: string | null, confirmedAt: string | null, now = new Date()) {
+  if (confirmedAt) return false;
+  const deadline = confirmationDeadline(anchor);
+  if (!deadline) return false;
+  return now.getTime() >= Date.parse(deadline);
+}
+
+/** A shopper can cancel for a refund of what they paid until the vendor confirms. */
 export function shopperCancelAllowed(input: {
   status: string;
-  readyAt: string | null;
-  pickupStartsAt: string | null;
+  confirmedAt?: string | null;
+  pickedUpAt?: string | null;
+  disputedAt?: string | null;
+}) {
+  if (input.disputedAt) return false;
+  if (input.pickedUpAt) return false;
+  if (input.confirmedAt) return false;
+  if (input.status === "refund_pending") return false;
+  return input.status === "paid" || input.status === "partially_refunded" || input.status === "reserved";
+}
+
+/** The shopper can report a missed pickup until the market close that was snapshotted. */
+export function shopperNoShowAllowed(input: {
+  status: string;
+  confirmedAt?: string | null;
+  pickedUpAt?: string | null;
+  pickupEndsAt?: string | null;
   disputedAt?: string | null;
   now?: Date;
 }) {
-  if (input.disputedAt) return false;
-  if (input.status === "refund_pending") return false;
+  if (input.disputedAt || input.pickedUpAt || !input.confirmedAt) return false;
   if (input.status !== "paid" && input.status !== "partially_refunded" && input.status !== "reserved") return false;
-  if (input.status === "reserved") return !input.readyAt;
-  if (!input.readyAt) return true;
-  if (!input.pickupStartsAt) return true;
-  const starts = Date.parse(input.pickupStartsAt);
-  if (!Number.isFinite(starts)) return true;
-  return (input.now ?? new Date()).getTime() < starts;
+  const ends = input.pickupEndsAt ? Date.parse(input.pickupEndsAt) : Number.NaN;
+  if (!Number.isFinite(ends)) return false;
+  return (input.now ?? new Date()).getTime() < ends;
 }
 
-/** One sentence for the buyer. The pickup time itself stays on the price line. */
+/** One sentence for the buyer. */
 export function shopperRefundWindowCopy(input: {
   status: string;
-  readyAt: string | null;
-  pickupStartsAt: string | null;
+  confirmedAt?: string | null;
+  pickedUpAt?: string | null;
+  pickupEndsAt?: string | null;
   disputedAt?: string | null;
   now?: Date;
 }) {
   if (input.disputedAt) return "This payment is being reviewed, so it cannot be cancelled here.";
   if (input.status === "refund_pending") return "The refund is on its way.";
   if (input.status !== "paid" && input.status !== "partially_refunded" && input.status !== "reserved") return null;
-  if (input.status === "reserved") {
-    if (input.readyAt) return null;
-    return "You can cancel until the vendor marks this ready.";
+  if (input.pickedUpAt) return "This order counts as picked up.";
+  if (shopperCancelAllowed(input)) {
+    return "You can cancel for a refund of the item and the service fee until the vendor confirms.";
   }
-  if (!shopperCancelAllowed(input)) return "A refund from here is closed.";
-  if (!input.readyAt) {
-    return "A full refund stays open until the vendor marks this ready and the pickup time has started.";
+  if (shopperNoShowAllowed(input)) {
+    return "If the vendor is not there, you can report that before the market closes for a full refund.";
   }
-  if (!input.pickupStartsAt) {
-    return "A full refund stays open until a pickup time is set and that time has started.";
-  }
-  return "A full refund stays open until the pickup time.";
+  if (input.confirmedAt) return "After the vendor confirms, a refund is up to the vendor.";
+  return null;
 }
 
 /** A later pickup time. A time that has started, or one earlier than the saved time, is refused. */

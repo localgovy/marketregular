@@ -2,14 +2,14 @@
 
 import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { cancelBuyerOrder } from "@/app/actions/selling";
+import { cancelBuyerOrder, reportBuyerNoShow } from "@/app/actions/selling";
 import { Button } from "@/components/ui/button";
 
-export function OrderCancel({ orderId }: { orderId: string }) {
+export function OrderCancel({ orderId, intent = "cancel" }: { orderId: string; intent?: "cancel" | "noshow" }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(
     (_prev: { error: string | null; message?: string } | undefined, formData: FormData) =>
-      cancelBuyerOrder(formData),
+      intent === "noshow" ? reportBuyerNoShow(formData) : cancelBuyerOrder(formData),
     undefined,
   );
   useEffect(() => {
@@ -21,7 +21,7 @@ export function OrderCancel({ orderId }: { orderId: string }) {
       {state?.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
       {state?.message ? <p className="text-sm text-muted-foreground">{state.message}</p> : null}
       <Button type="submit" variant="outline" className="w-fit" disabled={pending}>
-        {pending ? "Cancelling…" : "Cancel"}
+        {pending ? "Sending…" : intent === "noshow" ? "The vendor was not there" : "Cancel"}
       </Button>
     </form>
   );

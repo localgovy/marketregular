@@ -13,7 +13,7 @@ import {
 import {
   getStripe,
   readStripeWebhook,
-  stripeEventModeMatches,
+  stripeWebhookModeStatus,
   stripeWebhookSecrets,
   thinEventSyncsAccount,
 } from "@/lib/stripe";
@@ -36,7 +36,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid signature." }, { status: 400 });
   }
   if (delivery.kind === "thin") {
-    if (!stripeEventModeMatches(delivery.livemode)) return NextResponse.json({ received: true });
+    if (stripeWebhookModeStatus(delivery.livemode) === 500) {
+      return NextResponse.json({ error: "Mode mismatch." }, { status: 500 });
+    }
     if (delivery.accountId && thinEventSyncsAccount(delivery.type)) {
       try {
         await syncAccountEvent(delivery.accountId);
@@ -48,8 +50,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true });
   }
   const event = delivery.event;
-  if (!stripeEventModeMatches(event.livemode)) {
-    return NextResponse.json({ received: true });
+  if (stripeWebhookModeStatus(event.livemode) === 500) {
+    return NextResponse.json({ error: "Mode mismatch." }, { status: 500 });
   }
 
   try {

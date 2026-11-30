@@ -57,8 +57,10 @@ export type PortalOrder = {
   buyer_email: string | null;
   paid_at: string | null;
   service_fee_cents: number;
-  ready_at: string | null;
-  pickup_starts_at: string | null;
+    ready_at: string | null;
+    confirmed_at: string | null;
+    picked_up_at: string | null;
+    pickup_starts_at: string | null;
   disputed_at: string | null;
 };
 
@@ -333,6 +335,8 @@ function parseOrder(value: unknown): PortalOrder | null {
         ? row.service_fee_cents
         : 0,
     ready_at: textOrNull(row.ready_at),
+    confirmed_at: textOrNull(row.confirmed_at),
+    picked_up_at: textOrNull(row.picked_up_at),
     pickup_starts_at: textOrNull(row.pickup_starts_at),
     disputed_at: textOrNull(row.disputed_at),
   };

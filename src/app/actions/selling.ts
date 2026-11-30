@@ -6,14 +6,19 @@ import { chosenMarket, parseCheckoutDetails, saleReady, VENDOR_SALES_OPEN } from
 import {
   cancelShopperOrder,
   confirmFeeCheckout,
+  confirmStallOrder,
   createStallAccount,
   createStallDashboardLink,
+  declineStallOrder,
   loadStallMarkets,
   markOrderReady,
+  refundConfirmedStallOrder,
+  reportVendorNoShow,
   setOrderPickupStart,
   startFeeCheckout,
   startStallCheckout as openStallCheckout,
   loadSellable,
+  sweepOrderDeadlines,
 } from "@/lib/stall-payments";
 import { stripeChargesConfigured, stripeCheckoutRedirect, stripeConnectConfigured } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -125,6 +130,45 @@ export async function openStallDashboard(formData: FormData) {
   redirect(opened.url);
 }
 
+export async function confirmStallOrderAction(formData: FormData) {
+  if (!VENDOR_SALES_OPEN) return { error: SALES_CLOSED };
+  const vendorId = String(formData.get("vendor_id") ?? "");
+  const orderId = String(formData.get("order_id") ?? "");
+  const gate = await ownedListing(vendorId);
+  if (!gate.user) return { error: gate.error ?? "That vendor is not yours." };
+  if (!isUuid(orderId)) return { error: "That order is missing." };
+  const saved = await confirmStallOrder(vendorId, orderId, gate.user.id);
+  if (saved.error) return { error: saved.error };
+  revalidatePublishedDirectory([`/vendor/${vendorId}`]);
+  return { error: null, message: saved.message ?? "Confirmed." };
+}
+
+export async function declineStallOrderAction(formData: FormData) {
+  if (!VENDOR_SALES_OPEN) return { error: SALES_CLOSED };
+  const vendorId = String(formData.get("vendor_id") ?? "");
+  const orderId = String(formData.get("order_id") ?? "");
+  const gate = await ownedListing(vendorId);
+  if (!gate.user) return { error: gate.error ?? "That vendor is not yours." };
+  if (!isUuid(orderId)) return { error: "That order is missing." };
+  const saved = await declineStallOrder(vendorId, orderId, gate.user.id);
+  if (saved.error) return { error: saved.error };
+  revalidatePublishedDirectory([`/vendor/${vendorId}`]);
+  return { error: null, message: "Declined. The shopper is refunded." };
+}
+
+export async function refundStallOrderAction(formData: FormData) {
+  if (!VENDOR_SALES_OPEN) return { error: SALES_CLOSED };
+  const vendorId = String(formData.get("vendor_id") ?? "");
+  const orderId = String(formData.get("order_id") ?? "");
+  const gate = await ownedListing(vendorId);
+  if (!gate.user) return { error: gate.error ?? "That vendor is not yours." };
+  if (!isUuid(orderId)) return { error: "That order is missing." };
+  const saved = await refundConfirmedStallOrder(vendorId, orderId, gate.user.id);
+  if (saved.error) return { error: saved.error };
+  revalidatePublishedDirectory([`/vendor/${vendorId}`]);
+  return { error: null, message: "Refunded. The 4% and $0.25 stay on this order." };
+}
+
 export async function markStallOrderReady(formData: FormData) {
   if (!VENDOR_SALES_OPEN) return { error: SALES_CLOSED };
   const vendorId = String(formData.get("vendor_id") ?? "");
@@ -164,6 +208,16 @@ export async function cancelBuyerOrder(formData: FormData) {
   const saved = await cancelShopperOrder(orderId, user.id);
   if (saved.error) return { error: saved.error };
   return { error: null, message: saved.message ?? "Cancelled." };
+}
+
+export async function reportBuyerNoShow(formData: FormData) {
+  const { user } = await createAuthedServerClient();
+  if (!user) return { error: "Sign in first." };
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!isUuid(orderId)) return { error: "That order is missing." };
+  const saved = await reportVendorNoShow(orderId, user.id);
+  if (saved.error) return { error: saved.error };
+  return { error: null, message: saved.message ?? "Reported. You are refunded in full." };
 }
 
 export async function settleStallFeeReturn(vendorId: string, sessionId: string) {
@@ -245,7 +299,7 @@ export async function loadBuyerOrders(userId: string) {
   const { data, error } = await db
     .from("orders")
     .select(
-      "id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, status, paid_at, ready_at, pickup_starts_at, vendor_id, vendors(name, slug)",
+      "id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, status, paid_at, ready_at, confirmed_at, picked_up_at, pickup_starts_at, vendor_id, vendors(name, slug)",
     )
     .eq("buyer_id", userId)
     .in("status", ["paid", "partially_refunded", "refunded", "refund_pending", "reserved", "cancelled"])
@@ -272,6 +326,8 @@ export async function loadBuyerOrders(userId: string) {
         fulfillment: String(row.fulfillment),
         status: String(row.status),
         readyAt: typeof row.ready_at === "string" ? row.ready_at : null,
+        confirmedAt: typeof row.confirmed_at === "string" ? row.confirmed_at : null,
+        pickedUpAt: typeof row.picked_up_at === "string" ? row.picked_up_at : null,
         pickupStartsAt: typeof row.pickup_starts_at === "string" ? row.pickup_starts_at : null,
         paidAt: typeof row.paid_at === "string" ? row.paid_at : null,
         vendorName: name,

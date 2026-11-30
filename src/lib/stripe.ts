@@ -48,6 +48,11 @@ export function stripeEventModeMatches(livemode: boolean) {
   return livemode === live;
 }
 
+/** A live event on a test key, or the reverse, must not be acknowledged. Stripe retries a 500. */
+export function stripeWebhookModeStatus(livemode: boolean) {
+  return stripeEventModeMatches(livemode) ? 200 : 500;
+}
+
 /** Checkout hops only. Success and cancel URLs are built by this app. */
 export function stripeCheckoutRedirect(url: string) {
   try {

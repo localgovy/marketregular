@@ -118,25 +118,41 @@ export default function TermsPage() {
       <section className="mt-10">
         <h2>{siteCopy["/terms"].orders}</h2>
         <p className={body}>
-          A vendor sells its own items. {SITE_NAME} hosts the page and is not the seller. When
-          selling is open and we have approved that vendor, a card payment runs on the vendor&apos;s
-          Stripe account, in the vendor&apos;s name. We do not hold that money, and card numbers stay
-          with Stripe. The vendor accepts Stripe&apos;s terms when it sets up payments. You need an
-          account to buy. The vendor offers pickup or preorder, and any terms shown before you pay.
-          Delivery is not offered. Alcohol is reserved on the site, then paid at the vendor when you
-          show ID. There is no card charge for that reservation. Refunds, chargebacks, and handing
-          the item over are the vendor&apos;s. The vendor sees the order details it needs. We do not
-          have to resolve a dispute between a buyer and a vendor.
+          A vendor sells its own items. {SITE_NAME} hosts the page and is the platform, not the seller.
+          When selling is open, MarketRegular has approved that vendor, and Stripe has approved card
+          payments, a shopper pays that vendor&apos;s Stripe account. The vendor&apos;s name is what can
+          show on the card statement. {LEGAL_ENTITY} does not hold that money. Card numbers stay with
+          Stripe. The money sits in the vendor&apos;s Stripe account and is paid out on Stripe&apos;s
+          schedule. The vendor accepts Stripe&apos;s terms when it sets up payments. You need an account
+          to buy. Pickup is at the stall during market hours. Preorder is a later pickup, not a delivery.
+          Delivery is not offered. The vendor is responsible for the price, the description, having the
+          item, food safety, licences, permits, and any sales tax included in the menu price. The vendor
+          shows up at the stated market and time. MarketRegular can turn selling off, including for
+          repeated no-shows or complaints.
         </p>
         <p className={body}>
-          {LEGAL_ENTITY} keeps 4% of the item subtotal on each paid order. The shopper also pays a
-          service fee of $0.50 CAD when that subtotal is under $15, or $0.99 CAD when it is $15 or
-          more. The service fee is its own line at checkout. The 4% is not charged on the service
-          fee. The vendor pays Stripe&apos;s card processing fee. A shopper who cancels before the
-          vendor marks the order ready, or before the pickup window starts, is refunded in full,
-          including the service fee. After the vendor has marked the order ready and the pickup
-          window has started, there is no automatic refund. Stripe usually keeps its card processing
-          fee on a refund, and that cost stays with the vendor.
+          Alcohol is reserved on the site, then paid at the vendor when you show ID. There is no card
+          charge for alcohol.
+        </p>
+        <p className={body}>
+          {LEGAL_ENTITY} keeps 4% of the item subtotal plus $0.25 on each paid order. Both come out of
+          the vendor&apos;s charge. The shopper also pays a service fee of $0.50 CAD when that subtotal
+          is under $15, or $0.99 CAD when it is $15 or more, once per checkout. The service fee is its
+          own line. The 4% is not charged on the service fee. The menu price is the full amount charged.
+          Any GST or HST the vendor has to collect is included in that price. The vendor pays
+          Stripe&apos;s card processing fee. Stripe usually keeps that processing fee on a refund, and
+          that cost stays with the vendor.
+        </p>
+        <p className={body}>
+          The vendor confirms or declines within 24 hours. If the vendor does not confirm in that time,
+          the order is cancelled and the shopper is refunded in full, including the service fee, and the
+          4% and $0.25 come back. A shopper can cancel until the vendor confirms and is refunded the item
+          price and the service fee. The 4% and $0.25 stay with {LEGAL_ENTITY}. After the vendor confirms,
+          a further refund is up to the vendor. If the vendor cancels, or the shopper reports before the
+          market closes that the vendor was not there, the shopper is refunded in full, including the
+          service fee, and the 4% and $0.25 come back. An order the shopper does not collect is treated as
+          picked up when the market closes. There is no refund, and the vendor keeps the payment. A
+          quality problem goes to the vendor first. If it is not resolved, write {CONTACT_EMAIL}.
         </p>
       </section>
 

@@ -117,6 +117,8 @@ export function AccountHome({
     fulfillment: string;
     status: string;
     readyAt: string | null;
+    confirmedAt: string | null;
+    pickedUpAt: string | null;
     pickupStartsAt: string | null;
     vendorName: string;
     vendorSlug: string;
@@ -199,7 +201,7 @@ export function AccountHome({
                         ? ` plus ${formatPrice(order.serviceFeeCents)} service fee · ${formatPrice(order.chargeCents + order.serviceFeeCents)}`
                         : ""}{" "}
                       · {fulfillmentLabel(order.fulfillment)}
-                      {pickupStamp ? ` · ${pickupStamp}` : ""} · {orderStatusLabel(order.status, order.readyAt)}
+                      {pickupStamp ? ` · ${pickupStamp}` : ""} · {orderStatusLabel(order.status, order.readyAt, { confirmedAt: order.confirmedAt, pickedUpAt: order.pickedUpAt })}
                     </p>
                   </li>
                   );
