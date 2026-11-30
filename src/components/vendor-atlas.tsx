@@ -1137,7 +1137,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             ) : null}
           </div>
 
-          <div id="account" className="scroll-mt-28">
+          <div id="account">
             <ListingPortalCta kind="vendor" listingId={vendor.id} taken={vendor.claimed} />
           </div>
         </aside>

@@ -35,12 +35,30 @@ function useHeaderOffset(ref: { current: HTMLElement | null }) {
     const el = ref.current;
     if (!el) return;
     let last = "";
+    const alignHash = (headerHeight: number) => {
+      const raw = window.location.hash.slice(1);
+      if (!raw) return;
+      let id = raw;
+      try {
+        id = decodeURIComponent(raw);
+      } catch {
+        return;
+      }
+      const target = document.getElementById(id);
+      if (!target) return;
+      const top = target.getBoundingClientRect().top;
+      if (top > headerHeight + 120 || top < -headerHeight) return;
+      if (Math.abs(top - headerHeight) < 2) return;
+      window.scrollTo(0, window.scrollY + top - headerHeight);
+    };
     const apply = () => {
-      const height = `${el.offsetHeight}px`;
-      if (height === last) return;
-      last = height;
-      document.documentElement.style.setProperty("--header-offset", height);
-      document.documentElement.style.setProperty("--header-lg", height);
+      const height = el.offsetHeight;
+      const next = `${height}px`;
+      if (next === last) return;
+      last = next;
+      document.documentElement.style.setProperty("--header-offset", next);
+      document.documentElement.style.setProperty("--header-lg", next);
+      alignHash(height);
     };
     apply();
     const observer = new ResizeObserver(apply);

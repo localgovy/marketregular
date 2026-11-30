@@ -1396,7 +1396,7 @@ export function LiveMarketsWorkbench({
 
       <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6 lg:py-8">
         {/* Masthead + Tri-Pillar Visual Census + (Variant A FloorStrip) + Search Deck */}
-        <header id="find" className="scroll-mt-24 border-b-2 border-board pb-6">
+        <header id="find" className="border-b-2 border-board pb-6">
           <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
             <div className="lg:col-span-7">
               <p className="type-kicker font-medium text-primary">

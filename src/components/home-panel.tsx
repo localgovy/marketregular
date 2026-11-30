@@ -95,7 +95,7 @@ export function HomePanel({
   return (
     <section
       id={id}
-      className={cn("scroll-mt-28 lg:scroll-mt-24", t.shell, className)}
+      className={cn(t.shell, className)}
     >
       {awning ? <div className={cn("h-[7px] w-full", t.band)} aria-hidden /> : null}
       <div

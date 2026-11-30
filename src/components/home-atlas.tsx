@@ -1291,7 +1291,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
 
       <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6 lg:py-8">
         {/* Masthead + Tri-Pillar Visual Census + Search Deck */}
-        <header id="find" className="scroll-mt-24 border-b-2 border-board pb-6">
+        <header id="find" className="border-b-2 border-board pb-6">
           <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-7">
               <h1>
@@ -1765,7 +1765,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
           </div>
 
           {/* Right 6 Columns: Live Interactive Neighbourhood Atlas + Halls & Anchor Vendors */}
-          <div id="map" className="min-w-0 scroll-mt-24 bg-card ring-1 ring-board lg:col-span-6">
+          <div id="map" className="min-w-0 bg-card ring-1 ring-board lg:col-span-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-board bg-secondary px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-board text-chalk">
@@ -1929,7 +1929,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
         <section
           id="directory"
           aria-label={home.neighbourhoodMarkets}
-          className="mt-10 scroll-mt-24 border-t-2 border-board pt-8"
+          className="mt-10 border-t-2 border-board pt-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-5">
             <div className="flex items-center gap-2.5">
@@ -2041,7 +2041,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
               </div>
 
               {/* Recent Shopper Notes From the Floor */}
-              <div id="reviews" className="scroll-mt-24 bg-card ring-1 ring-border">
+              <div id="reviews" className="bg-card ring-1 ring-border">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-board text-chalk">
@@ -2076,7 +2076,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
               <SavedRail />
 
               {/* Compact Next Market Sessions Card */}
-              <div className="bg-card ring-1 ring-border">
+              <div id="week" className="bg-card ring-1 ring-border">
                 <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">

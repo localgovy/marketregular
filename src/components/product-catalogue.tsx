@@ -46,27 +46,9 @@ export function ProductCatalogue({
   const shown = pages.slice(0, limit);
 
   return (
-    <section id="products" className="scroll-mt-header mt-12 border-t border-border pt-6">
-      <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <nav aria-label="Browse by category" className="flex flex-wrap gap-x-4 gap-y-2 lg:flex-col lg:gap-1">
-          {choices.map((choice) => {
-            const active = aisle === choice.id;
-            return (
-              <Link
-                key={choice.id ?? "all"}
-                href={productsBrowseHref(choice.id, sort)}
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  "text-base hover:underline",
-                  active ? "font-medium" : "text-muted-foreground",
-                )}
-              >
-                {choice.label}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="mt-6 min-w-0 lg:mt-0">
+    <section id="products" className="mt-12 border-t border-border pt-6">
+      <div className="grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className="min-w-0 lg:col-start-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
             <h2>{title}</h2>
             <form action="/products" className="inline-flex items-baseline gap-1.5 text-sm text-muted-foreground">
@@ -135,6 +117,27 @@ export function ProductCatalogue({
             </button>
           ) : null}
         </div>
+        <nav
+          aria-label="Browse by category"
+          className="mt-8 flex flex-wrap gap-x-4 gap-y-2 lg:col-start-1 lg:row-start-1 lg:mt-0 lg:flex-col lg:gap-1"
+        >
+          {choices.map((choice) => {
+            const active = aisle === choice.id;
+            return (
+              <Link
+                key={choice.id ?? "all"}
+                href={productsBrowseHref(choice.id, sort)}
+                aria-current={active ? "true" : undefined}
+                className={cn(
+                  "text-base hover:underline",
+                  active ? "font-medium" : "text-muted-foreground",
+                )}
+              >
+                {choice.label}
+              </Link>
+            );
+          })}
+        </nav>
       </div>
     </section>
   );
