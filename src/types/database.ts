@@ -145,7 +145,7 @@ export const PRODUCT_CATEGORY_LABELS: Record<ProductCategory, string> = {
   "prepared-foods": "Prepared foods",
   "preserves-and-sauces": "Preserves and sauces",
   "coffee-and-tea": "Coffee and tea",
-  "plants-and-flowers": "Plants and flowers",
+  "plants-and-flowers": "Flowers and plants",
   alcohol: "Alcohol",
   seafood: "Seafood",
   "flour-and-grains": "Flour and grains",

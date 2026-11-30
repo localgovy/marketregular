@@ -58,15 +58,23 @@ const AISLE_LINES: Record<string, string> = {
   "meat-and-turkey": "Beef, pork, chicken, and sausages",
   seafood: "Fish and seafood",
   eggs: "Eggs",
-  "cheese-and-dairy": "Finest cheeses from Toronto and beyond",
+  "cheese-and-dairy": "Cheese, milk, butter, and yogurt",
   honey: "Honey",
   maple: "Maple syrup and maple butter",
   "preserves-and-sauces": "Jams, pickles, and preserves",
-  "nuts-and-snacks": "Dried fruit and snacks",
+  "nuts-and-snacks": "Nuts, popcorn, granola, and dried fruit",
+  "flour-and-grains": "Flour, grains, and baking mixes",
   "coffee-and-tea": "Coffee and tea",
-  beverages: "Cider and other drinks",
-  alcohol: "Wine",
+  beverages: "Juice, lemonade, cider, and smoothies",
+  alcohol: "Wine and beer",
+  "jewellery-and-accessories": "Earrings, necklaces, bracelets, and rings",
+  "body-care": "Soap, skincare, lip balm, and hair care",
+  "candles-and-crafts": "Candles",
+  "plants-and-flowers": "Cut flowers, houseplants, and seedlings",
 };
+
+/** Attribute groups. Their guides stay at /find and in search. */
+const ATTRIBUTE_AISLE_IDS = new Set<string>(["cuisine", "production", "format"]);
 
 const aisleIds = new Set<string>([BREAKFAST_ID, ...FIND_CATEGORIES.map((category) => category.id)]);
 
@@ -160,7 +168,7 @@ export function liveFindPages(): CataloguePage[] {
 }
 
 export function catalogueAisles(pages: CataloguePage[]): CatalogueAisle[] {
-  return FIND_CATEGORIES.map((category) => ({
+  return FIND_CATEGORIES.filter((category) => !ATTRIBUTE_AISLE_IDS.has(category.id)).map((category) => ({
     id: category.id,
     label: category.label,
     line: AISLE_LINES[category.id] ?? "",

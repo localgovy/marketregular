@@ -15,6 +15,7 @@ import {
   categoriesForFindScope,
   FOOD_CATEGORIES,
   GOODS_CATEGORIES,
+  LEGACY_GOODS_CATEGORIES,
   menuCategoryLabel,
   menuInProductSearch,
   PET_FOOD_CATEGORY,
@@ -51,6 +52,8 @@ test("new categories and pet-food have labels and are searchable", () => {
   assert.equal(menuCategoryLabel("gifts-and-sets"), "Gift sets and boxes");
   assert.equal(menuCategoryLabel("bread-and-bakery"), "Bread and bakery");
   assert.equal(menuCategoryLabel("clothing-and-accessories"), "Clothing and accessories");
+  assert.equal(PRODUCT_CATEGORY_LABELS["plants-and-flowers"], "Flowers and plants");
+  assert.equal(menuCategoryLabel("plants-and-flowers"), "Flowers and plants");
   assert.equal(menuInProductSearch(null), true);
   assert.equal(menuInProductSearch("candles-and-crafts"), true);
   assert.equal(menuInProductSearch("not-a-category"), false);
@@ -71,6 +74,7 @@ test("find pages stay off pet food; empty groups stay hidden", () => {
   const browseGroups = new Set<string>([
     ...FOOD_CATEGORIES,
     ...GOODS_CATEGORIES,
+    ...LEGACY_GOODS_CATEGORIES,
     "cuisine",
     "production",
     "format",
@@ -110,6 +114,11 @@ test("find pages stay off pet food; empty groups stay hidden", () => {
     "garden-and-outdoor",
     "spices-and-seasonings",
     "oils-and-vinegars",
+    "flour-and-grains",
+    "jewellery-and-accessories",
+    "body-care",
+    "candles-and-crafts",
+    "plants-and-flowers",
     "cuisine",
     "production",
     "format",

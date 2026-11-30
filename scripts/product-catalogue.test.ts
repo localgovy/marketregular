@@ -107,5 +107,22 @@ test("an unknown aisle is ignored and every live aisle has a page", () => {
   assert.ok(aisles.some((aisle) => aisle.id === "spices-and-seasonings"));
   assert.ok(aisles.some((aisle) => aisle.id === "oils-and-vinegars"));
   assert.ok(aisles.some((aisle) => aisle.id === "clothing-and-accessories"));
+  assert.ok(aisles.some((aisle) => aisle.id === "flour-and-grains"));
+  assert.ok(aisles.some((aisle) => aisle.id === "jewellery-and-accessories"));
+  assert.ok(aisles.some((aisle) => aisle.id === "body-care"));
+  assert.ok(aisles.some((aisle) => aisle.id === "candles-and-crafts"));
+  assert.ok(aisles.some((aisle) => aisle.id === "plants-and-flowers"));
+  assert.equal(aisles.some((aisle) => aisle.id === "cuisine"), false);
+  assert.equal(aisles.some((aisle) => aisle.id === "production"), false);
+  assert.equal(aisles.some((aisle) => aisle.id === "format"), false);
+  assert.equal(parseAisle("cuisine"), "cuisine");
+  assert.equal(aisles[0]?.id, "vegetables");
+  const cheese = aisles.find((aisle) => aisle.id === "cheese-and-dairy");
+  assert.deepEqual(
+    cheese?.pages.map((page) => page.slug),
+    ["cheese-toronto", "milk-toronto", "butter-toronto", "yogurt-toronto"],
+  );
+  const drinks = aisles.find((aisle) => aisle.id === "beverages");
+  assert.ok(drinks?.pages.some((page) => page.slug === "juices-toronto"));
   assert.ok(aisles.every((aisle) => aisle.pages.length > 0));
 });
