@@ -92,6 +92,8 @@ export function ProductsAtlas({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={productsBrowseHref(null, sort)}
+            prefetch={false}
+            scroll={false}
             className={cn(
               "stall-chip-sm inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors",
               !q && aisle == null
@@ -113,6 +115,8 @@ export function ProductsAtlas({
               <Link
                 key={item.id}
                 href={productsBrowseHref(item.id, sort)}
+                prefetch={false}
+            scroll={false}
                 className={cn(
                   "stall-chip-sm inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors",
                   active
@@ -380,6 +384,8 @@ export function ProductsAtlas({
                   <Link
                     key={item.id}
                     href={productsBrowseHref(item.id, sort)}
+                    prefetch={false}
+            scroll={false}
                     className="inline-flex items-center gap-1 rounded bg-receipt px-2.5 py-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
                   >
                     <span>{item.label}</span>
@@ -404,7 +410,6 @@ export function ProductsAtlas({
           />
 
           <ProductCatalogue
-            key={`${aisle ?? "all"}-${sort}`}
             pages={cards}
             choices={choices}
             aisle={aisle}

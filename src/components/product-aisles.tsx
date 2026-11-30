@@ -91,6 +91,8 @@ export function ProductAisles({
         {aisle != null ? (
           <Link
             href={productsBrowseHref(null, sort)}
+            prefetch={false}
+            scroll={false}
             className="stall-chip-sm inline-flex items-center bg-card px-3 py-1.5 text-sm font-medium text-stamp ring-1 ring-border hover:bg-secondary"
           >
             Show all categories
@@ -118,6 +120,8 @@ export function ProductAisles({
                 <div>
                   <Link
                     href={productsBrowseHref(item.id, sort)}
+                    prefetch={false}
+            scroll={false}
                     aria-current={active ? "true" : undefined}
                     className="group block focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
                   >
@@ -192,6 +196,8 @@ export function ProductAisles({
                   )}
                   <Link
                     href={productsBrowseHref(item.id, sort)}
+                    prefetch={false}
+            scroll={false}
                     className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
                   >
                     <span>Open crate</span>
@@ -209,6 +215,8 @@ export function ProductAisles({
             <span className="type-kicker mr-1 font-medium text-foreground">{siteCopy["/products"].allCategories}</span>
             <Link
               href={productsBrowseHref(null, sort)}
+              prefetch={false}
+            scroll={false}
               aria-current={aisle == null ? "true" : undefined}
               className={cn(
                 "stall-chip-sm inline-flex h-8 items-center px-3 text-sm font-medium transition-colors",
@@ -221,6 +229,8 @@ export function ProductAisles({
             </Link>
             <Link
               href={productsBrowseHref(BREAKFAST_ID, sort)}
+              prefetch={false}
+            scroll={false}
               aria-current={breakfastOn ? "true" : undefined}
               className={cn(
                 "stall-chip-sm inline-flex h-8 items-center gap-1.5 px-3 text-sm font-medium transition-colors",
@@ -238,6 +248,8 @@ export function ProductAisles({
                 <Link
                   key={`chip-${item.id}`}
                   href={productsBrowseHref(item.id, sort)}
+                  prefetch={false}
+            scroll={false}
                   aria-current={active ? "true" : undefined}
                   className={cn(
                     "stall-chip-sm inline-flex h-8 items-center gap-1.5 py-1 pr-3 pl-1.5 text-sm font-medium transition-colors",
@@ -266,6 +278,8 @@ export function ProductAisles({
                 <Link
                   key={item.id}
                   href={productsBrowseHref(item.id, sort)}
+                  prefetch={false}
+            scroll={false}
                   aria-current={active ? "true" : undefined}
                   className={cn(
                     "stall-chip-sm inline-flex h-8 items-center gap-1.5 py-1 pr-3 pl-1.5 text-sm font-medium transition-colors",

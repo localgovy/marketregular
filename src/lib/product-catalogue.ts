@@ -138,7 +138,7 @@ export function canonicalProductPath(input: {
 }
 
 export function aisleLabel(aisle: string) {
-  if (aisle === BREAKFAST_ID) return "Breakfast";
+  if (aisle === BREAKFAST_ID) return "Breakfast staples";
   return FIND_CATEGORIES.find((category) => category.id === aisle)?.label ?? null;
 }
 

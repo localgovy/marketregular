@@ -13,7 +13,7 @@ export function productsBrowsePath(aisle: string | null, sort: CatalogueSort) {
   return query ? `/products?${query}` : "/products";
 }
 
-/** Same path, scrolled to the product grid. */
+/** Public products URL for a category. The catalogue scrolls to its heading. */
 export function productsBrowseHref(aisle: string | null, sort: CatalogueSort) {
-  return `${productsBrowsePath(aisle, sort)}#products`;
+  return productsBrowsePath(aisle, sort);
 }
