@@ -129,7 +129,7 @@ export const siteCopy = {
     marketsAtlas: "Markets & neighbourhood atlas",
     fullScreenMap: "Full screen map",
     toronto: "Toronto",
-    aroundToronto: "Around Toronto",
+    aroundToronto: "Around the Greater Toronto Area and Ontario",
     anchorVendors: "Anchor vendors setting up in {area}:",
     neighbourhoodMarkets: "Neighbourhood markets",
     sellingToday: "Selling today",
