@@ -930,17 +930,22 @@ function VendorTableCard({
                     {vendor.badge}
                   </span>
                 )}
-                {vendor.aisleIds[0] && onSelectAisle ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectAisle(vendor.aisleIds[0])}
-                    className="stall-chip-sm cursor-pointer bg-primary-foreground/15 px-2 py-0.5 text-sm text-chalk hover:bg-card hover:text-primary"
-                  >
-                    {vendor.primaryAisleLabel}
-                  </button>
-                ) : (
-                  <span className="text-sm text-chalk/85">{vendor.primaryAisleLabel}</span>
-                )}
+                {vendor.primaryAisleLabel ? (
+                  vendor.aisleIds[0] && onSelectAisle ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const aisleId = vendor.aisleIds[0];
+                        if (aisleId) onSelectAisle(aisleId);
+                      }}
+                      className="stall-chip-sm cursor-pointer bg-primary-foreground/15 px-2 py-0.5 text-sm text-chalk hover:bg-card hover:text-primary"
+                    >
+                      {vendor.primaryAisleLabel}
+                    </button>
+                  ) : (
+                    <span className="text-sm text-chalk/85">{vendor.primaryAisleLabel}</span>
+                  )
+                ) : null}
               </div>
             </div>
           </div>
@@ -954,13 +959,13 @@ function VendorTableCard({
           <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 border-b border-border bg-card/75 px-3.5 py-2.5">
             <Link href={`/vendors/${vendor.slug}`} className="block">
               <ProductPhotoFrame
-                name={vendor.primaryAisleLabel}
+                name={vendor.primaryAisleLabel ?? vendor.name}
                 decorative
                 photo={
                   generalPhotoUrl
                     ? {
                         url: generalPhotoUrl,
-                        alt: vendor.photoAlt ?? vendor.primaryAisleLabel,
+                        alt: vendor.photoAlt ?? vendor.primaryAisleLabel ?? vendor.name,
                       }
                     : null
                 }
@@ -1014,11 +1019,11 @@ function VendorTableCard({
                 );
               })}
             </ul>
-          ) : (
+          ) : vendor.about?.trim() || vendor.primaryAisleLabel ? (
             <p className="px-3.5 py-2 text-base text-foreground">
-              {vendor.about?.trim() || `${vendor.primaryAisleLabel} from this vendor.`}
+              {vendor.about?.trim() || vendor.primaryAisleLabel + " from this vendor."}
             </p>
-          )}
+          ) : null}
         </div>
       </div>
 

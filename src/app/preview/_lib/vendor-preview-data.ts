@@ -9,6 +9,11 @@ import {
 import { EMPTY_PRODUCT_PHOTOS, listProductPhotos, productPhoto } from "@/lib/data/product-photos";
 import { menuCategoryLabel } from "@/lib/data/product-search";
 import {
+  categoryIdsForVendor,
+  categoryLabel as labelForCategory,
+  vendorSummaryLine,
+} from "@/lib/vendor-category";
+import {
   FIND_CATEGORIES,
   FIND_PAGES,
   findPageForProductSlug,
@@ -51,8 +56,8 @@ export type VendorPreviewMenuItem = {
   season: string | null;
   dietary: string[];
   imageUrl: string | null;
-  productCategory: string;
-  productCategoryLabel: string;
+  productCategory: string | null;
+  productCategoryLabel: string | null;
   productSlug: string | null;
   compareHref: string;
   compareLabel: string;
@@ -113,8 +118,8 @@ export type VendorPreviewPeer = {
   ratingAvg: number | null;
   reviewCount: number;
   badge: "Selling now" | "Later today" | "Selling this weekend" | "On the schedule";
-  primaryAisleId: string;
-  primaryAisleLabel: string;
+  primaryAisleId: string | null;
+  primaryAisleLabel: string | null;
   photoUrl: string | null;
   photoAlt: string | null;
   sharedMarketName: string | null;
@@ -160,8 +165,8 @@ export type VendorPreviewData = {
     openNow: boolean;
     sellingToday: boolean;
     nextSessionSummary: string;
-    primaryAisleId: string;
-    primaryAisleLabel: string;
+    primaryAisleId: string | null;
+    primaryAisleLabel: string | null;
     secondaryAisleLabel: string | null;
     bannerPhoto: { url: string; alt: string } | null;
     contact: {
@@ -193,27 +198,6 @@ const CURATED_SAMPLE_VENDOR_SLUGS: Array<{ slug: string; label: string }> = [
   { slug: "british-baked-goods", label: "Traditional Bakery" },
   { slug: "coopers-csa-farm", label: "Pasture Eggs & Meats" },
 ];
-
-const TAG_TO_CATEGORY: Record<string, string> = {
-  bakery: "bread-and-bakery",
-  bread: "bread-and-bakery",
-  sweets: "pies-and-sweets",
-  "prepared-food": "prepared-foods",
-  produce: "vegetables",
-  organic: "vegetables",
-  fruit: "apples-and-fruit",
-  meat: "meat-and-turkey",
-  poultry: "meat-and-turkey",
-  seafood: "seafood",
-  eggs: "eggs",
-  cheese: "cheese-and-dairy",
-  dairy: "cheese-and-dairy",
-  honey: "honey",
-  maple: "maple",
-  preserves: "preserves-and-sauces",
-  coffee: "coffee-and-tea",
-  tea: "coffee-and-tea",
-};
 
 function inferNeighbourhood(market: Pick<Market, "slug" | "city">): string {
   for (const area of FIND_AREAS) {
@@ -363,10 +347,9 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
     });
   }
 
-  // Determine fallback category from vendor tags
+  // Determine category from vendor tags. Unmapped stalls stay uncategorised.
   const vendorTags = vendorProductTags(resolvedVendor.name, resolvedVendor.tags);
-  const fallbackVendorCategory =
-    vendorTags.map((t) => TAG_TO_CATEGORY[t]).find(Boolean) ?? "bread-and-bakery";
+  const tagCategories = categoryIdsForVendor(resolvedVendor.name, resolvedVendor.tags);
 
   const liveSalesEnabled = VENDOR_SALES_OPEN && stripeChargesConfigured();
 
@@ -377,20 +360,21 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
     const rawSlug = dbMeta?.product_slug ?? item.product_slug ?? null;
     const matchedFindPage = matchFindPageByName(item.name, rawSlug);
 
-    const productCategory =
-      rawCategory ?? matchedFindPage?.category ?? fallbackVendorCategory;
-    const productCategoryLabel =
-      menuCategoryLabel(productCategory) ??
-      FIND_CATEGORIES.find((c) => c.id === productCategory)?.label ??
-      "Market goods";
+    const productCategory = rawCategory ?? matchedFindPage?.category ?? null;
+    const productCategoryLabel = productCategory ? labelForCategory(productCategory) : null;
 
     const productSlug = rawSlug ?? matchedFindPage?.matchSlugs[0] ?? null;
+    const shortName = item.name.split("(")[0]?.trim() || item.name;
     const compareHref = matchedFindPage
       ? `/find/${matchedFindPage.slug}`
-      : `/products?aisle=${encodeURIComponent(productCategory)}&q=${encodeURIComponent(item.name.split("(")[0]?.trim() || item.name)}`;
+      : productCategory
+        ? `/products?aisle=${encodeURIComponent(productCategory)}&q=${encodeURIComponent(shortName)}`
+        : `/products?q=${encodeURIComponent(shortName)}`;
     const compareLabel = matchedFindPage
       ? `Compare ${matchedFindPage.vendors} ${matchedFindPage.term.replace(/^General\s+/i, "").toLowerCase()} stalls`
-      : `Compare in ${productCategoryLabel.toLowerCase()}`;
+      : productCategoryLabel
+        ? `Compare in ${productCategoryLabel.toLowerCase()}`
+        : `Find ${shortName}`;
     const compareVendorsCount = matchedFindPage?.vendors ?? null;
 
     const livePriceCents = visiblePriceCents(productCategory, item.price_cents);
@@ -400,7 +384,7 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
     const liveDelivery = Boolean(item.offer_delivery);
 
     const activePriceCents = livePriceCents ?? fallbackPriceCents(item.name, index);
-    const section = item.menu_section?.trim() || productCategoryLabel;
+    const section = item.menu_section?.trim() || productCategoryLabel || "Menu";
     const sectionOrder = item.menu_section_order ?? index;
 
     return {
@@ -418,7 +402,9 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
       compareHref,
       compareLabel,
       compareVendorsCount,
-      aisleHref: `/products?aisle=${encodeURIComponent(productCategory)}`,
+      aisleHref: productCategory
+        ? `/products?aisle=${encodeURIComponent(productCategory)}`
+        : compareHref,
       livePriceCents,
       liveCanBuy,
       livePickup,
@@ -451,13 +437,14 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
     ...new Set(menus.flatMap((item) => item.dietary.map((d) => d.trim())).filter(Boolean)),
   ];
 
-  // Build Aisle Guides for all categories present on the vendor's menu (or fallback category)
+  // Menu rows first. Tags fill in only when no row named a category.
   const aisleCounts = new Map<string, number>();
   for (const item of menus) {
+    if (!item.productCategory) continue;
     aisleCounts.set(item.productCategory, (aisleCounts.get(item.productCategory) ?? 0) + 1);
   }
   if (aisleCounts.size === 0) {
-    aisleCounts.set(fallbackVendorCategory, 1);
+    for (const cat of tagCategories.slice(0, 3)) aisleCounts.set(cat, 0);
   }
 
   const sortedAisleEntries = [...aisleCounts.entries()].sort((a, b) => b[1] - a[1]);
@@ -476,11 +463,8 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
       return false;
     }) ?? sortedAisleEntries[0];
 
-  const primaryAisleId = preferredPrimaryEntry?.[0] ?? fallbackVendorCategory;
-  const primaryAisleLabel =
-    menuCategoryLabel(primaryAisleId) ??
-    FIND_CATEGORIES.find((c) => c.id === primaryAisleId)?.label ??
-    "Market vendor";
+  const primaryAisleId = preferredPrimaryEntry?.[0] ?? null;
+  const primaryAisleLabel = primaryAisleId ? labelForCategory(primaryAisleId) : null;
 
   const secondaryEntry = sortedAisleEntries.find(([id]) => id !== primaryAisleId);
   const secondaryAisleLabel = secondaryEntry
@@ -495,13 +479,17 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
     ...sortedAisleEntries.filter(([id]) => id !== primaryAisleId),
   ];
 
-  const firstProductSlug =
-    menus.find((m) => m.productCategory === primaryAisleId && m.productSlug)?.productSlug ??
-    menus.find((m) => m.productSlug)?.productSlug ??
-    null;
-  const bannerPhotoObj = firstProductSlug
-    ? productPhoto(photos, firstProductSlug, primaryAisleId)
-    : (photos.aisle[primaryAisleId] ?? null);
+  const firstProductSlug = primaryAisleId
+    ? (menus.find((m) => m.productCategory === primaryAisleId && m.productSlug)?.productSlug ??
+      menus.find((m) => m.productSlug)?.productSlug ??
+      null)
+    : null;
+  const bannerPhotoObj =
+    primaryAisleId == null
+      ? null
+      : firstProductSlug
+        ? productPhoto(photos, firstProductSlug, primaryAisleId)
+        : (photos.aisle[primaryAisleId] ?? null);
 
   const aisleGuides: VendorPreviewAisleGuide[] = orderedAisleEntries.map(([aisleId, count]) => {
     const label =
@@ -561,13 +549,8 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
       .map((st) => {
         const v = vendorById.get(st.id);
         const spot = spotlightBySlug.get(st.slug);
-        const tags = vendorProductTags(st.name, v?.tags);
-        const catId =
-          spot?.aisleIds[0] ?? tags.map((t) => TAG_TO_CATEGORY[t]).find(Boolean) ?? "vegetables";
-        const aisleLabel =
-          spot?.primaryAisleLabel ??
-          menuCategoryLabel(catId) ??
-          "Market vendor";
+        const catId = spot?.aisleIds[0] ?? categoryIdsForVendor(st.name, v?.tags)[0] ?? null;
+        const aisleLabel = spot?.primaryAisleLabel || (catId ? labelForCategory(catId) : "");
         const specialty = spot?.items[0]?.name ?? aisleLabel;
         return {
           slug: st.slug,
@@ -798,9 +781,12 @@ export async function loadVendorPreviewData(requestedSlug?: string): Promise<Ven
       id: resolvedVendor.id,
       slug: resolvedVendor.slug,
       name: resolvedVendor.name,
-      about:
-        resolvedVendor.about ??
-        `${resolvedVendor.name} brings small-batch ${primaryAisleLabel.toLowerCase()} and seasonal market goods to ${markets.length || 1} Toronto & Ontario farmers' market ${markets.length === 1 ? "hall" : "halls"}.`,
+      about: vendorSummaryLine({
+        name: resolvedVendor.name,
+        about: resolvedVendor.about,
+        categoryLabel: primaryAisleLabel,
+        marketNames: markets.map((market) => market.name),
+      }),
       logoUrl: listingMarkSrc(resolvedVendor.logo_url),
       ratingAvg: resolvedVendor.rating_avg ?? null,
       reviewCount: resolvedVendor.review_count ?? 0,

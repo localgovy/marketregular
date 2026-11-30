@@ -17,6 +17,7 @@ import { sortTagsForDisplay, tagLabel } from "@/lib/find-paths";
 import { listingMarkSrc } from "@/lib/format";
 import { productsBrowsePath } from "@/lib/product-browse-href";
 import { createServiceClient } from "@/lib/supabase/admin";
+import { categoryLabel as labelForCategory, TAG_TO_CATEGORY as TAG_CATEGORY_ID } from "@/lib/vendor-category";
 import { vendorProductTags } from "@/lib/vendor-tags";
 
 export type {
@@ -114,7 +115,7 @@ export async function loadMarketsPreviewData(): Promise<MarketsPreviewData> {
   let saturdayOpenCount = 0;
   let saturdayStallCount = 0;
 
-  const enrichedMarkets: EnrichedMarketRow[] = base.directoryMarkets.map((m, idx) => {
+  const enrichedMarkets: EnrichedMarketRow[] = base.directoryMarkets.map((m) => {
     const rawMarket = rawMarketById.get(m.id);
     const marketStalls = stallsByMarketId.get(m.id) ?? [];
 
@@ -123,12 +124,14 @@ export async function loadMarketsPreviewData(): Promise<MarketsPreviewData> {
         const v = rawVendorById.get(st.id);
         const spot = spotlightBySlug.get(st.slug);
         const tags = vendorProductTags(st.name, v?.tags);
-        const fallbackTag = tags.find((t) => TAG_TO_CATEGORY[t]) ?? "produce";
-        const fallbackSpec = TAG_TO_CATEGORY[fallbackTag] ?? TAG_TO_CATEGORY.produce!;
+        const localTag = tags.find((t) => TAG_TO_CATEGORY[t]);
+        const fallbackSpec = localTag ? TAG_TO_CATEGORY[localTag] : undefined;
+        const sharedId = tags.map((tag) => TAG_CATEGORY_ID[tag]).find(Boolean) ?? null;
 
         const firstItem = spot?.items[0];
-        const categoryId = spot?.aisleIds[0] ?? fallbackSpec.id;
-        const categoryLabel = spot?.primaryAisleLabel ?? fallbackSpec.label;
+        const categoryId = spot?.aisleIds[0] || fallbackSpec?.id || sharedId || "";
+        const categoryLabel =
+          spot?.primaryAisleLabel || fallbackSpec?.label || (sharedId ? labelForCategory(sharedId) : "");
 
         return {
           id: st.id,
@@ -140,9 +143,9 @@ export async function loadMarketsPreviewData(): Promise<MarketsPreviewData> {
           reviewCount: v?.review_count ?? spot?.reviewCount ?? 0,
           categoryId,
           categoryLabel,
-          itemName: firstItem?.name ?? fallbackSpec.item,
-          itemHref: firstItem?.href ?? fallbackSpec.href,
-          priceCents: firstItem?.priceCents ?? fallbackSpec.price,
+          itemName: firstItem?.name ?? fallbackSpec?.item ?? "",
+          itemHref: firstItem?.href ?? fallbackSpec?.href ?? "",
+          priceCents: firstItem?.priceCents ?? fallbackSpec?.price ?? null,
         };
       })
       .sort(
@@ -162,22 +165,16 @@ export async function loadMarketsPreviewData(): Promise<MarketsPreviewData> {
 
     const marketTags = sortTagsForDisplay(m.tags);
     const firstTagMatch = marketTags.map((t) => TAG_TO_CATEGORY[t]).find(Boolean);
-    const primaryCategoryId =
-      topStalls[0]?.categoryId ??
-      firstTagMatch?.id ??
-      base.aisles[idx % Math.max(1, base.aisles.length)]?.id ??
-      "vegetables";
-    const primaryCategoryLabel =
-      topStalls[0]?.categoryLabel ??
-      firstTagMatch?.label ??
-      "Fresh produce & market goods";
+    const leadStall = topStalls.find((stall) => stall.categoryId) ?? null;
+    const primaryCategoryId = leadStall?.categoryId || firstTagMatch?.id || "";
+    const primaryCategoryLabel = leadStall?.categoryLabel || firstTagMatch?.label || "";
 
-    const photoObj =
-      aislePhotoById.get(primaryCategoryId) ??
-      (photos.aisle[primaryCategoryId]
-        ? { url: photos.aisle[primaryCategoryId]!.url, alt: photos.aisle[primaryCategoryId]!.alt }
-        : null) ??
-      (base.aisles[0]?.photoUrl ? { url: base.aisles[0].photoUrl, alt: base.aisles[0].label } : null);
+    const photoObj = primaryCategoryId
+      ? (aislePhotoById.get(primaryCategoryId) ??
+        (photos.aisle[primaryCategoryId]
+          ? { url: photos.aisle[primaryCategoryId]!.url, alt: photos.aisle[primaryCategoryId]!.alt }
+          : null))
+      : null;
 
     return {
       ...m,

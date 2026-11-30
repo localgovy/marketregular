@@ -157,7 +157,7 @@ export function MarketsConceptWeek({
         if (!v.markets.some((m) => matchingMarketSlugs.has(m.slug))) return false;
       }
       if (needle) {
-        const hay = `${v.name} ${v.primaryAisleLabel} ${v.items.map((i) => i.name).join(" ")} ${v.markets.map((m) => m.name).join(" ")}`.toLowerCase();
+        const hay = `${v.name} ${v.primaryAisleLabel ?? ""} ${v.items.map((i) => i.name).join(" ")} ${v.markets.map((m) => m.name).join(" ")}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
