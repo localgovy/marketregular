@@ -5,11 +5,13 @@ import { slugify, socialProfileHref } from "@/lib/format";
 import {
   labelsFor,
   maintenanceBlockMessage,
-  nextMaintenanceOptOuts,
-  optOutsFromForm,
+  nextUpkeep,
+  optOutsForUpkeep,
   readOptOuts,
+  readUpkeep,
   touchedMarketSections,
   touchedVendorSections,
+  upkeepFromOptOuts,
   type MaintenanceKind,
   type MarketMaintenanceFields,
   type VendorMaintenanceFields,
@@ -103,33 +105,21 @@ function maintenanceOverride(formData: FormData | undefined) {
 }
 
 function optOutsFromAdminForm(kind: MaintenanceKind, formData: FormData, current: unknown) {
-  if (formData.get("maintenance_opt_outs_form") !== "1") return undefined;
-  const submitted = optOutsFromForm(
-    kind,
-    formData.getAll("maintenance_opt_outs").map((value) => String(value)),
-  );
-  if (submitted === "bad") fail("That section is not on this page.");
-  const loadedField = formData.get("maintenance_opt_outs_loaded");
-  const loaded =
-    loadedField == null
-      ? null
-      : optOutsFromForm(
-          kind,
-          String(loadedField)
-            .split(",")
-            .map((value) => value.trim())
-            .filter(Boolean),
-        );
-  if (loaded === "bad") fail("That section is not on this page.");
-  const decision = nextMaintenanceOptOuts({
-    current: readOptOuts(kind, current),
+  if (!formData.has("upkeep")) return undefined;
+  const submitted = readUpkeep(formData.get("upkeep"));
+  if (!submitted) fail("Choose who keeps this listing current.");
+  const loadedField = formData.get("upkeep_loaded");
+  const loaded = loadedField == null ? null : readUpkeep(loadedField);
+  if (loadedField != null && !loaded) fail("Choose who keeps this listing current.");
+  const decision = nextUpkeep({
+    current: upkeepFromOptOuts(readOptOuts(kind, current)),
     loaded,
     submitted,
     override: maintenanceOverride(formData),
   });
-  if ("reload" in decision) fail("Those opt-outs changed. Reload this page.");
+  if ("reload" in decision) fail("Updates changed after this page opened. Reload this page.");
   if ("keep" in decision) return undefined;
-  return [...decision.write];
+  return optOutsForUpkeep(kind, decision.write);
 }
 
 function vendorFields(row: {

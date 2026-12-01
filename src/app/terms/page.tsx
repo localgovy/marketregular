@@ -106,9 +106,11 @@ export default function TermsPage() {
           stay.
         </p>
         <p className={body}>
-          On the account, Updates lets you check a section so our routine updates from public
-          sources skip it. You keep that section yourself. We can still unpublish a listing, remove
-          the account from it, or take down something these terms do not allow.
+          On the account, Updates lets you choose who keeps the listing current. If you leave it with{" "}
+          {SITE_NAME}, our routine updates from public sources can add to or change the listing,
+          including details you entered. If you choose to update it yourself, those updates skip the
+          whole listing. We can still unpublish a listing, remove the account from it, or take down
+          something these terms do not allow.
         </p>
         <p className={body}>
           We can refuse a request, edit a listing, or take an account off it.

@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseMarketPortal } from "../src/lib/market-portal.ts";
 import {
-  groupMaintenanceOptOuts,
   maintenanceBlockMessage,
-  nextMaintenanceOptOuts,
-  optOutsFromForm,
+  manualListings,
+  nextUpkeep,
+  optOutsForUpkeep,
   readOptOuts,
+  readUpkeep,
   touchedMarketSections,
   touchedVendorSections,
+  upkeepFromOptOuts,
   type MarketMaintenanceFields,
   type VendorMaintenanceFields,
 } from "../src/lib/maintenance-sections.ts";
@@ -37,16 +39,28 @@ const blankMarket: MarketMaintenanceFields = {
 };
 
 test("opt-out keys stay inside the listing they belong to", () => {
-  assert.deepEqual(optOutsFromForm("vendor", []), []);
-  assert.deepEqual(optOutsFromForm("vendor", ["logo", "menu"]), ["logo", "menu"]);
-  assert.equal(optOutsFromForm("vendor", ["about", "about"]), "bad");
-  assert.equal(optOutsFromForm("vendor", ["place"]), "bad");
-  assert.equal(optOutsFromForm("vendor", ["nope"]), "bad");
-  assert.equal(optOutsFromForm("market", ["menu"]), "bad");
-  assert.deepEqual(optOutsFromForm("market", ["hours", "place"]), ["hours", "place"]);
   assert.deepEqual(readOptOuts("vendor", ["about", "nope", "about", "menu"]), ["about", "menu"]);
   assert.deepEqual(readOptOuts("market", ["menu", "hours"]), ["hours"]);
   assert.deepEqual(readOptOuts("vendor", null), []);
+});
+
+test("the switch saves every key or none, and any stored key reads as manual", () => {
+  const vendorKeys = ["about", "logo", "contact", "links", "tags", "menu", "halls"];
+  const marketKeys = ["about", "logo", "contact", "links", "tags", "place", "hours", "roster"];
+  assert.deepEqual(optOutsForUpkeep("vendor", "manual"), vendorKeys);
+  assert.deepEqual(optOutsForUpkeep("market", "manual"), marketKeys);
+  assert.deepEqual(optOutsForUpkeep("vendor", "marketregular"), []);
+  assert.deepEqual(optOutsForUpkeep("market", "marketregular"), []);
+
+  assert.equal(upkeepFromOptOuts([]), "marketregular");
+  assert.equal(upkeepFromOptOuts(["roster"]), "manual");
+  assert.equal(upkeepFromOptOuts(optOutsForUpkeep("market", "manual")), "manual");
+
+  assert.equal(readUpkeep("marketregular"), "marketregular");
+  assert.equal(readUpkeep("manual"), "manual");
+  assert.equal(readUpkeep("auto"), null);
+  assert.equal(readUpkeep(""), null);
+  assert.equal(readUpkeep(null), null);
 });
 
 test("a patch names only the sections whose fields changed", () => {
@@ -70,7 +84,7 @@ test("a patch names only the sections whose fields changed", () => {
   );
 });
 
-test("blocked sections are named for admin, and listings group under each section", () => {
+test("blocked sections are named for admin, and manual listings are listed by name", () => {
   assert.equal(
     maintenanceBlockMessage([{ labels: ["About"], noun: "vendor" }]),
     "About stays with this vendor. Check Save these sections anyway to change it.",
@@ -88,25 +102,19 @@ test("blocked sections are named for admin, and listings group under each sectio
   );
   assert.equal(maintenanceBlockMessage([{ labels: [], noun: "market" }]), null);
 
-  const groups = groupMaintenanceOptOuts(
-    [
-      { id: "v2", name: "Zebra Honey", maintenance_opt_outs: ["menu", "about"] },
-      { id: "v1", name: "River Fruit", maintenance_opt_outs: ["about"] },
-    ],
-    [{ id: "m1", name: "Withrow", maintenance_opt_outs: ["about", "hours"] }],
+  const vendors = manualListings("vendor", [
+    { id: "v2", name: "Zebra Honey", maintenance_opt_outs: optOutsForUpkeep("vendor", "manual") },
+    { id: "v3", name: "Apple Orchard", maintenance_opt_outs: [] },
+    { id: "v1", name: "River Fruit", maintenance_opt_outs: ["about"] },
+  ]);
+  assert.deepEqual(vendors.map((row) => row.name), ["River Fruit", "Zebra Honey"]);
+  assert.deepEqual(
+    manualListings("market", [
+      { id: "m1", name: "Withrow", maintenance_opt_outs: ["hours"] },
+      { id: "m2", name: "Dufferin Grove", maintenance_opt_outs: ["menu"] },
+    ]).map((row) => row.name),
+    ["Withrow"],
   );
-  const about = groups.find((group) => group.key === "about");
-  const menu = groups.find((group) => group.key === "menu");
-  const hours = groups.find((group) => group.key === "hours");
-  const logo = groups.find((group) => group.key === "logo");
-  assert.deepEqual(about?.vendors.map((row) => row.name), ["River Fruit", "Zebra Honey"]);
-  assert.deepEqual(about?.markets.map((row) => row.name), ["Withrow"]);
-  assert.deepEqual(menu?.vendors.map((row) => row.name), ["Zebra Honey"]);
-  assert.deepEqual(menu?.markets, []);
-  assert.deepEqual(hours?.markets.map((row) => row.name), ["Withrow"]);
-  assert.deepEqual(hours?.vendors, []);
-  assert.deepEqual(logo?.vendors, []);
-  assert.deepEqual(logo?.markets, []);
 });
 
 test("portal payloads keep known opt-outs and drop the rest", () => {
@@ -134,25 +142,25 @@ test("portal payloads keep known opt-outs and drop the rest", () => {
   assert.deepEqual(markets[0]?.maintenance_opt_outs, ["hours"]);
 });
 
-test("a stale desk form does not wipe opt-outs the owner just saved", () => {
+test("a stale desk form does not undo the switch the owner just saved", () => {
   assert.deepEqual(
-    nextMaintenanceOptOuts({ current: ["menu"], loaded: ["menu"], submitted: ["menu", "about"], override: false }),
-    { write: ["menu", "about"] },
+    nextUpkeep({ current: "manual", loaded: "manual", submitted: "marketregular", override: false }),
+    { write: "marketregular" },
   );
   assert.deepEqual(
-    nextMaintenanceOptOuts({ current: ["menu"], loaded: [], submitted: [], override: false }),
+    nextUpkeep({ current: "manual", loaded: "marketregular", submitted: "marketregular", override: false }),
     { keep: true },
   );
   assert.deepEqual(
-    nextMaintenanceOptOuts({ current: ["menu"], loaded: [], submitted: ["logo"], override: false }),
+    nextUpkeep({ current: "manual", loaded: "marketregular", submitted: "manual", override: false }),
     { reload: true },
   );
   assert.deepEqual(
-    nextMaintenanceOptOuts({ current: ["menu"], loaded: [], submitted: ["logo"], override: true }),
-    { write: ["logo"] },
+    nextUpkeep({ current: "manual", loaded: "marketregular", submitted: "marketregular", override: true }),
+    { write: "marketregular" },
   );
   assert.deepEqual(
-    nextMaintenanceOptOuts({ current: ["menu"], loaded: null, submitted: [], override: false }),
+    nextUpkeep({ current: "manual", loaded: null, submitted: "marketregular", override: false }),
     { keep: true },
   );
 });

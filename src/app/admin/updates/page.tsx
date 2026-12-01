@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { fetchAllRows, requireAdmin } from "@/lib/admin";
-import { groupMaintenanceOptOuts, readOptOuts, type MaintenanceListing } from "@/lib/maintenance-sections";
-import { isSupabaseConfigured } from "@/lib/constants";
+import { manualListings, type MaintenanceListing } from "@/lib/maintenance-sections";
+import { isSupabaseConfigured, SITE_NAME } from "@/lib/constants";
 
 export default async function AdminUpdatesPage() {
   if (!isSupabaseConfigured()) return null;
@@ -15,57 +15,37 @@ export default async function AdminUpdatesPage() {
       supabase.from("markets").select("id, name, maintenance_opt_outs").order("name").range(from, to),
     ),
   ]);
-  const groups = groupMaintenanceOptOuts(
-    vendors.map((row) => ({ ...row, maintenance_opt_outs: readOptOuts("vendor", row.maintenance_opt_outs) })),
-    markets.map((row) => ({ ...row, maintenance_opt_outs: readOptOuts("market", row.maintenance_opt_outs) })),
-  );
+  const groups = [
+    { label: "Vendors", href: "/admin/vendors", rows: manualListings("vendor", vendors) },
+    { label: "Markets", href: "/admin/markets", rows: manualListings("market", markets) },
+  ];
 
   return (
     <div className="grid gap-10">
-      {groups.map((group) => {
-        const empty = group.vendors.length === 0 && group.markets.length === 0;
-        return (
-          <section key={group.key}>
-            <h2>{group.label}</h2>
-            {empty ? (
-              <p className="mt-2 text-base text-muted-foreground">
-                No vendors or markets have left this section alone.
-              </p>
-            ) : (
-              <div className="mt-3 grid gap-6">
-                {group.vendors.length ? (
-                  <div>
-                    <h3>Vendors</h3>
-                    <ul className="mt-2 divide-y divide-border">
-                      {group.vendors.map((vendor) => (
-                        <li key={vendor.id} className="py-2">
-                          <Link href={`/admin/vendors/${vendor.id}`} className="text-base font-medium hover:underline">
-                            {vendor.name}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {group.markets.length ? (
-                  <div>
-                    <h3>Markets</h3>
-                    <ul className="mt-2 divide-y divide-border">
-                      {group.markets.map((market) => (
-                        <li key={market.id} className="py-2">
-                          <Link href={`/admin/markets/${market.id}`} className="text-base font-medium hover:underline">
-                            {market.name}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
-        );
-      })}
+      <p className="text-base text-muted-foreground">
+        These are updated manually, so upkeep from public sources skips them. {SITE_NAME} keeps every other
+        listing current.
+      </p>
+      {groups.map((group) => (
+        <section key={group.href}>
+          <h2>{group.label}</h2>
+          {group.rows.length ? (
+            <ul className="mt-2 divide-y divide-border">
+              {group.rows.map((row) => (
+                <li key={row.id} className="py-2">
+                  <Link href={`${group.href}/${row.id}`} className="text-base font-medium hover:underline">
+                    {row.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-base text-muted-foreground">
+              No {group.label.toLowerCase()} are updated manually.
+            </p>
+          )}
+        </section>
+      ))}
     </div>
   );
 }

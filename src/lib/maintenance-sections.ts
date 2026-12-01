@@ -1,3 +1,5 @@
+import type { ListingUpkeep } from "@/types/database";
+
 export type MaintenanceKind = "vendor" | "market";
 
 export type MaintenanceSection = {
@@ -47,10 +49,22 @@ export type MaintenanceListing = {
   maintenance_opt_outs: readonly string[];
 };
 
-const SECTION_KEYS = new Set(MAINTENANCE_SECTIONS.map((section) => section.key));
-
 export function sectionsFor(kind: MaintenanceKind) {
   return MAINTENANCE_SECTIONS.filter((section) => section.kinds.includes(kind));
+}
+
+/** Any stored key means manual. Rows saved before the switch may hold only some keys. */
+export function upkeepFromOptOuts(optOuts: readonly string[]): ListingUpkeep {
+  return optOuts.length ? "manual" : "marketregular";
+}
+
+/** Manual holds every key, so a check on one section agrees with the switch. */
+export function optOutsForUpkeep(kind: MaintenanceKind, upkeep: ListingUpkeep) {
+  return upkeep === "manual" ? sectionsFor(kind).map((section) => section.key) : [];
+}
+
+export function readUpkeep(value: unknown): ListingUpkeep | null {
+  return value === "marketregular" || value === "manual" ? value : null;
 }
 
 /** Drop unknown keys and repeats. A stored list can be shown even if a key was retired. */
@@ -65,42 +79,25 @@ export function readOptOuts(kind: MaintenanceKind, value: unknown) {
   return out;
 }
 
-function sameOptOuts(left: readonly string[], right: readonly string[]) {
-  if (left.length !== right.length) return false;
-  const keys = new Set(right);
-  return left.every((key) => keys.has(key));
-}
-
 /**
- * Write the submitted opt-outs when the form still matches the row.
+ * Write the submitted switch when the form still matches the row.
  * A stale form keeps the row, unless the desk checked the override.
- * Changing checkboxes on a stale form asks for a reload.
+ * Changing the switch on a stale form asks for a reload.
  * `loaded` null means the form did not remember what it showed.
  */
-export function nextMaintenanceOptOuts(input: {
-  current: readonly string[];
-  loaded: readonly string[] | null;
-  submitted: readonly string[];
+export function nextUpkeep(input: {
+  current: ListingUpkeep;
+  loaded: ListingUpkeep | null;
+  submitted: ListingUpkeep;
   override: boolean;
-}): { write: readonly string[] } | { keep: true } | { reload: true } {
+}): { write: ListingUpkeep } | { keep: true } | { reload: true } {
   if (input.loaded == null) {
     return input.override ? { write: input.submitted } : { keep: true };
   }
-  if (sameOptOuts(input.current, input.loaded)) return { write: input.submitted };
+  if (input.current === input.loaded) return { write: input.submitted };
   if (input.override) return { write: input.submitted };
-  if (!sameOptOuts(input.submitted, input.loaded)) return { reload: true };
+  if (input.submitted !== input.loaded) return { reload: true };
   return { keep: true };
-}
-
-/** Reject a key this listing cannot opt out of, and a repeated key. Empty is allowed. */
-export function optOutsFromForm(kind: MaintenanceKind, values: readonly string[]): string[] | "bad" {
-  const allowed = new Set(sectionsFor(kind).map((section) => section.key));
-  const out: string[] = [];
-  for (const value of values) {
-    if (!SECTION_KEYS.has(value) || !allowed.has(value) || out.includes(value)) return "bad";
-    out.push(value);
-  }
-  return out;
 }
 
 function sameText(current: string | null, next: string | null) {
@@ -180,16 +177,8 @@ export function maintenanceBlockMessage(groups: { labels: readonly string[]; nou
   return `${sentences.join(". ")}. Check Save these sections anyway to change ${them}.`;
 }
 
-export function groupMaintenanceOptOuts(vendors: readonly MaintenanceListing[], markets: readonly MaintenanceListing[]) {
-  const byName = (a: MaintenanceListing, b: MaintenanceListing) => a.name.localeCompare(b.name, "en");
-  return MAINTENANCE_SECTIONS.map((section) => ({
-    key: section.key,
-    label: section.label,
-    vendors: section.kinds.includes("vendor")
-      ? vendors.filter((row) => row.maintenance_opt_outs.includes(section.key)).sort(byName)
-      : [],
-    markets: section.kinds.includes("market")
-      ? markets.filter((row) => row.maintenance_opt_outs.includes(section.key)).sort(byName)
-      : [],
-  }));
+export function manualListings(kind: MaintenanceKind, rows: readonly MaintenanceListing[]) {
+  return rows
+    .filter((row) => upkeepFromOptOuts(readOptOuts(kind, row.maintenance_opt_outs)) === "manual")
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
 }

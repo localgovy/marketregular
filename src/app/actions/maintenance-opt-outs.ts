@@ -1,7 +1,7 @@
 "use server";
 
 import { parseMarketPortal } from "@/lib/market-portal";
-import { optOutsFromForm, type MaintenanceKind } from "@/lib/maintenance-sections";
+import { optOutsForUpkeep, readUpkeep, type MaintenanceKind } from "@/lib/maintenance-sections";
 import { takeOwnerSaveSlot } from "@/lib/mail-limit";
 import { mustSetPassword } from "@/lib/password-gate";
 import { dbPublicError } from "@/lib/public-error";
@@ -21,16 +21,13 @@ export async function saveOwnedMaintenanceOptOuts(formData: FormData): Promise<P
   if (mustSetPassword(user.app_metadata)) return { error: "Set a password first." };
   if (!(await takeOwnerSaveSlot(user.id))) return { error: "Wait a bit, then try again." };
 
-  const sections = optOutsFromForm(
-    kind,
-    formData.getAll("maintenance_opt_outs").map((value) => String(value)),
-  );
-  if (sections === "bad") return { error: "That section is not on this page." };
+  const upkeep = readUpkeep(formData.get("upkeep"));
+  if (!upkeep) return { error: "Choose who keeps this page current." };
 
   const { error } = await supabase.rpc("save_owned_maintenance_opt_outs", {
     p_kind: kind,
     p_id: id,
-    p_sections: sections,
+    p_sections: optOutsForUpkeep(kind, upkeep),
   });
   if (error) {
     if (error.code === "42501") {

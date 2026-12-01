@@ -4,14 +4,20 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { optOutsForUpkeep } from "../src/lib/maintenance-sections.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const MARKET = "55555555-5555-4555-8555-555555555555";
 const VENDOR = "44444444-4444-4444-8444-444444444444";
+const LEGACY_VENDOR = "66666666-6666-4666-8666-666666666666";
+const LEGACY_MARKET = "77777777-7777-4777-8777-777777777777";
 const migration = "supabase/migrations/20261005202516_maintenance_opt_outs.sql";
 const fixes = "supabase/migrations/20261005211604_portal_account_editor_fixes.sql";
+const upkeepMigration = "supabase/migrations/20261201203500_listing_upkeep.sql";
+const EVERY_VENDOR_KEY = optOutsForUpkeep("vendor", "manual");
+const EVERY_MARKET_KEY = optOutsForUpkeep("market", "manual");
 
 function extractFunction(relativePath: string, name: string) {
   const sql = readFileSync(join(root, relativePath), "utf8");
@@ -34,6 +40,9 @@ function extractFunction(relativePath: string, name: string) {
 }
 
 const schema = `
+create role anon;
+create role authenticated;
+create role service_role;
 create schema if not exists auth;
 create table auth.session (
   role text not null,
@@ -88,6 +97,15 @@ async function database() {
     "insert into public.vendors (id, name, claimed_by) values ($1, 'River Fruit', $2)",
     [VENDOR, OWNER],
   );
+  await db.query(
+    "insert into public.vendors (id, name, maintenance_opt_outs) values ($1, 'Zebra Honey', '{menu}')",
+    [LEGACY_VENDOR],
+  );
+  await db.query(
+    "insert into public.markets (id, name, claimed_by, maintenance_opt_outs) values ($1, 'Haliburton', $2, '{roster}')",
+    [LEGACY_MARKET, OTHER],
+  );
+  await db.exec(readFileSync(join(root, upkeepMigration), "utf8"));
   return db;
 }
 
@@ -125,6 +143,15 @@ async function optOuts(db: PGlite, table: "vendors" | "markets", id: string) {
   return result.rows[0]?.maintenance_opt_outs ?? null;
 }
 
+async function listing(db: PGlite, table: "vendors" | "markets", id: string) {
+  const result = await db.query<{ upkeep: string; maintenance_opt_outs: string[] }>(
+    `select upkeep, maintenance_opt_outs from public.${table} where id = $1`,
+    [id],
+  );
+  const row = result.rows[0];
+  return row ? { upkeep: row.upkeep, maintenance_opt_outs: row.maintenance_opt_outs } : null;
+}
+
 function save(db: PGlite, kind: string, id: string, sections: string[] | null) {
   return db.query("select public.save_owned_maintenance_opt_outs($1, $2, $3::text[])", [kind, id, sections]);
 }
@@ -153,18 +180,70 @@ test("only the owner can replace opt-outs, and a bad list changes nothing", asyn
   assert.match(empty.message, /That section is not allowed/);
   assert.deepEqual(await optOuts(db, "vendors", VENDOR), []);
 
-  await save(db, "vendor", VENDOR, ["menu", "about"]);
-  assert.deepEqual(await optOuts(db, "vendors", VENDOR), ["menu", "about"]);
+  await save(db, "vendor", VENDOR, EVERY_VENDOR_KEY);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), { upkeep: "manual", maintenance_opt_outs: EVERY_VENDOR_KEY });
   await save(db, "vendor", VENDOR, ["logo"]);
-  assert.deepEqual(await optOuts(db, "vendors", VENDOR), ["logo"]);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), { upkeep: "manual", maintenance_opt_outs: EVERY_VENDOR_KEY });
   await save(db, "vendor", VENDOR, []);
-  assert.deepEqual(await optOuts(db, "vendors", VENDOR), []);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), { upkeep: "marketregular", maintenance_opt_outs: [] });
 
   await save(db, "market", MARKET, ["hours", "place"]);
-  assert.deepEqual(await optOuts(db, "markets", MARKET), ["hours", "place"]);
+  assert.deepEqual(await listing(db, "markets", MARKET), { upkeep: "manual", maintenance_opt_outs: EVERY_MARKET_KEY });
 
   await setAuth(db, "authenticated", OWNER, { app_metadata: { must_set_password: true } });
   const pending = await expectRaise(() => save(db, "vendor", VENDOR, ["tags"]));
   assert.equal(pending.code, "42501");
   assert.deepEqual(await optOuts(db, "vendors", VENDOR), []);
+});
+
+test("upkeep backfills partial opt-outs, moves with the array, and states the seeder contract", async () => {
+  const db = await database();
+  const manualVendor = { upkeep: "manual", maintenance_opt_outs: EVERY_VENDOR_KEY };
+  const manualMarket = { upkeep: "manual", maintenance_opt_outs: EVERY_MARKET_KEY };
+  const seeded = { upkeep: "marketregular", maintenance_opt_outs: [] };
+
+  assert.deepEqual(await listing(db, "vendors", LEGACY_VENDOR), manualVendor);
+  assert.deepEqual(await listing(db, "markets", LEGACY_MARKET), manualMarket);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), seeded);
+  assert.deepEqual(await listing(db, "markets", MARKET), seeded);
+
+  await db.query("update public.vendors set upkeep = 'manual' where id = $1", [VENDOR]);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), manualVendor);
+  await db.query("update public.vendors set upkeep = 'marketregular' where id = $1", [VENDOR]);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), seeded);
+
+  await db.query("update public.markets set upkeep = 'marketregular', maintenance_opt_outs = '{hours}' where id = $1", [
+    LEGACY_MARKET,
+  ]);
+  assert.deepEqual(await listing(db, "markets", LEGACY_MARKET), seeded);
+
+  await db.query("update public.vendors set claimed_by = $2 where id = $1", [LEGACY_VENDOR, OWNER]);
+  assert.deepEqual(await listing(db, "vendors", LEGACY_VENDOR), manualVendor);
+
+  const NEW_VENDOR = "88888888-8888-4888-8888-888888888888";
+  const NEW_MARKET = "99999999-9999-4999-8999-999999999999";
+  await db.query("insert into public.vendors (id, name, maintenance_opt_outs) values ($1, 'Pie Stand', '{tags}')", [
+    NEW_VENDOR,
+  ]);
+  assert.deepEqual(await listing(db, "vendors", NEW_VENDOR), manualVendor);
+  await db.query("insert into public.markets (id, name) values ($1, 'Dufferin Grove')", [NEW_MARKET]);
+  assert.deepEqual(await listing(db, "markets", NEW_MARKET), seeded);
+
+  const unknown = await expectRaise(() => db.query("update public.vendors set upkeep = 'auto' where id = $1", [VENDOR]));
+  assert.match(unknown.message, /vendors_upkeep_ok/);
+  assert.deepEqual(await listing(db, "vendors", VENDOR), seeded);
+
+  const comments = await db.query<{ table_name: string; comment: string }>(
+    `select c.relname as table_name, col_description(c.oid, a.attnum) as comment
+     from pg_attribute a
+     join pg_class c on c.oid = a.attrelid
+     where c.relname in ('vendors', 'markets') and a.attname = 'upkeep'`,
+  );
+  assert.equal(comments.rows.length, 2);
+  for (const { comment } of comments.rows) {
+    assert.match(comment, /marketregular: seed this (vendor|market), including when claimed_by is set/);
+    assert.match(comment, /manual: skip this/);
+    assert.match(comment, /Do not skip a (vendor|market) only because it is claimed/);
+    assert.match(comment, /If upkeep and maintenance_opt_outs disagree, follow upkeep/);
+  }
 });

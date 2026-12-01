@@ -124,7 +124,6 @@ export function VendorForm({ vendor }: { vendor?: Vendor }) {
       ) : null}
       {vendor ? (
         <MaintenanceOptOutFields
-          kind="vendor"
           noun="vendor"
           selected={readOptOuts("vendor", vendor.maintenance_opt_outs)}
         />

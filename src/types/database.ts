@@ -1,5 +1,7 @@
 export type UserRole = "user" | "vendor" | "admin";
 export type ListingStatus = "draft" | "published";
+/** Who keeps a listing current. The seeder reads it from `upkeep`. */
+export type ListingUpkeep = "marketregular" | "manual";
 export type ClaimStatus = "pending" | "approved" | "rejected";
 export type ClaimTarget = "market" | "vendor";
 
@@ -33,8 +35,9 @@ export type Market = {
   email?: string | null;
   logo_url: string | null;
   tags: string[];
-  /** Sections this market keeps itself. Directory upkeep leaves them alone. */
+  /** Every section when `upkeep` is manual, none when it is marketregular. */
   maintenance_opt_outs?: string[];
+  upkeep?: ListingUpkeep;
   status: ListingStatus;
   featured: boolean;
   review_count: number;
@@ -68,8 +71,9 @@ export type Vendor = {
   email?: string | null;
   logo_url: string | null;
   tags: string[];
-  /** Sections this stall keeps itself. Directory upkeep leaves them alone. */
+  /** Every section when `upkeep` is manual, none when it is marketregular. */
   maintenance_opt_outs?: string[];
+  upkeep?: ListingUpkeep;
   /**
    * Tags inferred from the name so name-only stalls stay reachable through the filters.
    * Never rendered — a guess is not something the shop told us.

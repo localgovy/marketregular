@@ -163,7 +163,6 @@ export function MarketForm({ market }: { market?: Market }) {
       </div>
       {market ? (
         <MaintenanceOptOutFields
-          kind="market"
           noun="market"
           selected={readOptOuts("market", market.maintenance_opt_outs)}
         />
