@@ -96,6 +96,8 @@ export async function beginStallPayments(formData: FormData) {
       supportEmail: gate.listing.email,
       phone: gate.listing.phone,
       website: gate.listing.website,
+      slug: gate.listing.slug,
+      categories: gate.listing.menus.map((item) => item.product_category),
     });
     if (created.error) return { error: created.error };
   } catch (err) {

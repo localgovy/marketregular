@@ -1,3 +1,6 @@
+import { SITE_NAME } from "@/lib/constants";
+import { LAUNCH_CITY } from "@/lib/launch";
+import { menuCategoryLabel } from "@/lib/product-categories";
 import { inSeason } from "@/lib/schedule";
 
 /**
@@ -19,12 +22,14 @@ export const DEFAULT_COMMISSION_BPS = 400;
 export const DEFAULT_FLAT_CENTS = 25;
 /** A vendor has this long to confirm a paid order or a reservation. */
 export const CONFIRM_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** One reminder to the vendor, six hours before an unconfirmed order is cancelled. */
+export const CONFIRM_REMINDER_MS = 18 * 60 * 60 * 1000;
 export const SERVICE_FEE_THRESHOLD_CENTS = 1500;
 export const SERVICE_FEE_UNDER_CENTS = 50;
 export const SERVICE_FEE_AT_LEAST_CENTS = 99;
 /** Reserved if small orders dominate. Not charged. */
 export const SERVICE_FEE_FALLBACK_CENTS = 70;
-export const MIN_CHARGE_CENTS = 50;
+export const MIN_CHARGE_CENTS = 100;
 export const MAX_QUANTITY = 20;
 export const MAX_TERMS = 4000;
 export const MAX_NOTE = 500;
@@ -687,6 +692,49 @@ export function confirmationExpired(anchor: string | null, confirmedAt: string |
   return now.getTime() >= Date.parse(deadline);
 }
 
+export function confirmReminderDue(anchor: string | null, confirmedAt: string | null, now = new Date()) {
+  if (confirmedAt) return false;
+  const paid = anchor ? Date.parse(anchor) : Number.NaN;
+  if (!Number.isFinite(paid)) return false;
+  const age = now.getTime() - paid;
+  return age >= CONFIRM_REMINDER_MS && age < CONFIRM_WINDOW_MS;
+}
+
+/** For Stripe's review of a new account. Shoppers never see it. Alcohol is left out because Stripe never takes those payments. */
+export function stallProductDescription(name: string, categories: (string | null | undefined)[]) {
+  const labels: string[] = [];
+  for (const category of categories) {
+    if (!category || category === "other" || category === "alcohol") continue;
+    const label = menuCategoryLabel(category).toLowerCase();
+    if (!labels.includes(label)) labels.push(label);
+  }
+  const shown = labels.slice(0, 4);
+  const last = shown.at(-1);
+  const what =
+    shown.length > 2
+      ? `${shown.slice(0, -1).join(", ")}, and ${last}`
+      : shown.length === 2
+        ? `${shown[0]} and ${last}`
+        : (last ?? "local food and goods");
+  const seller = name.trim() || "This vendor";
+  return `${seller} sells ${what} at ${LAUNCH_CITY} farmers' markets. Shoppers pay on ${SITE_NAME} and pick up in person.`;
+}
+
+/** Owner sign-in email first, then the public listing email, each once. */
+export function stallMailTo(ownerEmail: string | null | undefined, listingEmail: string | null | undefined) {
+  const seen = new Set<string>();
+  const to: string[] = [];
+  for (const raw of [ownerEmail, listingEmail]) {
+    const email = raw?.trim() ?? "";
+    if (!email.includes("@") || email.length > 320) continue;
+    const key = email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    to.push(email);
+  }
+  return to;
+}
+
 /** A shopper can cancel for a refund of what they paid until the vendor confirms. */
 export function shopperCancelAllowed(input: {
   status: string;
@@ -828,7 +876,7 @@ export function saleReady(input: {
 }) {
   if (!input.forSale) return null;
   if (input.priceCents == null || input.priceCents < MIN_CHARGE_CENTS) {
-    return "A sale needs a price of at least $0.50.";
+    return "A sale needs a price of at least $1.00.";
   }
   if (!input.offers.pickup && !input.offers.preorder) {
     return "Pick pickup or preorder.";

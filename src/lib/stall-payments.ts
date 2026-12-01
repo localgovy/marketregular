@@ -4,7 +4,7 @@ import { after } from "next/server";
 import type Stripe from "stripe";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { checkoutSiteOrigin } from "@/lib/site-host";
-import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
+import { expirePublishedDirectory } from "@/lib/revalidate-directory";
 import {
   applicationFeeCents,
   applicationFeeRefundCents,
@@ -12,7 +12,10 @@ import {
   cardStatementParts,
   checkoutAmountMatches,
   checkoutTotalCents,
+  CONFIRM_REMINDER_MS,
+  confirmationDeadline,
   confirmationExpired,
+  confirmReminderDue,
   feeAfterRefund,
   feeCreditAfterReturn,
   futurePickupStart,
@@ -31,6 +34,8 @@ import {
   shopperNoShowAllowed,
   stallCheckoutBinds,
   stallExpireBinds,
+  stallMailTo,
+  stallProductDescription,
   torontoDate,
   VENDOR_SALES_OPEN,
   type CheckoutDetails,
@@ -114,7 +119,7 @@ async function vendorSlug(vendorId: string) {
 function refreshDirectoryLater(paths: string[]) {
   const extra = paths.filter((path) => path.length > 0);
   after(() => {
-    revalidatePublishedDirectory(extra);
+    expirePublishedDirectory(extra);
   });
 }
 
@@ -159,7 +164,7 @@ export async function refreshStallCapabilities(vendorId: string) {
       })
       .eq("vendor_id", vendorId);
     const slug = await vendorSlug(vendorId);
-    // updateTag cannot run during render. The stall editor calls this while rendering.
+    // Revalidation cannot run during render. The stall editor calls this while rendering.
     refreshDirectoryLater([`/vendor/${vendorId}`, slug ? `/vendors/${slug}` : ""]);
   }
   return flags;
@@ -201,6 +206,8 @@ export async function createStallAccount(input: {
   supportEmail?: string | null;
   phone?: string | null;
   website?: string | null;
+  slug?: string | null;
+  categories?: (string | null)[];
 }) {
   const stripe = getStripe();
   const db = service();
@@ -299,7 +306,45 @@ export async function createStallAccount(input: {
   const saved = await saveStallAccount(input.vendorId, account.id, input.userId, flags);
   if (saved.error) return { error: saved.error, accountId: null };
   await prefillStallAccount(account.id, input);
+  await prefillStallProfile(account.id, input);
   return { error: null, accountId: account.id };
+}
+
+/** New accounts only, so it never overwrites what the vendor entered with Stripe. */
+async function prefillStallProfile(
+  accountId: string,
+  input: {
+    displayName: string;
+    website?: string | null;
+    slug?: string | null;
+    categories?: (string | null)[];
+  },
+) {
+  const stripe = getStripe();
+  if (!stripe) return;
+  const site = input.website ? portalListingHref(input.website) : null;
+  const listing = input.slug ? `${SITE_URL}/vendors/${input.slug}` : null;
+  const businessUrl = [site, listing].find(
+    (href): href is string => typeof href === "string" && href.startsWith("https://"),
+  );
+  const name = input.displayName.trim().slice(0, 100);
+  try {
+    await stripe.v2.core.accounts.update(
+      accountId,
+      {
+        defaults: {
+          profile: {
+            ...(businessUrl ? { business_url: businessUrl } : {}),
+            ...(name ? { doing_business_as: name } : {}),
+            product_description: stallProductDescription(name, input.categories ?? []),
+          },
+        },
+      },
+      { apiVersion: CONNECT_PREVIEW_API_VERSION },
+    );
+  } catch (err) {
+    console.error("vendor account profile", err instanceof Error ? err.message : "stripe");
+  }
 }
 
 async function prefillStallAccount(
@@ -433,6 +478,14 @@ async function stallAccountId(vendorId: string) {
   return typeof data?.stripe_account_id === "string" ? data.stripe_account_id : null;
 }
 
+/** True only when the lookup worked and the row is not there. */
+async function orderGone(id: string) {
+  const db = service();
+  if (!db) return false;
+  const { data, error } = await db.from("orders").select("id").eq("id", id).maybeSingle();
+  return !error && !data;
+}
+
 async function loadOrder(id: string) {
   const db = service();
   if (!db) return null;
@@ -525,7 +578,11 @@ export async function recordStallCheckout(
   const orderId = session.metadata.order_id;
   if (!orderId) throw new Error("vendor checkout was not recorded");
   const order = await loadOrder(orderId);
-  if (!order) throw new Error("vendor checkout was not recorded");
+  if (!order) {
+    if (!(await orderGone(orderId))) throw new Error("vendor checkout was not recorded");
+    console.error("vendor checkout for a missing order", orderId);
+    return;
+  }
   if (
     !checkoutAmountMatches(
       session.currency,
@@ -648,17 +705,19 @@ export async function expireStallCheckout(session: Stripe.Checkout.Session) {
     .eq("stripe_checkout_session_id", session.id);
 }
 
+/** Null means no order matches. A failed lookup throws so Stripe retries. */
 async function findOrderForCharge(charge: Stripe.Charge, stripeAccount: string | null) {
   const paymentIntent = paymentIntentId(charge.payment_intent);
   if (!paymentIntent) return null;
   const db = service();
   const stripe = getStripe();
-  if (!db || !stripe) return null;
-  const { data } = await db
+  if (!db || !stripe) throw new Error("vendor order lookup failed");
+  const { data, error } = await db
     .from("orders")
     .select("*")
     .eq("stripe_payment_intent_id", paymentIntent)
     .maybeSingle();
+  if (error) throw new Error("vendor order lookup failed");
   if (data) {
     const order = data as OrderRow;
     order.stripe_account_id = typeof order.stripe_account_id === "string" ? order.stripe_account_id : null;
@@ -673,11 +732,12 @@ async function findOrderForCharge(charge: Stripe.Charge, stripeAccount: string |
   );
   const sessionId = listed.data[0]?.id;
   if (!sessionId) return null;
-  const { data: bySession } = await db
+  const { data: bySession, error: sessionError } = await db
     .from("orders")
     .select("*")
     .eq("stripe_checkout_session_id", sessionId)
     .maybeSingle();
+  if (sessionError) throw new Error("vendor order lookup failed");
   if (!bySession) return null;
   const order = bySession as OrderRow;
   order.stripe_account_id = typeof order.stripe_account_id === "string" ? order.stripe_account_id : null;
@@ -685,16 +745,26 @@ async function findOrderForCharge(charge: Stripe.Charge, stripeAccount: string |
   return accountId === stripeAccount ? order : null;
 }
 
+/** What Stripe kept, which can be less than requested when the charge nets less than the fee. */
 async function applicationFeeOnCharge(session: Stripe.Checkout.Session, stripeAccount: string | null) {
   const stripe = getStripe();
   const paymentIntent = intentId(session.payment_intent);
   if (!stripe || !paymentIntent) return null;
   const intent = await stripe.paymentIntents.retrieve(
     paymentIntent,
-    {},
+    { expand: ["latest_charge"] },
     stripeAccount ? { stripeAccount } : {},
   );
-  return typeof intent.application_fee_amount === "number" ? intent.application_fee_amount : null;
+  const requested = typeof intent.application_fee_amount === "number" ? intent.application_fee_amount : null;
+  const charge = intent.latest_charge && typeof intent.latest_charge === "object" ? intent.latest_charge : null;
+  const feeId = charge ? applicationFeeId(charge) : null;
+  if (!feeId) return requested;
+  try {
+    const fee = await stripe.applicationFees.retrieve(feeId);
+    return fee.amount;
+  } catch {
+    return requested;
+  }
 }
 
 async function applyReturnedAmount(order: OrderRow, returned: number, paymentIntent: string | null) {
@@ -884,7 +954,7 @@ async function applyChargeReturn(charge: Stripe.Charge, returned: number, stripe
     await applyPlatformFeeReturn(charge, returned);
     return;
   }
-  throw new Error("vendor refund was not recorded");
+  console.error("vendor refund for a missing order", charge.id);
 }
 
 export async function applyStallRefund(charge: Stripe.Charge, stripeAccount: string | null) {
@@ -919,7 +989,7 @@ export async function applyOpenDispute(dispute: Stripe.Dispute, stripeAccount: s
   const charge = await disputeCharge(dispute, stripeAccount);
   const order = await findOrderForCharge(charge, stripeAccount);
   if (!order) {
-    if (stripeAccount) throw new Error("disputed order was not recorded");
+    if (stripeAccount) console.error("dispute for a missing order", charge.id);
     return;
   }
   const { error } = await db
@@ -1073,19 +1143,33 @@ async function pickupEndFor(vendorId: string, marketId: string | null, day = tor
   return pickupCloseInstant(day, await marketSessions(vendorId, marketId));
 }
 
+async function ownerEmail(userId: unknown) {
+  const db = service();
+  if (!db || typeof userId !== "string") return null;
+  try {
+    const { data } = await db.auth.admin.getUserById(userId);
+    return data.user?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function orderMailContext(order: OrderRow) {
   const db = service();
   if (!db) return null;
   const { data: vendor } = await db
     .from("vendors")
-    .select("name, slug, email")
+    .select("name, slug, email, claimed_by")
     .eq("id", order.vendor_id)
     .maybeSingle();
   if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return null;
+  const listed = typeof vendor.email === "string" ? vendor.email : null;
   return {
+    vendorId: order.vendor_id,
     vendorName: vendor.name,
     vendorSlug: vendor.slug,
-    stallEmail: typeof vendor.email === "string" ? vendor.email : null,
+    stallEmails: stallMailTo(await ownerEmail(vendor.claimed_by), listed),
+    confirmBy: order.confirmed_at ? null : confirmationDeadline(order.paid_at ?? order.created_at),
   };
 }
 
@@ -1886,10 +1970,51 @@ async function reconcileOpenCheckouts() {
   );
 }
 
+const AWAITING_CONFIRM = ["paid", "partially_refunded", "reserved"];
+
+async function remindUnconfirmedOrder(id: string, now: Date) {
+  const db = service();
+  if (!db) return;
+  const order = await loadOrder(id);
+  if (!order || order.disputed_at || order.declined_at || !AWAITING_CONFIRM.includes(order.status)) return;
+  if (!confirmReminderDue(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
+  const { data } = await db
+    .from("orders")
+    .update({ confirm_reminded_at: now.toISOString() })
+    .eq("id", order.id)
+    .in("status", AWAITING_CONFIRM)
+    .is("confirm_reminded_at", null)
+    .is("confirmed_at", null)
+    .is("declined_at", null)
+    .select("id");
+  if (!data?.length) return;
+  const context = await orderMailContext(order);
+  if (context) await sendOrderMail({ kind: "reminder", order, ...context });
+}
+
 export async function sweepOrderDeadlines(now = new Date()) {
   const db = service();
   if (!db) return;
   await reconcileOpenCheckouts();
+  const remindCutoff = new Date(now.getTime() - CONFIRM_REMINDER_MS).toISOString();
+  await drainOrders(
+    async (after) => {
+      let query = db
+        .from("orders")
+        .select("id")
+        .in("status", AWAITING_CONFIRM)
+        .is("confirmed_at", null)
+        .is("declined_at", null)
+        .is("confirm_reminded_at", null)
+        .lt("created_at", remindCutoff)
+        .order("id")
+        .limit(SWEEP_PAGE);
+      if (after) query = query.gt("id", after);
+      const { data } = await query;
+      return sweepRows(data);
+    },
+    (id) => remindUnconfirmedOrder(id, now),
+  );
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   await drainOrders(
     async (after) => {

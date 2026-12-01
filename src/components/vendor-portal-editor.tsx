@@ -531,7 +531,7 @@ function SaleFields({
         </span>
       </label>
       <p className="text-sm text-muted-foreground">
-        A sale needs a price of at least $0.50, and pickup or preorder. Buyers pay this vendor.
+        A sale needs a price of at least $1.00, and pickup or preorder. Buyers pay this vendor.
         {classifiedAlcohol ? " Alcohol is reserved and paid at the vendor." : ""}
       </p>
     </fieldset>

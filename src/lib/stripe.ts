@@ -40,6 +40,19 @@ export function getStripe() {
   return client;
 }
 
+/** Only a 401 or 403 counts. A network blip or a Stripe outage is not a key problem. */
+export async function stripeKeyProblem(): Promise<"missing" | "rejected" | null> {
+  const stripe = getStripe();
+  if (!stripe) return "missing";
+  try {
+    await stripe.balance.retrieve();
+    return null;
+  } catch (err) {
+    const status = err && typeof err === "object" && "statusCode" in err ? Number(err.statusCode) : 0;
+    return status === 401 || status === 403 ? "rejected" : null;
+  }
+}
+
 export function stripeEventModeMatches(livemode: boolean) {
   const key = stripeSecretKey();
   const live = key.startsWith("sk_live") || key.startsWith("rk_live");

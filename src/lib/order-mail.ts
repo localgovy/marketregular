@@ -14,7 +14,16 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-export type OrderMailKind = "paid" | "reserved" | "ready" | "confirmed" | "cancelled" | "declined" | "refunded" | "pickup";
+export type OrderMailKind =
+  | "paid"
+  | "reserved"
+  | "ready"
+  | "confirmed"
+  | "cancelled"
+  | "declined"
+  | "refunded"
+  | "pickup"
+  | "reminder";
 
 export type OrderMailInput = {
   kind: OrderMailKind;
@@ -31,26 +40,54 @@ export type OrderMailInput = {
     pickup_starts_at?: string | null;
     status?: string;
   };
+  vendorId: string;
   vendorName: string;
   vendorSlug: string;
-  stallEmail: string | null;
+  /** The owner's sign-in email first, then the public listing email. */
+  stallEmails: string[];
+  /** When an unconfirmed order is cancelled. */
+  confirmBy?: string | null;
 };
 
 function orderUrl(vendorSlug: string, orderId: string) {
   return `${SITE_URL}/vendors/${vendorSlug}/orders/${orderId}`;
 }
 
+/** The receipt page only opens for the buyer. Vendors confirm from the portal. */
+function portalUrl(vendorId: string) {
+  return `${SITE_URL}/vendor/${vendorId}#selling`;
+}
+
+function deadlineLine(reserved: boolean, by: string | null) {
+  if (!by) return null;
+  return reserved
+    ? `Confirm or decline by ${by}. After that, the reservation is cancelled.`
+    : `Confirm or decline by ${by}. After that, the order is cancelled and the shopper is refunded in full.`;
+}
+
 export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall") {
   const price = formatPrice(input.order.charge_cents) ?? "";
   const service = formatPrice(input.order.service_fee_cents);
   const how = fulfillmentLabel(input.order.fulfillment);
-  const url = orderUrl(input.vendorSlug, input.order.id);
+  const url = audience === "stall" ? portalUrl(input.vendorId) : orderUrl(input.vendorSlug, input.order.id);
   const when = input.order.pickup_starts_at ? formatTorontoStamp(input.order.pickup_starts_at) : null;
+  const by = input.confirmBy ? formatTorontoStamp(input.confirmBy) : null;
+  const reserved = input.kind === "reserved" || input.order.status === "reserved";
+  const deadline = audience === "stall" ? deadlineLine(reserved, by) : null;
   const priceLine = service
     ? `${input.order.quantity} · ${price} plus ${service} service fee · ${how}`
     : `${input.order.quantity} · ${price} · ${how}`;
   const lines =
-    input.kind === "pickup"
+    input.kind === "reminder"
+      ? [
+          reserved
+            ? `A reservation for ${input.order.item_name} is waiting for you to confirm.`
+            : `An order for ${input.order.item_name} is waiting for you to confirm.`,
+          ...(deadline ? [deadline] : []),
+          priceLine,
+          url,
+        ]
+      : input.kind === "pickup"
       ? [
           when
             ? `Pickup for ${input.order.item_name} at ${input.vendorName} is ${when}.`
@@ -107,6 +144,7 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
             audience === "stall"
               ? `A shopper reserved ${input.order.item_name}. They pay at the vendor and show ID.`
               : `Your reservation at ${input.vendorName} is in. Pay at the vendor and show ID. There is no card charge.`,
+            ...(deadline ? [deadline] : []),
             priceLine,
             url,
           ]
@@ -114,11 +152,16 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
             audience === "stall"
               ? `A shopper paid for ${input.order.item_name}.`
               : `Your order at ${input.vendorName} is paid.`,
+            ...(deadline ? [deadline] : []),
             priceLine,
             url,
           ];
   const subject =
-    input.kind === "pickup"
+    input.kind === "reminder"
+      ? by
+        ? `Confirm ${input.order.item_name} by ${by}`
+        : `Confirm ${input.order.item_name}`
+      : input.kind === "pickup"
       ? `Pickup time for ${input.order.item_name}`
       : input.kind === "ready"
       ? `${input.order.item_name} is ready for pickup`
@@ -180,8 +223,8 @@ async function deliver(to: string, letter: { subject: string; text: string; html
 
 export async function sendOrderMail(input: OrderMailInput) {
   const shopper = input.order.buyer_email;
-  if (shopper) await deliver(shopper, orderLetter(input, "shopper"));
-  if (input.kind !== "ready" && input.kind !== "pickup" && input.stallEmail) {
-    await deliver(input.stallEmail, orderLetter(input, "stall"));
-  }
+  if (shopper && input.kind !== "reminder") await deliver(shopper, orderLetter(input, "shopper"));
+  if (input.kind === "ready" || input.kind === "pickup") return;
+  const letter = orderLetter(input, "stall");
+  for (const email of input.stallEmails) await deliver(email, letter);
 }

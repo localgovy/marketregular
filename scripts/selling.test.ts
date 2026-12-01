@@ -38,6 +38,9 @@ import {
   orderStatusLabel,
   shopperRefundWindowCopy,
   confirmationExpired,
+  confirmReminderDue,
+  stallMailTo,
+  stallProductDescription,
   pickupCloseInstant,
   pickupCounted,
   shopperNoShowAllowed,
@@ -51,8 +54,91 @@ import {
   SERVICE_FEE_FALLBACK_CENTS,
 } from "../src/lib/selling.ts";
 
+const VENDOR_ID = "22222222-2222-4222-8222-222222222222";
+
 test("listing an item for sale is open", () => {
   assert.equal(VENDOR_SALES_OPEN, true);
+});
+
+test("the vendor gets one reminder between 18 and 24 hours", () => {
+  const paid = "2026-11-12T15:00:00.000Z";
+  assert.equal(confirmReminderDue(paid, null, new Date("2026-11-13T08:59:00.000Z")), false);
+  assert.equal(confirmReminderDue(paid, null, new Date("2026-11-13T09:00:00.000Z")), true);
+  assert.equal(confirmReminderDue(paid, null, new Date("2026-11-13T14:59:00.000Z")), true);
+  assert.equal(confirmReminderDue(paid, null, new Date("2026-11-13T15:00:00.000Z")), false);
+  assert.equal(confirmReminderDue(paid, "2026-11-12T16:00:00.000Z", new Date("2026-11-13T10:00:00.000Z")), false);
+  assert.equal(confirmReminderDue(null, null, new Date("2026-11-13T10:00:00.000Z")), false);
+});
+
+test("order mail reaches the owner sign-in first, then the listing email, once each", () => {
+  assert.deepEqual(stallMailTo("owner@example.com", "shop@example.com"), [
+    "owner@example.com",
+    "shop@example.com",
+  ]);
+  assert.deepEqual(stallMailTo("Owner@Example.com", " owner@example.com "), ["Owner@Example.com"]);
+  assert.deepEqual(stallMailTo(null, "shop@example.com"), ["shop@example.com"]);
+  assert.deepEqual(stallMailTo("owner@example.com", "not an email"), ["owner@example.com"]);
+  assert.deepEqual(stallMailTo(undefined, ""), []);
+});
+
+test("vendor order mail links to the portal and gives the confirm deadline", () => {
+  const order = {
+    id: "11111111-1111-4111-8111-111111111111",
+    item_name: "Rye",
+    quantity: 1,
+    charge_cents: 800,
+    service_fee_cents: 50,
+    fulfillment: "pickup",
+    buyer_email: "buyer@example.com",
+    status: "paid",
+  };
+  const input = {
+    order,
+    vendorId: VENDOR_ID,
+    vendorName: "River Fruit",
+    vendorSlug: "river-fruit",
+    stallEmails: ["owner@example.com"],
+    confirmBy: "2026-11-13T15:00:00.000Z",
+  };
+  const by = formatTorontoStamp(input.confirmBy);
+  assert.ok(by);
+  const stall = orderLetter({ ...input, kind: "paid" }, "stall");
+  assert.match(stall.text, new RegExp(`/vendor/${VENDOR_ID}#selling`));
+  assert.doesNotMatch(stall.text, /\/orders\//);
+  assert.ok(stall.text.includes(`Confirm or decline by ${by}.`));
+  assert.match(stall.text, /refunded in full/);
+  const shopper = orderLetter({ ...input, kind: "paid" }, "shopper");
+  assert.match(shopper.text, /\/vendors\/river-fruit\/orders\/11111111-1111-4111-8111-111111111111/);
+  assert.doesNotMatch(shopper.text, /Confirm or decline/);
+  const reminder = orderLetter({ ...input, kind: "reminder" }, "stall");
+  assert.equal(reminder.subject, `Confirm Rye by ${by}`);
+  assert.match(reminder.text, /An order for Rye is waiting for you to confirm/);
+  assert.match(reminder.text, new RegExp(`/vendor/${VENDOR_ID}#selling`));
+  const reserved = orderLetter(
+    { ...input, kind: "reminder", order: { ...order, status: "reserved", service_fee_cents: 0 } },
+    "stall",
+  );
+  assert.match(reserved.text, /A reservation for Rye is waiting for you to confirm/);
+  assert.match(reserved.text, /the reservation is cancelled/);
+});
+
+test("the Stripe product description lists what the vendor sells", () => {
+  const text = stallProductDescription("River Fruit", [
+    "bread-and-bakery",
+    "eggs",
+    null,
+    "eggs",
+    "alcohol",
+    "honey",
+    "other",
+  ]);
+  assert.equal(
+    text,
+    "River Fruit sells bread and bakery, eggs, and honey at Toronto farmers' markets. Shoppers pay on MarketRegular and pick up in person.",
+  );
+  assert.match(stallProductDescription("River Fruit", ["eggs", "honey"]), /sells eggs and honey at/);
+  assert.match(stallProductDescription("River Fruit", []), /sells local food and goods at/);
+  assert.doesNotMatch(text, /\b(tables?|circuits?|aisles?|walk(s|ing)?)\b/i);
 });
 
 test("a vendor has 24 hours to confirm, and an unclaimed order ends at market close", () => {
@@ -270,6 +356,22 @@ test("the ledger keeps a flat fee that is not 25 cents", () => {
   });
 });
 
+test("the ledger records the fee Stripe kept when a small charge caps it", () => {
+  const parts = feeAfterRefund({
+    subtotalCents: 50,
+    refundedSubtotalCents: 0,
+    schedule: { commissionBps: 400, flatCents: 25 },
+    serviceFeeCents: 50,
+  });
+  assert.equal(parts.commissionCents + parts.flatCents + parts.serviceFeeCents, 77);
+  assert.deepEqual(ledgerFee(parts, 67), {
+    percentCents: 67,
+    flatCents: 0,
+    serviceFeeCents: 0,
+    voided: false,
+  });
+});
+
 test("a partial refund keeps the flat amount until the item is fully refunded", () => {
   const schedule = { commissionBps: 350, flatCents: 25 };
   assert.deepEqual(
@@ -388,8 +490,13 @@ test("checkout details are pickup or preorder", () => {
   assert.equal(badPostal.error, "Delivery is not available.");
   assert.equal(
     saleReady({ forSale: true, priceCents: 40, offers }),
-    "A sale needs a price of at least $0.50.",
+    "A sale needs a price of at least $1.00.",
   );
+  assert.equal(
+    saleReady({ forSale: true, priceCents: 99, offers }),
+    "A sale needs a price of at least $1.00.",
+  );
+  assert.equal(saleReady({ forSale: true, priceCents: 100, offers }), null);
   assert.equal(saleReady({ forSale: false, priceCents: null, offers }), null);
 });
 
@@ -550,9 +657,10 @@ test("checkout returns use the public site, not the request host", () => {
         buyer_email: "buyer@example.com",
         status: "paid",
       },
+      vendorId: VENDOR_ID,
       vendorName: "River Fruit",
       vendorSlug: "river-fruit",
-      stallEmail: null,
+      stallEmails: [],
     },
     "shopper",
   );
@@ -570,9 +678,10 @@ test("checkout returns use the public site, not the request host", () => {
         buyer_email: "buyer@example.com",
         status: "reserved",
       },
+      vendorId: VENDOR_ID,
       vendorName: "River Fruit",
       vendorSlug: "river-fruit",
-      stallEmail: null,
+      stallEmails: [],
     },
     "shopper",
   );
@@ -646,9 +755,10 @@ test("a thin capability notice names the stall account after the signature match
           market_name: "YUM! Market",
           pickup_starts_at: "2026-11-18T16:00:00.000Z",
         },
+        vendorId: VENDOR_ID,
         vendorName: "River Fruit",
         vendorSlug: "river-fruit",
-        stallEmail: null,
+        stallEmails: [],
       },
       "shopper",
     );
@@ -667,9 +777,10 @@ test("a thin capability notice names the stall account after the signature match
           buyer_email: "buyer@example.com",
           pickup_starts_at: "2026-11-18T16:00:00.000Z",
         },
+        vendorId: VENDOR_ID,
         vendorName: "River Fruit",
         vendorSlug: "river-fruit",
-        stallEmail: "stall@example.com",
+        stallEmails: ["stall@example.com"],
       },
       "shopper",
     );
