@@ -192,7 +192,7 @@ export function EventsCalendar({
               aria-label="Previous month"
               onClick={() => goMonth(-1)}
             >
-              <CaretLeftMark />
+              <CaretLeftMark size="control" />
             </Button>
             <p className="type-column min-w-0 flex-1 text-center sm:min-w-[12.5rem]">{monthLabel(year, month)}</p>
             <Button
@@ -202,7 +202,7 @@ export function EventsCalendar({
               aria-label="Next month"
               onClick={() => goMonth(1)}
             >
-              <CaretRightMark />
+              <CaretRightMark size="control" />
             </Button>
           </div>
           <Button type="button" variant="outline" onClick={goToday}>

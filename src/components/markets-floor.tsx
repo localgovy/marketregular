@@ -1629,7 +1629,7 @@ export function MarketsFloor({
                   className="stall-chip-sm inline-flex cursor-pointer items-center gap-1 bg-secondary px-2.5 py-1 text-sm font-medium"
                 >
                   {stamp.label}
-                  <CloseMark className="size-3.5" />
+                  <CloseMark size="control" />
                   <span className="sr-only">{copyText(floor.removeFilter, { label: stamp.label })}</span>
                 </button>
               ))}
@@ -1768,12 +1768,12 @@ function SearchAnswer({
           href={`/find/${best.slug}`}
           className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border bg-receipt px-4 py-4 hover:bg-secondary"
         >
-          <TagMark className="size-5 text-primary" />
+          <TagMark size="row" className="text-primary" />
           <span className="min-w-0">
             <span className="block text-base font-medium">{best.term}</span>
             <span className="text-sm text-muted-foreground">{floor.everyVendor}</span>
           </span>
-          <CaretRightMark className="size-4 text-primary" />
+          <CaretRightMark size="control" className="text-primary" />
         </Link>
       ) : null}
       {otherGuides.length > 0 ? (
@@ -1977,7 +1977,7 @@ function SearchLanding({
           aria-label={siteCopy["every page"].back}
           className="-ml-1 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.06] active:bg-foreground/[0.1]"
         >
-          <CaretLeftMark className="size-5" />
+          <CaretLeftMark size="row" />
         </button>
         {guide ? (
           <Link href={`/find/${guide.slug}`} className="text-sm font-medium text-primary hover:underline">
@@ -2087,7 +2087,7 @@ function Spotlight({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
           <div className="flex items-center gap-2">
-            <PinMark className="size-4 text-primary" />
+            <PinMark size="row" className="text-primary" />
             <p className="type-kicker font-medium">{market.neighbourhood}</p>
           </div>
           <SaveButton kind="market" slug={market.slug} name={market.name} />
@@ -2185,7 +2185,7 @@ function Spotlight({
           aria-label={floor.previousMarket}
           className="stall-chip-sm inline-flex size-9 cursor-pointer items-center justify-center bg-card ring-1 ring-border hover:bg-secondary disabled:cursor-default disabled:opacity-40"
         >
-          <CaretLeftMark className="size-4" />
+          <CaretLeftMark size="control" />
         </button>
         <OpenMarketPage slug={market.slug} />
         <button
@@ -2195,7 +2195,7 @@ function Spotlight({
           aria-label={floor.nextMarket}
           className="stall-chip-sm inline-flex size-9 cursor-pointer items-center justify-center bg-card ring-1 ring-border hover:bg-secondary disabled:cursor-default disabled:opacity-40"
         >
-          <CaretRightMark className="size-4" />
+          <CaretRightMark size="control" />
         </button>
       </div>
     </div>
@@ -2256,7 +2256,7 @@ function MarketColumn({
     <div id="directory-markets" className="scroll-mt-header bg-card ring-1 ring-board lg:col-span-5">
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex items-center gap-2">
-          <StallMark className="size-4 text-primary" />
+          <StallMark size="heading" className="shrink-0 text-primary" />
           <h3>{floor.markets}</h3>
         </div>
         <span className="type-nums text-sm text-primary">{rows.length}</span>
@@ -2385,7 +2385,7 @@ function StallColumn({
     <div id="directory-vendors" className="scroll-mt-header bg-card ring-1 ring-board lg:col-span-7">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex items-center gap-2">
-          <CrateMark className="size-4 text-primary" />
+          <CrateMark size="heading" className="shrink-0 text-primary" />
           <h3>{floor.vendors}</h3>
         </div>
         <span className="text-sm text-primary">

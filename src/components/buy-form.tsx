@@ -128,7 +128,7 @@ export function BuyForm({
       </p>
       {state?.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
       <Button type="submit" disabled={pending} className="w-fit">
-        {!pending && !reserve ? <BasketMark className="size-4" /> : null}
+        {!pending && !reserve ? <BasketMark size="chip" /> : null}
         {pending ? "Starting…" : reserve ? "Reserve" : "Pay the vendor"}
       </Button>
     </form>

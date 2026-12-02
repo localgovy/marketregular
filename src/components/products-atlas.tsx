@@ -145,10 +145,8 @@ export function ProductsAtlas({
             )}
           >
             <TagMark
-              className={cn(
-                "size-3.5",
-                !q && aisle == null ? "text-primary-foreground" : "text-primary",
-              )}
+              size="chip"
+              className={!q && aisle == null ? "text-primary-foreground" : "text-primary"}
             />
             <span>All products</span>
           </Link>
@@ -193,7 +191,7 @@ export function ProductsAtlas({
           <div className="flex flex-col gap-6 lg:col-span-8">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-card px-5 py-3.5 ring-1 ring-board">
               <div className="flex items-center gap-2.5">
-                <CrateMark className="size-5 text-primary" />
+                <CrateMark size="row" className="text-primary" />
                 <h2>{copyText(productsCopy.productsMatching, { query: q })}</h2>
               </div>
               <Link
@@ -243,7 +241,7 @@ export function ProductsAtlas({
             <section className="bg-card ring-1 ring-board">
               <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <CrateMark className="size-4 text-primary-foreground" />
+                  <CrateMark size="heading" className="shrink-0 text-primary-foreground" />
                   <h2 className="text-xl text-primary-foreground">{productsCopy.vendors}</h2>
                 </div>
                 <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">

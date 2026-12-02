@@ -114,7 +114,7 @@ export function HomePanel({
               t.mark,
             )}
           >
-            <Icon className={rail ? "size-[18px]" : "size-5"} />
+            <Icon size={rail ? "row" : "heading"} />
           </span>
           <div className="min-w-0">
             <p

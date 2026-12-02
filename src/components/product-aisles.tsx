@@ -28,10 +28,12 @@ function ProductThumb({
   const [failed, setFailed] = useState(false);
   const show = Boolean(safeSrc && !failed);
 
-  const spec = {
-    xs: { box: "size-5", px: 20, icon: "size-3" },
-    sm: { box: "size-7", px: 28, icon: "size-3.5" },
-  }[size];
+  const spec = (
+    {
+      xs: { box: "size-5", px: 20, icon: "control" },
+      sm: { box: "size-7", px: 28, icon: "row" },
+    } as const
+  )[size];
 
   return (
     <span
@@ -54,7 +56,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <CategoryMark category={category} className={spec.icon} />
+        <CategoryMark category={category} size={spec.icon} />
       )}
     </span>
   );
@@ -86,7 +88,7 @@ export function ProductAisles({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-board bg-secondary px-4 py-3.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="stall-chip-sm flex size-9 shrink-0 items-center justify-center bg-primary text-primary-foreground">
-            <CrateMark className="size-5" />
+            <CrateMark size="row" />
           </span>
           <h2 className="min-w-0">{siteCopy["/products"].categories}</h2>
         </div>
@@ -204,7 +206,7 @@ export function ProductAisles({
                     className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
                   >
                     <span>Open crate</span>
-                    <CaretRightMark className="size-3" />
+                    <CaretRightMark size="control" />
                   </Link>
                 </div>
               </li>

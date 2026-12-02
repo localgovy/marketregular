@@ -13,7 +13,7 @@ export function ProductDirectory({ aisles }: { aisles: CatalogueAisle[] }) {
             <summary className="cursor-pointer list-none py-3 text-base font-medium [&::-webkit-details-marker]:hidden">
               <span className="flex items-baseline justify-between gap-3">
                 <span className="inline-flex items-center gap-2">
-                  <CaretDownMark className="directory-caret size-3.5 shrink-0 text-muted-foreground transition-transform" />
+                  <CaretDownMark size="control" className="directory-caret shrink-0 text-muted-foreground transition-transform" />
                   {aisle.label}
                 </span>
                 <span className="text-sm font-normal text-muted-foreground">

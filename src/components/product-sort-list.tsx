@@ -211,7 +211,7 @@ export function SortableFindVendors({
         {/* Search + Availability & Price Filter Pills */}
         <div className="mt-3.5 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
           <label className="flex items-center gap-2.5 bg-receipt px-3.5 py-2 ring-1 ring-border focus-within:ring-2 focus-within:ring-primary">
-            <SearchMark className="size-4 shrink-0 text-muted-foreground" />
+            <SearchMark size="control" className="shrink-0 text-muted-foreground" />
             <input
               type="search"
               value={query}

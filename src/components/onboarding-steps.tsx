@@ -241,7 +241,8 @@ export function OnboardingSteps({
                       )}
                     >
                       <CheckMark
-                        className={cn("size-4 shrink-0 self-center", on ? "opacity-100" : "opacity-0")}
+                        size="control"
+                        className={cn("shrink-0 self-center", on ? "opacity-100" : "opacity-0")}
                       />
                       <span className="min-w-0 text-base font-medium">
                         {market.name}

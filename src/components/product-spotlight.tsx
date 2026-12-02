@@ -22,7 +22,7 @@ export function ProductSpotlightPlate({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
           <div className="flex items-center gap-2">
-            <TagMark className="size-4 text-primary" />
+            <TagMark size="row" className="text-primary" />
             <p className="type-kicker font-medium text-foreground">{spotlight.label}</p>
           </div>
           <span className="stall-chip-sm type-nums bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">
@@ -105,7 +105,7 @@ export function ProductSpotlightPlate({
         <span className="font-medium text-muted-foreground">Ready to browse:</span>
         <a href={jumpHref} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
           <span>{jumpLabel}</span>
-          <CaretRightMark className="size-3.5" />
+          <CaretRightMark size="control" />
         </a>
       </div>
     </div>

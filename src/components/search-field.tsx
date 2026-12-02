@@ -65,7 +65,7 @@ export function SearchField({
 
   return (
     <div className="group relative min-w-0 flex-1">
-      <SearchMark className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary" />
+      <SearchMark size="control" className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary" />
       <Input
         {...props}
         ref={setRefs}
@@ -89,7 +89,7 @@ export function SearchField({
           className="stall-chip-sm absolute top-1/2 right-1.5 z-10 flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground"
           aria-label="Clear"
         >
-          <CloseMark className="size-3.5" />
+          <CloseMark size="control" />
         </button>
       ) : null}
     </div>

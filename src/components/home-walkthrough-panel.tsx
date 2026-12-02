@@ -60,7 +60,7 @@ export function HomeWalkthroughPanel() {
         onClick={dismiss}
         className="absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
       >
-        <CloseMark className="size-4" />
+        <CloseMark size="control" />
       </button>
       <h2 id={titleId} className="type-column pr-8">
         Welcome to {SITE_NAME}

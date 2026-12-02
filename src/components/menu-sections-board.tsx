@@ -84,7 +84,7 @@ export function MenuSectionsBoard({
                   aria-label="Move up"
                   disabled={movePending || index === 0}
                 >
-                  <CaretUpMark className="size-4" />
+                  <CaretUpMark size="control" />
                 </Button>
               </form>
               <form action={moveAction}>
@@ -98,7 +98,7 @@ export function MenuSectionsBoard({
                   aria-label="Move down"
                   disabled={movePending || index === sections.length - 1}
                 >
-                  <CaretDownMark className="size-4" />
+                  <CaretDownMark size="control" />
                 </Button>
               </form>
             </div>

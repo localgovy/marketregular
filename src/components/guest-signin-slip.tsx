@@ -62,7 +62,7 @@ export function GuestSignInSlip() {
         onClick={() => setOpen(false)}
         className="absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
       >
-        <CloseMark className="size-4" />
+        <CloseMark size="control" />
       </button>
       <p id={copyId} className="pr-8 text-sm leading-snug">
         {copy}

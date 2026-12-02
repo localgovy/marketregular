@@ -7,11 +7,33 @@ import {
   type Part,
   type StencilGlyph,
 } from "@/components/stencil-glyphs";
+import { cn } from "@/lib/utils";
+
+/**
+ * The site's icon sizes, named for what the icon sits beside. No mark is drawn below `control`.
+ * control: carets, close, check. chip: pictures in text-sm chips and buttons.
+ * row: panel bars and text-base rows. heading: h2 and h3 headings, menu sections.
+ */
+export const MARK_SIZE = {
+  control: { box: "size-4", px: 16 },
+  chip: { box: "size-4.5", px: 18 },
+  row: { box: "size-5", px: 20 },
+  heading: { box: "size-6", px: 24 },
+} as const;
+
+export type MarkSize = keyof typeof MARK_SIZE;
 
 export type MarkProps = SVGProps<SVGSVGElement> & {
+  /** Sets the box and the drawing size together. Prefer this to a size class. */
+  size?: MarkSize;
   /** CSS pixel size the mark is drawn for. Cuts widen as the mark shrinks. */
   px?: number;
 };
+
+function sized({ size, px, className, ...svg }: MarkProps) {
+  const spec = size ? MARK_SIZE[size] : undefined;
+  return { svg: { ...svg, className: cn(spec?.box, className) }, px: px ?? spec?.px ?? 16 };
+}
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -75,17 +97,17 @@ export function StencilShapes({ glyph, gap, id }: { glyph: StencilGlyph; gap: nu
 }
 
 /** Any glyph in the stencil set, by name. */
-export function GlyphMark({ glyph, px = 16, className, ...props }: MarkProps & { glyph: GlyphName }) {
+export function GlyphMark({ glyph, ...props }: MarkProps & { glyph: GlyphName }) {
   const id = maskId(useId());
+  const { svg, px } = sized(props);
   return (
     <svg
       viewBox="0 0 24 24"
-      className={className}
       aria-hidden
       focusable="false"
       fill="currentColor"
       overflow="visible"
-      {...props}
+      {...svg}
     >
       <StencilShapes glyph={STENCIL_GLYPHS[glyph]} gap={stencilGap(px)} id={id} />
     </svg>
@@ -323,15 +345,15 @@ export function MapleMark({ className, ...props }: SVGProps<SVGSVGElement>) {
 }
 
 /** Platform logos keep their official shapes, inset to the same 20-unit box as the stencils. */
-function LogoMark({ children, className, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
+function LogoMark({ children, ...props }: MarkProps & { children: ReactNode }) {
+  const { svg } = sized(props);
   return (
     <svg
       viewBox="0 0 24 24"
-      className={className}
       aria-hidden
       focusable="false"
       fill="currentColor"
-      {...props}
+      {...svg}
     >
       <g transform="translate(2 2) scale(0.8333)">{children}</g>
     </svg>
@@ -339,7 +361,7 @@ function LogoMark({ children, className, ...props }: SVGProps<SVGSVGElement> & {
 }
 
 /** Instagram glyph for outbound listing links. */
-export function InstagramMark(props: SVGProps<SVGSVGElement>) {
+export function InstagramMark(props: MarkProps) {
   return (
     <LogoMark {...props}>
       <path
@@ -351,7 +373,7 @@ export function InstagramMark(props: SVGProps<SVGSVGElement>) {
 }
 
 /** Facebook glyph for outbound listing links. */
-export function FacebookMark(props: SVGProps<SVGSVGElement>) {
+export function FacebookMark(props: MarkProps) {
   return (
     <LogoMark {...props}>
       <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
@@ -360,7 +382,7 @@ export function FacebookMark(props: SVGProps<SVGSVGElement>) {
 }
 
 /** TikTok glyph for outbound listing links. */
-export function TikTokMark(props: SVGProps<SVGSVGElement>) {
+export function TikTokMark(props: MarkProps) {
   return (
     <LogoMark {...props}>
       <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z" />

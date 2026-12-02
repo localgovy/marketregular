@@ -1,0 +1,27 @@
+---
+description: Icon sizes for marks from src/components/marks.tsx
+alwaysApply: true
+---
+
+# Icon scale
+
+Size marks with the `size` prop, never a `size-*` class. The prop sets the box and the stencil cut width together (`MARK_SIZE` in `src/components/marks.tsx`). A mark sized by class keeps 16px cuts and blurs at other sizes.
+
+Nothing is drawn below 16px. A picture someone needs to recognise (category, market, status) is never at the `control` size.
+
+| Size | Box | Sits beside | Examples |
+| --- | --- | --- | --- |
+| `control` | 16px | Inside an input or as a pure affordance | Carets, close, check, search in a field |
+| `chip` | 18px | `text-sm` chips, pills, buttons | Category guide chips, Buy now, Saved in the header |
+| `row` | 20px | `text-base` rows, panel bars, 32–36px tiles, icon-only buttons, toasts | Census stamps, home tiles, Back, contact links |
+| `heading` | 24px | `h2` / `h3` headings, menu sections, Where rails | Menu section category marks, market headers |
+
+```tsx
+// BAD — box and drawing disagree; too small to read beside a heading
+<CategoryMark category={id} className="size-4 text-primary" />
+
+// GOOD
+<CategoryMark category={id} size="heading" className="shrink-0 text-primary" />
+```
+
+Fill-the-parent marks (`StallPlateMark` in `StallEmblem`, `VerifiedMark`) keep `size-full` and pass `px` for the rendered size.

@@ -186,7 +186,7 @@ export function ProductListing({
                       : "bg-board/80 text-chalk",
                   )}
                 >
-                  <WeekMark className="size-3.5" />
+                  <WeekMark size="chip" />
                   <span>{badge}</span>
                 </span>
               ) : null}
@@ -195,7 +195,7 @@ export function ProductListing({
                 className="inline-flex items-center gap-1 text-sm font-medium text-primary-foreground/90 hover:text-primary-foreground hover:underline"
               >
                 <span>Full vendor menu</span>
-                <CaretRightMark className="size-3" />
+                <CaretRightMark size="control" />
               </Link>
             </div>
           </div>
@@ -497,7 +497,7 @@ export function VendorHitList({ vendors }: { vendors: VendorHit[] }) {
                 className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
               >
                 <span>Open vendor &amp; menu</span>
-                <CaretRightMark className="size-3" />
+                <CaretRightMark size="control" />
               </Link>
             </div>
           </div>

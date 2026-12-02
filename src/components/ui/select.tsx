@@ -49,7 +49,7 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <CaretDownMark className="pointer-events-none size-4 text-muted-foreground" />
+          <CaretDownMark size="control" className="pointer-events-none text-muted-foreground" />
         }
       />
     </SelectPrimitive.Trigger>

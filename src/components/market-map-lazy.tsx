@@ -25,7 +25,7 @@ function MapPlaceholder({ onShow }: { onShow: () => void }) {
       onClick={onShow}
       className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted px-4 text-base font-medium text-foreground outline-none hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <MapMark className="size-6 text-muted-foreground" px={24} />
+      <MapMark size="heading" className="text-muted-foreground" />
       Show map
     </button>
   );

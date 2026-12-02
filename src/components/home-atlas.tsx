@@ -90,7 +90,7 @@ function CensusStamp({
         <span className={cn("type-census min-w-0 text-2xl leading-none sm:text-3xl lg:text-4xl", figureClass)}>
           {formatCensus(count)}
         </span>
-        <Mark className={cn("mb-0.5 size-3.5 shrink-0 sm:size-4", markClass)} />
+        <Mark size="row" className={cn("mb-0.5 shrink-0", markClass)} />
       </span>
       <span className={cn("text-sm font-medium leading-snug", labelClass)}>{label}</span>
     </Link>
@@ -386,11 +386,13 @@ function ProductThumb({
   const [failed, setFailed] = useState(false);
   const show = Boolean(safeSrc && !failed);
 
-  const spec = {
-    xs: { box: "size-5", px: 20, icon: "size-3" },
-    sm: { box: "size-8", px: 32, icon: "size-4" },
-    md: { box: "size-12", px: 48, icon: "size-4" },
-  }[size];
+  const spec = (
+    {
+      xs: { box: "size-5", px: 20, icon: "control" },
+      sm: { box: "size-8", px: 32, icon: "row" },
+      md: { box: "size-12", px: 48, icon: "heading" },
+    } as const
+  )[size];
 
   return (
     <span
@@ -413,7 +415,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <CategoryMark category={category} className={spec.icon} />
+        <CategoryMark category={category} size={spec.icon} />
       )}
     </span>
   );
@@ -470,7 +472,7 @@ function CravingCycle({ aisles }: { aisles: HomeAtlasAisleCard[] }) {
       <div className="flex items-center gap-2">
         <span className="type-kicker shrink-0 text-chalk">{home.cravings}</span>
         <button type="button" aria-label={home.previousCraving} onClick={() => step(-1)} className={cycleButtonClass}>
-          <CaretLeftMark className="size-4" />
+          <CaretLeftMark size="control" />
         </button>
         <Link
           href={`/find/${current.slug}`}
@@ -494,7 +496,7 @@ function CravingCycle({ aisles }: { aisles: HomeAtlasAisleCard[] }) {
           </span>
         </Link>
         <button type="button" aria-label={home.nextCraving} onClick={() => step(1)} className={cycleButtonClass}>
-          <CaretRightMark className="size-4" />
+          <CaretRightMark size="control" />
         </button>
         <span className="sr-only" aria-live="polite">
           {current.label}, {index + 1} of {count}
@@ -928,7 +930,7 @@ function MastheadLiveFloorStrip({
             </NowLabel>
           ) : hasLater ? (
             <span className="inline-flex items-center gap-2 text-base font-medium text-primary">
-              <WeekMark className="size-4 text-primary" />
+              <WeekMark size="row" className="text-primary" />
               <span>
                 <span className="type-nums">{data.laterTodaySlots.length}</span>{" "}
                 {data.laterTodaySlots.length === 1
@@ -938,7 +940,7 @@ function MastheadLiveFloorStrip({
             </span>
           ) : (
             <span className="inline-flex items-center gap-2 text-base font-medium text-board">
-              <WeekMark className="size-4 text-stamp" />
+              <WeekMark size="row" className="text-stamp" />
               <span>
                 Today&apos;s halls have wrapped up · Next up:{" "}
                 <span className="text-primary">
@@ -1103,7 +1105,7 @@ function FilterCycleRow({
           disabled={!canPage}
           className={nudge}
         >
-          <CaretLeftMark className="size-4" />
+          <CaretLeftMark size="control" />
         </button>
         <div className="order-3 flex min-w-0 basis-full flex-wrap items-center gap-1.5 sm:order-none sm:flex-1 sm:basis-auto">
           {children}
@@ -1115,7 +1117,7 @@ function FilterCycleRow({
           disabled={!canPage}
           className={cn(nudge, "order-2 sm:order-none")}
         >
-          <CaretRightMark className="size-4" />
+          <CaretRightMark size="control" />
         </button>
       </div>
     </div>
@@ -1419,7 +1421,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-board bg-secondary px-4 py-3.5 sm:px-5">
             <div className="flex items-center gap-2.5">
               <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">
-                <CrateMark className="size-4" />
+                <CrateMark size="row" />
               </span>
               <h2>{home.featured}</h2>
             </div>
@@ -1607,7 +1609,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-board bg-secondary px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">
-                  <TagMark className="size-4" />
+                  <TagMark size="row" />
                 </span>
                 <h2>{home.productsAndCategories}</h2>
               </div>
@@ -1789,7 +1791,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-board bg-secondary px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-board text-chalk">
-                  <MapMark className="size-4" />
+                  <MapMark size="row" />
                 </span>
                 <h2>{home.marketsAtlas}</h2>
               </div>
@@ -1957,7 +1959,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-5">
             <div className="flex items-center gap-2.5">
               <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">
-                <StallMark className="size-4" />
+                <StallMark size="row" />
               </span>
               <h2>{home.neighbourhoodMarkets}</h2>
             </div>
@@ -2005,7 +2007,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                   <div className="flex items-start justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-stamp/15 text-stamp">
-                        <CrateMark className="size-4" />
+                        <CrateMark size="row" />
                       </span>
                       <div>
                         <p className="type-kicker text-muted-foreground">{home.sellingToday}</p>
@@ -2041,7 +2043,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                   <div className="flex items-start justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-foreground text-receipt">
-                        <RosetteMark className="size-4" />
+                        <RosetteMark size="row" />
                       </span>
                       <div>
                         <p className="type-kicker text-muted-foreground">{home.regularsPicks}</p>
@@ -2068,7 +2070,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-board text-chalk">
-                      <StarMark className="size-4" />
+                      <StarMark size="row" />
                     </span>
                     <h3>{home.shopperNotes}</h3>
                   </div>
@@ -2103,7 +2105,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                 <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">
-                      <WeekMark className="size-4" />
+                      <WeekMark size="row" />
                     </span>
                     <h2 className="type-column">{home.upcomingSessions}</h2>
                   </div>
@@ -2153,7 +2155,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                 <div className="bg-card p-4 ring-1 ring-board">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-sm font-medium text-primary">
-                      <SignMark className="size-4" />
+                      <SignMark size="chip" />
                       <span>{data.weeklyNote.kicker ?? home.fieldNote}</span>
                     </span>
                     <SaveButton

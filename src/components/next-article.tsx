@@ -21,7 +21,7 @@ export function NextArticleLink({
       )}
     >
       Next article
-      <CaretRightMark className="size-5" />
+      <CaretRightMark size="row" />
     </Link>
   );
 }

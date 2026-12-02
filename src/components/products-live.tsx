@@ -112,7 +112,7 @@ export function ProductsLiveStatus({
           href="/markets/open-today"
           className="stall-chip-sm inline-flex items-center gap-1.5 bg-card px-3 py-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
         >
-          <SproutMark className="size-3.5 text-primary" />
+          <SproutMark size="chip" className="text-primary" />
           <span>{counts.selling} vendors active today</span>
         </Link>
       ) : null}
@@ -121,7 +121,7 @@ export function ProductsLiveStatus({
         className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
       >
         <span>See this week&apos;s markets</span>
-        <CaretRightMark className="size-3.5" />
+        <CaretRightMark size="control" />
       </Link>
     </div>
   );
@@ -217,7 +217,7 @@ export function FeaturedStallList({
                   href={`/markets/${stall.marketSlug}`}
                   className="inline-flex items-center gap-1.5 font-medium text-muted-foreground hover:text-primary hover:underline"
                 >
-                  <StallMark className="size-3.5 text-primary" />
+                  <StallMark size="chip" className="text-primary" />
                   <span>{stall.marketName}</span>
                 </Link>
                 <Link href={`/vendors/${stall.slug}#menu`} className="font-medium text-primary hover:underline">

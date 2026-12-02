@@ -194,7 +194,7 @@ export function ProductsBrowse({
                 : "bg-card text-foreground ring-1 ring-border hover:bg-secondary",
             )}
           >
-            <TagMark className={cn("size-3.5", aisle == null ? "text-primary-foreground" : "text-primary")} />
+            <TagMark size="chip" className={aisle == null ? "text-primary-foreground" : "text-primary"} />
             <span>All products</span>
           </Link>
           {aisles.slice(0, 4).map((item) => {
@@ -259,7 +259,7 @@ export function ProductsBrowse({
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
             >
               <span>{copyText(productsCopy.browseAllStalls, { count: formatCensus(census.vendors) })}</span>
-              <CaretRightMark className="size-3.5" />
+              <CaretRightMark size="control" />
             </Link>
           </div>
           <FeaturedStallList stalls={featuredStalls} renderedAt={renderedAt} marketClocks={marketClocks} />
@@ -277,7 +277,7 @@ export function ProductsBrowse({
           className="stall-chip inline-flex h-10 items-center gap-2 bg-primary px-5 text-base font-medium text-primary-foreground hover:brightness-110"
         >
           <span>See this week&apos;s markets</span>
-          <CaretRightMark className="size-3.5" />
+          <CaretRightMark size="control" />
         </Link>
       </div>
     </>

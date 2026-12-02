@@ -18,21 +18,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
       icons={{
-        success: (
-          <CheckMark className="size-4" />
-        ),
-        info: (
-          <InfoMark className="size-4" />
-        ),
-        warning: (
-          <BangMark className="size-4" />
-        ),
-        error: (
-          <ErrorMark className="size-4" />
-        ),
-        loading: (
-          <SpinnerMark className="size-4 animate-spin" />
-        ),
+        success: <CheckMark size="row" />,
+        info: <InfoMark size="row" />,
+        warning: <BangMark size="row" />,
+        error: <ErrorMark size="row" />,
+        loading: <SpinnerMark size="row" className="animate-spin" />,
       }}
       style={
         {

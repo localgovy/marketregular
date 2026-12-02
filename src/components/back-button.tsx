@@ -33,7 +33,7 @@ export function BackButton({
         className,
       )}
     >
-      <CaretLeftMark className="size-5" />
+      <CaretLeftMark size="row" />
     </button>
   );
 }

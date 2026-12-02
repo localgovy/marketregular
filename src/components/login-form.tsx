@@ -83,7 +83,7 @@ export function LoginForm({
           className="-ml-1 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.06] active:bg-foreground/[0.1]"
           onClick={() => setForgot(false)}
         >
-          <CaretLeftMark className="size-5" />
+          <CaretLeftMark size="row" />
         </button>
         {resetState && "error" in resetState && resetState.error ? (
           <p className="text-sm text-destructive">{resetState.error}</p>

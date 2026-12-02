@@ -111,7 +111,7 @@ function SavedLink() {
       href="/saved"
       className="inline-flex h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm font-medium whitespace-nowrap text-chalk transition-colors hover:bg-chalk/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk"
     >
-      <BookmarkMark className="size-4 shrink-0" />
+      <BookmarkMark size="chip" className="shrink-0" />
       {siteCopy["every page"].nav.saved}
     </Link>
   );
@@ -131,7 +131,7 @@ function PortalNav() {
         )}
       >
         {siteCopy["every page"].portalButton}
-        <CaretDownMark className="size-3.5" />
+        <CaretDownMark size="control" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44 rounded-sm bg-card p-0 ring-border">
         {SITE_PORTAL_NAV.map((item) => {

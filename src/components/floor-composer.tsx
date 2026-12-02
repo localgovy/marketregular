@@ -364,14 +364,14 @@ export function FloorComposer({
           open={extra === "place"}
           onClick={openPlace}
         >
-          <StallMark className={cn("size-4", market ? "text-primary" : "")} />
+          <StallMark size="row" className={market ? "text-primary" : undefined} />
         </ExtraButton>
         <ExtraButton
           label="Topic"
           open={extra === "tags"}
           onClick={() => setExtra((current) => (current === "tags" ? null : "tags"))}
         >
-          <TagMark className="size-4" />
+          <TagMark size="row" />
         </ExtraButton>
         {tagged ? (
           <div className="flex items-center" role="group" aria-label="Price">

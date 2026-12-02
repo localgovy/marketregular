@@ -39,10 +39,12 @@ function ProductThumb({
   const [failed, setFailed] = useState(false);
   const show = Boolean(safeSrc && !failed);
 
-  const spec = {
-    xs: { box: "size-6", px: 24, icon: "size-3.5" },
-    sm: { box: "size-9", px: 36, icon: "size-4" },
-  }[size];
+  const spec = (
+    {
+      xs: { box: "size-6", px: 24, icon: "control" },
+      sm: { box: "size-9", px: 36, icon: "row" },
+    } as const
+  )[size];
 
   return (
     <span
@@ -65,7 +67,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <CategoryMark category={category} className={spec.icon} />
+        <CategoryMark category={category} size={spec.icon} />
       )}
     </span>
   );
@@ -95,7 +97,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             href={aisleHref}
             className="stall-chip-sm inline-flex items-center gap-1.5 bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            <CategoryMark category={data.category} className="size-3.5 text-primary-foreground" />
+            <CategoryMark category={data.category} size="chip" className="text-primary-foreground" />
             <span>{data.categoryLabel}</span>
           </Link>
           {data.siblingGuides.slice(0, 3).map((sibling) => (
@@ -113,7 +115,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
         <div className="flex flex-wrap items-center gap-2.5">
           {data.stats.todayVendorsCount > 0 ? (
             <span className="stall-chip-sm inline-flex items-center gap-1.5 bg-stamp px-3 py-1 text-sm font-medium text-chalk">
-              <SproutMark className="size-3.5 text-chalk" />
+              <SproutMark size="chip" className="text-chalk" />
               <span>
                 {data.stats.todayVendorsCount}{" "}
                 {data.stats.todayVendorsCount === 1
@@ -123,7 +125,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             </span>
           ) : (
             <span className="stall-chip-sm inline-flex items-center gap-1.5 bg-card px-3 py-1 text-sm font-medium text-foreground ring-1 ring-border">
-              <StallMark className="size-3.5 text-primary" />
+              <StallMark size="chip" className="text-primary" />
               <span>
                 {data.stats.marketsCount}{" "}
                 {data.stats.marketsCount === 1 ? "Toronto market" : "Toronto markets"}
@@ -135,7 +137,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
           >
             <span>All product categories</span>
-            <CaretRightMark className="size-3.5" />
+            <CaretRightMark size="control" />
           </Link>
         </div>
       </div>
@@ -234,7 +236,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
               <div className="flex items-center gap-2">
-                <TagMark className="size-4 text-primary" />
+                <TagMark size="row" className="text-primary" />
                 <p className="type-kicker font-medium text-foreground">
                   Product &amp; market availability
                 </p>
@@ -335,7 +337,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
               className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
             >
               <span>Browse all {data.categoryLabel.toLowerCase()}</span>
-              <CaretRightMark className="size-3.5" />
+              <CaretRightMark size="control" />
             </Link>
           </div>
         </div>
@@ -360,7 +362,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             <div className="bg-card ring-1 ring-board">
               <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <PinMark className="size-4 text-primary-foreground" />
+                  <PinMark size="heading" className="shrink-0 text-primary-foreground" />
                   <h2 className="text-xl text-primary-foreground">{siteCopy["/find/[slug]"].where}</h2>
                 </div>
                 <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">

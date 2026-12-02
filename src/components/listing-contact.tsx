@@ -74,7 +74,7 @@ function ListingOutbound({
       target="_blank"
       rel="noreferrer"
     >
-      <Icon className="size-5" />
+      <Icon size="row" />
       {label}
     </a>
   );

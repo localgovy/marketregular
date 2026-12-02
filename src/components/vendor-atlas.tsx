@@ -70,11 +70,13 @@ function ProductThumb({
   const [failed, setFailed] = useState(false);
   const show = Boolean(safeSrc && !failed);
 
-  const spec = {
-    xs: { box: "size-6", px: 24, icon: "size-3.5" },
-    sm: { box: "size-9", px: 36, icon: "size-4" },
-    md: { box: "size-12", px: 48, icon: "size-5" },
-  }[size];
+  const spec = (
+    {
+      xs: { box: "size-6", px: 24, icon: "control" },
+      sm: { box: "size-9", px: 36, icon: "row" },
+      md: { box: "size-12", px: 48, icon: "heading" },
+    } as const
+  )[size];
 
   return (
     <span
@@ -97,7 +99,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <CategoryMark category={category} className={spec.icon} />
+        <CategoryMark category={category} size={spec.icon} />
       )}
     </span>
   );
@@ -340,10 +342,8 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             >
               <CategoryMark
                 category={guide.id}
-                className={cn(
-                  "size-3.5",
-                  idx === 0 ? "text-primary-foreground" : "text-primary",
-                )}
+                size="chip"
+                className={idx === 0 ? "text-primary-foreground" : "text-primary"}
               />
               <span>{guide.label}</span>
             </Link>
@@ -354,7 +354,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               href={`/markets/${m.slug}`}
               className="inline-flex items-center gap-1.5 rounded-md bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
             >
-              <StallMark className="size-3.5 text-primary" />
+              <StallMark size="chip" className="text-primary" />
               <span>{m.name}</span>
             </Link>
           ))}
@@ -370,9 +370,9 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             )}
           >
             {vendor.openNow || vendor.sellingToday ? (
-              <SproutMark className="size-3.5 text-chalk" />
+              <SproutMark size="chip" className="text-chalk" />
             ) : (
-              <WeekMark className="size-3.5 text-primary" />
+              <WeekMark size="chip" className="text-primary" />
             )}
             <span>{vendor.badge}</span>
           </span>
@@ -382,7 +382,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
             >
               <span>Compare {vendor.primaryCategoryLabel.toLowerCase()} vendors</span>
-              <CaretRightMark className="size-3.5" />
+              <CaretRightMark size="control" />
             </Link>
           ) : null}
         </div>
@@ -500,7 +500,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             {/* Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
               <div className="flex items-center gap-2">
-                <TagMark className="size-4 text-primary" />
+                <TagMark size="row" className="text-primary" />
                 <p className="type-kicker font-medium text-foreground">
                   {stallCopy.productsAndMarkets}
                 </p>
@@ -616,7 +616,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 <div className="mt-4 flex flex-col gap-3 border-b border-border pb-4">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                     <label className="flex items-center gap-2.5 bg-receipt px-3.5 py-2 ring-1 ring-border focus-within:ring-2 focus-within:ring-primary">
-                      <SearchMark className="size-4 shrink-0 text-muted-foreground" />
+                      <SearchMark size="control" className="shrink-0 text-muted-foreground" />
                       <input
                         type="search"
                         value={searchQuery}
@@ -769,7 +769,8 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                           <div className="flex items-center gap-2">
                             <CategoryMark
                               category={sectionCategories.get(sectionName) ?? vendor.primaryCategoryId}
-                              className="size-4 text-primary"
+                              size="heading"
+                              className="shrink-0 text-primary"
                             />
                             <h3>{sectionName}</h3>
                           </div>
@@ -838,7 +839,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
                                         {item.pickup ? (
                                           <span className="inline-flex items-center gap-1 font-medium text-primary">
-                                            <CheckMark className="size-3.5" />
+                                            <CheckMark size="control" />
                                             <span>
                                               Market pickup
                                               {item.preorder ? " & pre-order" : ""}
@@ -850,7 +851,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                           className="inline-flex items-center gap-1 font-medium text-foreground underline decoration-foreground/35 underline-offset-4 hover:text-primary"
                                         >
                                           <span>{item.compareLabel}</span>
-                                          <CaretRightMark className="size-3" />
+                                          <CaretRightMark size="control" />
                                         </Link>
                                       </div>
                                     </div>
@@ -874,9 +875,9 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                         href={`/vendors/${vendor.slug}/buy/${item.id}`}
                                         className="stall-chip-sm inline-flex items-center gap-1.5 bg-primary px-3 py-1 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                                       >
-                                        {item.canReserve ? null : <BasketMark className="size-3.5" />}
+                                        {item.canReserve ? null : <BasketMark size="chip" />}
                                         <span>{item.canReserve ? "Reserve" : "Buy now"}</span>
-                                        <CaretRightMark className="size-3" />
+                                        <CaretRightMark size="control" />
                                       </Link>
                                     ) : null}
                                   </div>
@@ -904,7 +905,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                       className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
                     >
                       <span>{copyText(stallCopy.browseCategory, { category: vendor.primaryCategoryLabel.toLowerCase() })}</span>
-                      <CaretRightMark className="size-3.5" />
+                      <CaretRightMark size="control" />
                     </Link>
                   ) : null}
                 </div>
@@ -980,7 +981,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               {/* Rail Header Band */}
               <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <PinMark className="size-4 text-primary-foreground" />
+                  <PinMark size="heading" className="shrink-0 text-primary-foreground" />
                   <h2 className="text-xl text-primary-foreground">{stallCopy.where}</h2>
                 </div>
                 <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">
@@ -1219,7 +1220,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
             >
               <span>{copyText(stallCopy.browseAllStalls, { category: vendor.primaryCategoryLabel.toLowerCase() })}</span>
-              <CaretRightMark className="size-3.5" />
+              <CaretRightMark size="control" />
             </Link>
           </div>
         ) : null}
@@ -1365,7 +1366,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               className="inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
             >
               <span>{stallCopy.allCategories}</span>
-              <CaretRightMark className="size-3.5" />
+              <CaretRightMark size="control" />
             </Link>
           </div>
 
