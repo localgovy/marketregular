@@ -32,7 +32,6 @@ export default async function VendorEditorPage({
   const { id } = await params;
   const query = await searchParams;
   if (!isUuid(id)) notFound();
-  await sweepOrderDeadlines();
 
   if (query.fee === "paid" && query.session_id) {
     await settleStallFeeReturn(id, query.session_id);
@@ -54,6 +53,7 @@ export default async function VendorEditorPage({
 
   let listing = portal.listings.find((row) => row.id === id);
   if (!listing) notFound();
+  await sweepOrderDeadlines(new Date(), listing.id);
   const setupError: string | null = null;
   if (
     VENDOR_SALES_OPEN &&

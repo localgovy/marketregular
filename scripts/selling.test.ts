@@ -40,7 +40,9 @@ import {
   confirmationExpired,
   confirmReminderDue,
   stallMailTo,
+  stallOrderOwnedBy,
   stallProductDescription,
+  sweepVendorFilter,
   pickupCloseInstant,
   pickupCounted,
   shopperNoShowAllowed,
@@ -58,6 +60,21 @@ const VENDOR_ID = "22222222-2222-4222-8222-222222222222";
 
 test("listing an item for sale is open", () => {
   assert.equal(VENDOR_SALES_OPEN, true);
+});
+
+test("a later owner cannot act on the earlier seller's order", () => {
+  const seller = "11111111-1111-4111-8111-111111111111";
+  const later = "33333333-3333-4333-8333-333333333333";
+  const order = { vendor_id: VENDOR_ID, seller_user_id: seller };
+  assert.equal(stallOrderOwnedBy(order, VENDOR_ID, seller), true);
+  assert.equal(stallOrderOwnedBy(order, VENDOR_ID, later), false);
+  assert.equal(stallOrderOwnedBy(order, later, seller), false);
+  assert.equal(stallOrderOwnedBy({ vendor_id: VENDOR_ID, seller_user_id: null }, VENDOR_ID, seller), false);
+});
+
+test("a vendor sweep names that stall, and the cron names none", () => {
+  assert.deepEqual(sweepVendorFilter(VENDOR_ID), { column: "vendor_id", value: VENDOR_ID });
+  assert.equal(sweepVendorFilter(), null);
 });
 
 test("the vendor gets one reminder between 18 and 24 hours", () => {

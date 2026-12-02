@@ -35,7 +35,9 @@ import {
   stallCheckoutBinds,
   stallExpireBinds,
   stallMailTo,
+  stallOrderOwnedBy,
   stallProductDescription,
+  sweepVendorFilter,
   torontoDate,
   VENDOR_SALES_OPEN,
   type CheckoutDetails,
@@ -88,6 +90,7 @@ type OrderRow = {
   created_at: string | null;
   disputed_at: string | null;
   stripe_account_id: string | null;
+  seller_user_id: string | null;
 };
 
 function checkoutOrigin() {
@@ -509,6 +512,7 @@ async function loadOrder(id: string) {
   order.market_name = typeof order.market_name === "string" ? order.market_name : null;
   order.disputed_at = typeof order.disputed_at === "string" ? order.disputed_at : null;
   order.stripe_account_id = typeof order.stripe_account_id === "string" ? order.stripe_account_id : null;
+  order.seller_user_id = typeof order.seller_user_id === "string" ? order.seller_user_id : null;
   return order;
 }
 
@@ -1545,7 +1549,7 @@ async function ownedOrder(vendorId: string, orderId: string, userId: string) {
   const { data: vendor } = await db.from("vendors").select("claimed_by").eq("id", vendorId).maybeSingle();
   if (vendor?.claimed_by !== userId) return null;
   const order = await loadOrder(orderId);
-  if (!order || order.vendor_id !== vendorId) return null;
+  if (!order || !stallOrderOwnedBy(order, vendorId, userId)) return null;
   return order;
 }
 
@@ -1940,12 +1944,13 @@ function sweepRows(rows: Array<{ id?: string }> | null) {
   );
 }
 
-async function reconcileOpenCheckouts() {
+async function reconcileOpenCheckouts(vendorId?: string) {
   const stripe = getStripe();
   const db = service();
   if (!stripe || !db) return;
   await drainOrders(
     async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
       let query = db
         .from("orders")
         .select("id")
@@ -1953,6 +1958,7 @@ async function reconcileOpenCheckouts() {
         .not("stripe_checkout_session_id", "is", null)
         .order("id")
         .limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
       const { data } = await query;
       return sweepRows(data);
@@ -1992,13 +1998,14 @@ async function remindUnconfirmedOrder(id: string, now: Date) {
   if (context) await sendOrderMail({ kind: "reminder", order, ...context });
 }
 
-export async function sweepOrderDeadlines(now = new Date()) {
+export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
   const db = service();
   if (!db) return;
-  await reconcileOpenCheckouts();
+  await reconcileOpenCheckouts(vendorId);
   const remindCutoff = new Date(now.getTime() - CONFIRM_REMINDER_MS).toISOString();
   await drainOrders(
     async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
       let query = db
         .from("orders")
         .select("id")
@@ -2009,6 +2016,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
         .lt("created_at", remindCutoff)
         .order("id")
         .limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
       const { data } = await query;
       return sweepRows(data);
@@ -2018,6 +2026,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   await drainOrders(
     async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
       let query = db
         .from("orders")
         .select("id")
@@ -2027,6 +2036,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
         .lt("paid_at", cutoff)
         .order("id")
         .limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
       const { data } = await query;
       return sweepRows(data);
@@ -2039,6 +2049,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
   );
   await drainOrders(
     async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
       let query = db
         .from("orders")
         .select("id")
@@ -2047,6 +2058,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
         .lt("created_at", cutoff)
         .order("id")
         .limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
       const { data } = await query;
       return sweepRows(data);
@@ -2059,6 +2071,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
   );
   await drainOrders(
     async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
       let query = db
         .from("orders")
         .select("id")
@@ -2069,6 +2082,7 @@ export async function sweepOrderDeadlines(now = new Date()) {
         .or(`pickup_starts_at.is.null,pickup_starts_at.lte.${now.toISOString()}`)
         .order("id")
         .limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
       const { data } = await query;
       return sweepRows(data);

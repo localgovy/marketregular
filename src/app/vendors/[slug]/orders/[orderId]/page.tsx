@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { confirmStallCheckout, reconcileBuyerOrder, sweepOrderDeadlines } from "@/lib/stall-payments";
+import { confirmStallCheckout, reconcileBuyerOrder } from "@/lib/stall-payments";
 import { BackButton } from "@/components/back-button";
 import { OrderCancel } from "@/components/order-cancel";
 import { formatPrice } from "@/lib/format";
@@ -45,7 +45,6 @@ export default async function StallOrderPage({
     : `/vendors/${slug}/orders/${orderId}`;
   const { user } = await createAuthedServerClient();
   if (!user) redirect(`/login?next=${encodeURIComponent(receiptPath)}`);
-  await sweepOrderDeadlines();
 
   let order = null;
   let confirmFailed = false;

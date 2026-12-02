@@ -82,6 +82,7 @@ create table public.markets (
   email text,
   logo_url text,
   tags text[] not null default '{}',
+  maintenance_opt_outs text[] not null default '{}',
   status public.listing_status not null default 'draft',
   featured boolean not null default false,
   review_count integer not null default 0,
@@ -166,7 +167,7 @@ ${extractFunction(portal, "portal_phone")}
 ${extractFunction(portal, "portal_email")}
 ${extractFunction(portal, "portal_open_days")}
 ${extractFunction(fixes, "portal_vendor_slug")}
-${extractFunction(portal, "my_market_portal")}
+${extractFunction("supabase/migrations/20261202190000_market_portal_pending_stall.sql", "my_market_portal")}
 ${extractFunction(security, "save_owned_market")}
 ${extractFunction(fixes, "save_owned_schedule")}
 ${extractFunction(portal, "delete_owned_schedule")}
@@ -590,12 +591,21 @@ test("a pending request freezes the stall profile and logo", async () => {
     [MARKET],
   );
   const id = created.rows[0]!.id;
+  await db.query("update public.vendors set phone = '416-555-0199', email = 'jam@example.com' where id = $1", [id]);
   await setAuth(db, "service_role", null);
   await db.query(
     "insert into public.portal_applications (user_id, kind, requested_target_id) values ($1, 'vendor', $2)",
     [OTHER, id],
   );
   await setAuth(db, "authenticated", OWNER);
+  const hidden = await db.query<{ portal: unknown }>("select public.my_market_portal() as portal");
+  const parsed = typeof hidden.rows[0]?.portal === "string" ? JSON.parse(hidden.rows[0].portal) : hidden.rows[0]?.portal;
+  const jam = (parsed as { stalls: { vendor_name: string; phone?: string; email?: string; editable: boolean }[] }[])[0]?.stalls.find(
+    (row) => row.vendor_name === "Jam Jar",
+  );
+  assert.equal(jam?.editable, false);
+  assert.equal(jam && "phone" in jam, false);
+  assert.equal(jam && "email" in jam, false);
   const frozen = await expectRaise(() =>
     db.query(
       `select public.save_market_vendor_profile($1,$2,'Stolen Jam','','','','','','','','{}'::text[])`,

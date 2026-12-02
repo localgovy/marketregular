@@ -720,6 +720,21 @@ export function stallProductDescription(name: string, categories: (string | null
   return `${seller} sells ${what} at ${LAUNCH_CITY} farmers' markets. Shoppers pay on ${SITE_NAME} and pick up in person.`;
 }
 
+/** The cron sweeps every stall. A vendor page names one stall. */
+export function sweepVendorFilter(vendorId?: string) {
+  if (!vendorId) return null;
+  return { column: "vendor_id" as const, value: vendorId };
+}
+
+/** The seller on the order is the account that owned the stall when it was placed. */
+export function stallOrderOwnedBy(
+  order: { vendor_id: string; seller_user_id: string | null },
+  vendorId: string,
+  userId: string,
+) {
+  return order.vendor_id === vendorId && order.seller_user_id === userId;
+}
+
 /** Owner sign-in email first, then the public listing email, each once. */
 export function stallMailTo(ownerEmail: string | null | undefined, listingEmail: string | null | undefined) {
   const seen = new Set<string>();
