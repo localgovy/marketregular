@@ -881,7 +881,6 @@ export function VendorPortalEditor({
   return (
     <div className="grid gap-10">
       <MaintenanceOptOutForm
-        key={listing.maintenance_opt_outs.join("\n")}
         kind="vendor"
         listingId={listing.id}
         selected={listing.maintenance_opt_outs}

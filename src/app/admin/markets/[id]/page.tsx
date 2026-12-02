@@ -1,28 +1,38 @@
 import { notFound } from "next/navigation";
 import { ConfirmDelete } from "@/components/admin/confirm-delete";
 import { MarketForm } from "@/components/admin/market-form";
+import { RosterLinkForm } from "@/components/admin/roster-link-form";
 import { MaintenanceOverride } from "@/components/maintenance-opt-out-fields";
-import { readOptOuts } from "@/lib/maintenance-sections";
+import { readOptOuts, upkeepFromOptOuts } from "@/lib/maintenance-sections";
 import { MarketOwnerForm } from "@/components/admin/market-owner-form";
 import { fetchAllRows, requireAdmin } from "@/lib/admin";
 import { isSupabaseConfigured, WEEKDAYS } from "@/lib/constants";
 import { formatSchedule, sortScheduleRows } from "@/lib/schedule";
 import { readVendorPassword } from "@/lib/vendor-password";
-import { deleteMarket, deleteSchedule, linkVendorToMarket, saveSchedule, unlinkVendorFromMarket } from "@/app/actions/admin";
+import { deleteMarket, deleteSchedule, saveSchedule, unlinkVendorFromMarket } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Market, MarketSchedule, Vendor } from "@/types/database";
+
+type RosterVendor = { name: string; maintenance_opt_outs: string[] | null };
 
 type RosterRow = {
   vendor_id: string;
   stall: string | null;
   days: number[] | null;
-  vendors: { name: string } | { name: string }[] | null;
+  vendors: RosterVendor | RosterVendor[] | null;
 };
 
+function rosterVendor(row: RosterRow) {
+  return Array.isArray(row.vendors) ? row.vendors[0] : row.vendors;
+}
+
 function rosterName(row: RosterRow) {
-  const vendor = Array.isArray(row.vendors) ? row.vendors[0] : row.vendors;
-  return vendor?.name?.trim() || "Vendor";
+  return rosterVendor(row)?.name?.trim() || "Vendor";
+}
+
+function rosterManual(row: RosterRow) {
+  return upkeepFromOptOuts(readOptOuts("vendor", rosterVendor(row)?.maintenance_opt_outs)) === "manual";
 }
 
 function rosterDays(days: number[] | null) {
@@ -45,9 +55,12 @@ export default async function EditMarketPage({
   if (!market) notFound();
   const [schedulesRes, rosterRes, vendors, owner, secret] = await Promise.all([
     supabase.from("market_schedules").select("*").eq("market_id", id),
-    supabase.from("market_vendors").select("vendor_id, stall, days, vendors(name)").eq("market_id", id),
-    fetchAllRows<Pick<Vendor, "id" | "name">>((from, to) =>
-      supabase.from("vendors").select("id, name").order("name").range(from, to),
+    supabase
+      .from("market_vendors")
+      .select("vendor_id, stall, days, vendors(name, maintenance_opt_outs)")
+      .eq("market_id", id),
+    fetchAllRows<Pick<Vendor, "id" | "name" | "maintenance_opt_outs">>((from, to) =>
+      supabase.from("vendors").select("id, name, maintenance_opt_outs").order("name").range(from, to),
     ),
     market.claimed_by
       ? supabase.auth.admin.getUserById(market.claimed_by)
@@ -172,7 +185,7 @@ export default async function EditMarketPage({
                   <form action={unlinkVendorFromMarket} className="flex items-center gap-3">
                     <input type="hidden" name="market_id" value={id} />
                     <input type="hidden" name="vendor_id" value={row.vendor_id} />
-                    <MaintenanceOverride show={stallsLeftAlone} />
+                    <MaintenanceOverride show={stallsLeftAlone || rosterManual(row)} />
                     <Button type="submit" variant="ghost" size="sm">
                       Unlink
                     </Button>
@@ -183,22 +196,15 @@ export default async function EditMarketPage({
         ) : (
           <p className="mt-3 text-base text-muted-foreground">No vendors linked yet.</p>
         )}
-        <form action={linkVendorToMarket} className="mt-4 grid gap-2 sm:grid-cols-3">
-          <input type="hidden" name="market_id" value={id} />
-          <select name="vendor_id" aria-label="Vendor" className="h-8 rounded-lg border border-input px-2 text-sm">
-            {((vendors ?? []) as Pick<Vendor, "id" | "name">[]).map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-          <Input name="stall" placeholder="Vendor" aria-label="Vendor" />
-          <Input name="days" placeholder="Days 0–6, at least one" aria-label="Days" required />
-          <MaintenanceOverride show={stallsLeftAlone} className="sm:col-span-3" />
-          <Button type="submit" className="w-fit">
-            Link
-          </Button>
-        </form>
+        <RosterLinkForm
+          marketId={id}
+          marketManual={stallsLeftAlone}
+          vendors={vendors.map((vendor) => ({
+            id: vendor.id,
+            name: vendor.name,
+            manual: upkeepFromOptOuts(readOptOuts("vendor", vendor.maintenance_opt_outs)) === "manual",
+          }))}
+        />
       </section>
       <ConfirmDelete action={remove} label="Delete market" confirm="Delete this market? This cannot be undone." />
     </div>

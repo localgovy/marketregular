@@ -830,7 +830,6 @@ export function MarketPortalEditor({ listing }: { listing: MarketPortalListing }
   return (
     <div className="grid gap-10">
       <MaintenanceOptOutForm
-        key={listing.maintenance_opt_outs.join("\n")}
         kind="market"
         listingId={listing.id}
         selected={listing.maintenance_opt_outs}
