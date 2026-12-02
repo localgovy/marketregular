@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { HeaderAccount } from "@/components/header-account";
 import { HeaderSearch } from "@/components/header-search";
-import { CaretDownMark, TicketMark } from "@/components/marks";
+import { BookmarkMark, CaretDownMark } from "@/components/marks";
 import { NavLink } from "@/components/nav-link";
 import { SavesHydrator } from "@/components/saves-hydrator";
 import { SiteWordmark } from "@/components/site-mark";
@@ -111,7 +111,7 @@ function SavedLink() {
       href="/saved"
       className="inline-flex h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm font-medium whitespace-nowrap text-chalk transition-colors hover:bg-chalk/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk"
     >
-      <TicketMark className="size-4 shrink-0" />
+      <BookmarkMark className="size-4 shrink-0" />
       {siteCopy["every page"].nav.saved}
     </Link>
   );

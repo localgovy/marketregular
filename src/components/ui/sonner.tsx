@@ -5,9 +5,9 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 import {
   BangMark,
   CheckMark,
-  CloseMark,
-  PlateMark,
-  WeekMark,
+  ErrorMark,
+  InfoMark,
+  SpinnerMark,
 } from "@/components/marks"
 
 const Toaster = ({ ...props }: ToasterProps) => {
@@ -22,16 +22,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
           <CheckMark className="size-4" />
         ),
         info: (
-          <PlateMark className="size-4" />
+          <InfoMark className="size-4" />
         ),
         warning: (
           <BangMark className="size-4" />
         ),
         error: (
-          <CloseMark className="size-4" />
+          <ErrorMark className="size-4" />
         ),
         loading: (
-          <WeekMark className="size-4 animate-spin" />
+          <SpinnerMark className="size-4 animate-spin" />
         ),
       }}
       style={

@@ -6,12 +6,12 @@ import { BackButton } from "@/components/back-button";
 import { Hours } from "@/components/hours";
 import { ListingScore } from "@/components/listing-score";
 import {
-  BlocksMark,
   CaretRightMark,
-  PlateMark,
-  SlatsMark,
+  CategoryMark,
+  PinMark,
+  SproutMark,
+  StallMark,
   TagMark,
-  WeekMark,
 } from "@/components/marks";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { directPublicImageSrc, StallEmblem } from "@/components/stall-emblem";
@@ -25,10 +25,13 @@ import { cn } from "@/lib/utils";
 
 function ProductThumb({
   src,
+  category,
   size = "sm",
   className,
 }: {
   src: string | null | undefined;
+  /** Category shown when there is no photo. */
+  category?: string;
   size?: "xs" | "sm";
   className?: string;
 }) {
@@ -62,7 +65,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <TagMark className={spec.icon} />
+        <CategoryMark category={category} className={spec.icon} />
       )}
     </span>
   );
@@ -92,7 +95,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             href={aisleHref}
             className="stall-chip-sm inline-flex items-center gap-1.5 bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            <TagMark className="size-3.5 text-primary-foreground" />
+            <CategoryMark category={data.category} className="size-3.5 text-primary-foreground" />
             <span>{data.categoryLabel}</span>
           </Link>
           {data.siblingGuides.slice(0, 3).map((sibling) => (
@@ -110,7 +113,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
         <div className="flex flex-wrap items-center gap-2.5">
           {data.stats.todayVendorsCount > 0 ? (
             <span className="stall-chip-sm inline-flex items-center gap-1.5 bg-stamp px-3 py-1 text-sm font-medium text-chalk">
-              <WeekMark className="size-3.5 text-chalk" />
+              <SproutMark className="size-3.5 text-chalk" />
               <span>
                 {data.stats.todayVendorsCount}{" "}
                 {data.stats.todayVendorsCount === 1
@@ -120,7 +123,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             </span>
           ) : (
             <span className="stall-chip-sm inline-flex items-center gap-1.5 bg-card px-3 py-1 text-sm font-medium text-foreground ring-1 ring-border">
-              <BlocksMark className="size-3.5 text-primary" />
+              <StallMark className="size-3.5 text-primary" />
               <span>
                 {data.stats.marketsCount}{" "}
                 {data.stats.marketsCount === 1 ? "Toronto market" : "Toronto markets"}
@@ -231,7 +234,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
               <div className="flex items-center gap-2">
-                <PlateMark className="size-4 text-primary" />
+                <TagMark className="size-4 text-primary" />
                 <p className="type-kicker font-medium text-foreground">
                   Product &amp; market availability
                 </p>
@@ -357,7 +360,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
             <div className="bg-card ring-1 ring-board">
               <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <SlatsMark className="size-4 text-primary-foreground" />
+                  <PinMark className="size-4 text-primary-foreground" />
                   <h2 className="text-xl text-primary-foreground">{siteCopy["/find/[slug]"].where}</h2>
                 </div>
                 <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">
@@ -487,7 +490,7 @@ export function FindProductAtlas({ data }: { data: FindProductAtlasData }) {
                       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 hover:text-primary"
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <ProductThumb src={guide.photoUrl} size="xs" />
+                        <ProductThumb src={guide.photoUrl} category={data.category} size="xs" />
                         <span className="text-base font-medium text-foreground hover:text-primary hover:underline">
                           {guide.term}
                         </span>

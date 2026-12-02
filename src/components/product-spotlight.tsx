@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CaretRightMark, PlateMark } from "@/components/marks";
+import { CaretRightMark, TagMark } from "@/components/marks";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { StallEmblem } from "@/components/stall-emblem";
 import { siteCopy } from "@/content/site-copy";
@@ -22,7 +22,7 @@ export function ProductSpotlightPlate({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
           <div className="flex items-center gap-2">
-            <PlateMark className="size-4 text-primary" />
+            <TagMark className="size-4 text-primary" />
             <p className="type-kicker font-medium text-foreground">{spotlight.label}</p>
           </div>
           <span className="stall-chip-sm type-nums bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">

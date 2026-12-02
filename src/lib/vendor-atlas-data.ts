@@ -76,6 +76,7 @@ export type VendorAtlasFellowStall = {
   name: string;
   logoUrl: string | null;
   specialty: string;
+  categoryId: string | null;
   categoryLabel: string;
   ratingAvg: number | null;
   reviewCount: number;
@@ -87,6 +88,7 @@ export type VendorAtlasMarket = {
   slug: string;
   name: string;
   logoUrl: string | null;
+  setup: "Indoor" | "Outdoor" | null;
   neighbourhood: string;
   address: string;
   city: string;
@@ -483,6 +485,7 @@ export async function buildVendorAtlasData({
           name: st.name,
           logoUrl: listingMarkSrc(v?.logo_url),
           specialty,
+          categoryId: catId,
           categoryLabel,
           ratingAvg: v?.rating_avg ?? null,
           reviewCount: v?.review_count ?? 0,
@@ -497,11 +500,13 @@ export async function buildVendorAtlasData({
       )
       .slice(0, 6);
 
+    const tags = (market.tags ?? []).map((tag) => tag.toLowerCase());
     return {
       id: market.id,
       slug: market.slug,
       name: market.name,
       logoUrl: listingMarkSrc(market.logo_url),
+      setup: tags.includes("indoor") ? "Indoor" : tags.includes("outdoor") ? "Outdoor" : null,
       neighbourhood: inferNeighbourhood(market),
       address: market.address,
       city: market.city,

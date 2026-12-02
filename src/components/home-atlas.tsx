@@ -19,17 +19,17 @@ import { useGeo } from "@/components/geo-provider";
 import { Hours } from "@/components/hours";
 import { ListingScore } from "@/components/listing-score";
 import {
-  AsteriskMark,
-  BlocksMark,
   CaretLeftMark,
   CaretRightMark,
+  CategoryMark,
   CrateMark,
+  MapMark,
   MapleMark,
-  PlateMark,
-  RulesMark,
+  RosetteMark,
   SignMark,
+  StallMark,
+  StarMark,
   TagMark,
-  TallyMark,
   WeekMark,
   type MarkProps,
 } from "@/components/marks";
@@ -197,6 +197,7 @@ function NeighbourhoodCircuitCard({
                     src={market.logo_url}
                     name={market.name}
                     kind="market"
+                    setup={market.indoor_outdoor}
                     size="xs"
                     className="mt-0.5"
                   />
@@ -371,10 +372,13 @@ function SessionLines({
  */
 function ProductThumb({
   src,
+  category,
   size = "sm",
   className,
 }: {
   src: string | null | undefined;
+  /** Category shown when there is no photo. */
+  category?: string;
   size?: "xs" | "sm" | "md";
   className?: string;
 }) {
@@ -409,7 +413,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <TagMark className={spec.icon} />
+        <CategoryMark category={category} className={spec.icon} />
       )}
     </span>
   );
@@ -472,7 +476,7 @@ function CravingCycle({ aisles }: { aisles: HomeAtlasAisleCard[] }) {
           href={`/find/${current.slug}`}
           className="flex min-w-0 flex-1 items-center gap-2.5 bg-card px-2 py-1.5 text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk"
         >
-          <ProductThumb src={term?.photoUrl} size="sm" />
+          <ProductThumb src={term?.photoUrl} category={current.aisleId} size="sm" />
           <span className="min-w-0">
             <span className="block text-base font-medium">{current.label}</span>
             {categoryLabel ? (
@@ -548,6 +552,7 @@ function VendorTableCard({
               src={vendor.logoUrl}
               name={vendor.name}
               kind="vendor"
+              category={vendor.aisleIds[0]}
               size="lg"
               tone="chalk"
               className="mt-0.5"
@@ -767,6 +772,7 @@ function LiveMarketHallCard({
               src={slot.logo_url}
               name={slot.name}
               kind="market"
+              setup={slot.indoorOutdoor}
               size="sm"
               tone={isOpen ? "board" : "paper"}
               className="mt-0.5"
@@ -850,7 +856,7 @@ function LiveMarketHallCard({
                 href={`/vendors/${v.slug}`}
                 className="stall-chip-sm inline-flex items-center gap-1.5 bg-secondary/70 py-0.5 pr-2 pl-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-primary hover:text-primary-foreground"
               >
-                <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" size="xs" />
+                <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" category={v.category} size="xs" />
                 <span>{v.name}</span>
               </Link>
             ))}
@@ -1344,7 +1350,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                   href="/markets"
                   count={data.census.markets}
                   label={home.markets}
-                  mark={RulesMark}
+                  mark={StallMark}
                   className="hover:bg-secondary/60"
                   figureClass="text-board"
                   markClass="text-board"
@@ -1485,7 +1491,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                         : "bg-card text-foreground ring-1 ring-border hover:bg-secondary",
                     )}
                   >
-                    <ProductThumb src={aisle.photoUrl} size="xs" />
+                    <ProductThumb src={aisle.photoUrl} category={aisle.id} size="xs" />
                     <span>{aisle.label}</span>
                   </button>
                 );
@@ -1635,7 +1641,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                         : "bg-card text-foreground ring-1 ring-border hover:bg-secondary",
                     )}
                   >
-                    <ProductThumb src={aisle.photoUrl} size="xs" />
+                    <ProductThumb src={aisle.photoUrl} category={aisle.id} size="xs" />
                     <span>{aisle.label}</span>
                   </button>
                 );
@@ -1709,7 +1715,13 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                           className="flex items-center justify-between gap-2 bg-secondary/55 px-3 py-2 ring-1 ring-border"
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" size="sm" />
+                            <StallEmblem
+                              src={v.logoUrl}
+                              name={v.name}
+                              kind="vendor"
+                              category={activeAisle.id}
+                              size="sm"
+                            />
                             <div className="min-w-0">
                               <Link
                                 href={`/vendors/${v.slug}`}
@@ -1777,7 +1789,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-board bg-secondary px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-board text-chalk">
-                  <BlocksMark className="size-4" />
+                  <MapMark className="size-4" />
                 </span>
                 <h2>{home.marketsAtlas}</h2>
               </div>
@@ -1855,6 +1867,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                                 src={market.logo_url}
                                 name={market.name}
                                 kind="market"
+                                setup={market.indoor_outdoor}
                                 size="sm"
                                 className="mt-0.5"
                               />
@@ -1944,7 +1957,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-5">
             <div className="flex items-center gap-2.5">
               <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">
-                <PlateMark className="size-4" />
+                <StallMark className="size-4" />
               </span>
               <h2>{home.neighbourhoodMarkets}</h2>
             </div>
@@ -2028,7 +2041,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                   <div className="flex items-start justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-foreground text-receipt">
-                        <TallyMark className="size-4" />
+                        <RosetteMark className="size-4" />
                       </span>
                       <div>
                         <p className="type-kicker text-muted-foreground">{home.regularsPicks}</p>
@@ -2055,7 +2068,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/50 px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className="stall-chip-sm flex size-8 shrink-0 items-center justify-center bg-board text-chalk">
-                      <AsteriskMark className="size-4" />
+                      <StarMark className="size-4" />
                     </span>
                     <h3>{home.shopperNotes}</h3>
                   </div>

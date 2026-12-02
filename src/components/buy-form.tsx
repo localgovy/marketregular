@@ -5,6 +5,7 @@ import { placeStallOrder } from "@/app/actions/selling";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BasketMark } from "@/components/marks";
 import { siteCopy } from "@/content/site-copy";
 import { formatPrice } from "@/lib/format";
 import { checkoutTotalCents, MAX_QUANTITY, serviceFeeCents } from "@/lib/selling";
@@ -127,6 +128,7 @@ export function BuyForm({
       </p>
       {state?.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
       <Button type="submit" disabled={pending} className="w-fit">
+        {!pending && !reserve ? <BasketMark className="size-4" /> : null}
         {pending ? "Starting…" : reserve ? "Reserve" : "Pay the vendor"}
       </Button>
     </form>

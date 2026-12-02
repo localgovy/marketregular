@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { FacebookMark, InstagramMark, SignMark, TikTokMark, type MarkProps } from "@/components/marks";
+import { FacebookMark, GlobeMark, InstagramMark, TikTokMark, type MarkProps } from "@/components/marks";
 import { buttonVariants } from "@/components/ui/button";
 import { siteCopy } from "@/content/site-copy";
 import { externalHref, formatPhone, listingEmail, socialProfileHref } from "@/lib/format";
@@ -81,7 +81,7 @@ function ListingOutbound({
 }
 
 export function ListingWebsite({ href }: { href: string | null }) {
-  return <ListingOutbound href={href} label="Website" icon={SignMark} />;
+  return <ListingOutbound href={href} label="Website" icon={GlobeMark} />;
 }
 
 export function ListingInstagram({ href }: { href: string | null }) {

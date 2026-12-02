@@ -5,7 +5,7 @@ import { completeOnboarding, usernameAvailable } from "@/app/actions/onboarding"
 import { EmailVisitButton } from "@/components/email-visit-button";
 import { HomePanel } from "@/components/home-panel";
 import { Hours } from "@/components/hours";
-import { CheckMark, CrateMark, PlateMark, TicketMark } from "@/components/marks";
+import { AccountMark, BookmarkMark, CheckMark, CrateMark } from "@/components/marks";
 import { SearchField } from "@/components/search-field";
 import { SignOutForm } from "@/components/sign-out-form";
 import { Button } from "@/components/ui/button";
@@ -147,7 +147,7 @@ export function OnboardingSteps({
         <HomePanel
           className="mt-8"
           tone="find"
-          icon={PlateMark}
+          icon={AccountMark}
           kicker="On this account"
           title="Unique handle"
           how="a–z, 0–9, underscore. 3–20 letters. This is @you, not the name on reviews."
@@ -287,7 +287,7 @@ export function OnboardingSteps({
         <HomePanel
           className="mt-8"
           tone="here"
-          icon={TicketMark}
+          icon={BookmarkMark}
           kicker="Then you are in"
           title="Three things this site does"
           how="Read this once. Then finish."

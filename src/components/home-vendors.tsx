@@ -1,7 +1,7 @@
 import { HomePanel } from "@/components/home-panel";
 import { VendorTodayItem, VendorWeekItem } from "@/components/home-vendors-item";
 import { VendorsTodayMore } from "@/components/home-vendors-more";
-import { CrateMark, TallyMark } from "@/components/marks";
+import { CrateMark, RosetteMark } from "@/components/marks";
 import { NowLabel } from "@/components/now-label";
 import { TODAY_STALL_CAP, type VendorTodayRow, type VendorWeekPick } from "@/lib/vendor-week";
 
@@ -52,7 +52,7 @@ export function VendorsWeekPanel({ picks }: { picks: VendorWeekPick[] }) {
       id="vendors-week"
       place="rail"
       tone="menus"
-      icon={TallyMark}
+      icon={RosetteMark}
       kicker="This week's vendors"
       title="Top 5 this week"
       how="Five vendors with the most going on this week. Tap a name to learn more."

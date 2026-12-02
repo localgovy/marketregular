@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CrateMark, RulesMark, TagMark } from "@/components/marks";
+import { CrateMark, TagMark } from "@/components/marks";
 import { ProductSpotlightPlate } from "@/components/product-spotlight";
 import { ProductsBrowse } from "@/components/products-browse";
 import { VendorHitList } from "@/components/product-results";
@@ -243,7 +243,7 @@ export function ProductsAtlas({
             <section className="bg-card ring-1 ring-board">
               <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <RulesMark className="size-4 text-primary-foreground" />
+                  <CrateMark className="size-4 text-primary-foreground" />
                   <h2 className="text-xl text-primary-foreground">{productsCopy.vendors}</h2>
                 </div>
                 <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">

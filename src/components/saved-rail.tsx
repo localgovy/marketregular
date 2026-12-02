@@ -8,7 +8,7 @@ import { HomePanel } from "@/components/home-panel";
 import { ListingScore } from "@/components/listing-score";
 import { SavedNotesSection, type SavedNote } from "@/components/saved-notes";
 import { SavedProductsSection } from "@/components/saved-products";
-import { TicketMark } from "@/components/marks";
+import { BookmarkMark } from "@/components/marks";
 import { SaveButton, useSaves } from "@/components/save-button";
 import { VerifiedName } from "@/components/verified-stamp";
 import { siteCopy } from "@/content/site-copy";
@@ -58,7 +58,7 @@ export function SavedRail() {
       id="saved"
       place="rail"
       tone="here"
-      icon={TicketMark}
+      icon={BookmarkMark}
       kicker="On your list"
       title="Saved"
       how="Markets, vendors, products, blog posts, and reviews on this account."

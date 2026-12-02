@@ -17,13 +17,14 @@ import { ListingPortalCta } from "@/components/listing-portal-cta";
 import { ListingReviewGate } from "@/components/listing-review-gate";
 import { ListingScore } from "@/components/listing-score";
 import {
-  BlocksMark,
+  BasketMark,
   CaretRightMark,
+  CategoryMark,
   CheckMark,
-  CrateMark,
-  PlateMark,
+  PinMark,
   SearchMark,
-  SlatsMark,
+  SproutMark,
+  StallMark,
   TagMark,
   WeekMark,
 } from "@/components/marks";
@@ -55,10 +56,13 @@ const stallCopy = siteCopy["/vendors/[slug]"];
  */
 function ProductThumb({
   src,
+  category,
   size = "sm",
   className,
 }: {
   src: string | null | undefined;
+  /** Category shown when there is no photo. */
+  category?: string;
   size?: "xs" | "sm" | "md";
   className?: string;
 }) {
@@ -93,7 +97,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <TagMark className={spec.icon} />
+        <CategoryMark category={category} className={spec.icon} />
       )}
     </span>
   );
@@ -283,6 +287,23 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
     });
   }, [filteredMenus, menuSections]);
 
+  /** Each section's most common product category, from the whole menu so filters do not change it. */
+  const sectionCategories = useMemo(() => {
+    const counts = new Map<string, Map<string, number>>();
+    for (const item of menus) {
+      if (!item.productCategory) continue;
+      const section = counts.get(item.section) ?? new Map<string, number>();
+      section.set(item.productCategory, (section.get(item.productCategory) ?? 0) + 1);
+      counts.set(item.section, section);
+    }
+    const top = new Map<string, string>();
+    for (const [section, byCategory] of counts) {
+      const [category] = [...byCategory].sort((a, b) => b[1] - a[1])[0];
+      top.set(section, category);
+    }
+    return top;
+  }, [menus]);
+
   const activeMarket = markets.find((m) => m.slug === activeMarketSlug) ?? homeMarket;
 
   function resetAllFilters() {
@@ -317,7 +338,8 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                   : "bg-card text-foreground ring-1 ring-border hover:bg-secondary",
               )}
             >
-              <TagMark
+              <CategoryMark
+                category={guide.id}
                 className={cn(
                   "size-3.5",
                   idx === 0 ? "text-primary-foreground" : "text-primary",
@@ -332,7 +354,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               href={`/markets/${m.slug}`}
               className="inline-flex items-center gap-1.5 rounded-md bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
             >
-              <BlocksMark className="size-3.5 text-primary" />
+              <StallMark className="size-3.5 text-primary" />
               <span>{m.name}</span>
             </Link>
           ))}
@@ -347,12 +369,11 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 : "bg-card text-foreground ring-1 ring-border",
             )}
           >
-            <WeekMark
-              className={cn(
-                "size-3.5",
-                vendor.openNow || vendor.sellingToday ? "text-chalk" : "text-primary",
-              )}
-            />
+            {vendor.openNow || vendor.sellingToday ? (
+              <SproutMark className="size-3.5 text-chalk" />
+            ) : (
+              <WeekMark className="size-3.5 text-primary" />
+            )}
             <span>{vendor.badge}</span>
           </span>
           {vendor.primaryCategoryId && vendor.primaryCategoryLabel ? (
@@ -378,6 +399,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                   src={vendor.logoUrl}
                   name={vendor.name}
                   kind="vendor"
+                  category={vendor.primaryCategoryId}
                   size="lg"
                   tone="chalk"
                   className="mt-0.5"
@@ -478,7 +500,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             {/* Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
               <div className="flex items-center gap-2">
-                <PlateMark className="size-4 text-primary" />
+                <TagMark className="size-4 text-primary" />
                 <p className="type-kicker font-medium text-foreground">
                   {stallCopy.productsAndMarkets}
                 </p>
@@ -509,6 +531,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                         src={activeMarket.logoUrl}
                         name={activeMarket.name}
                         kind="market"
+                        setup={activeMarket.setup}
                         size="sm"
                         tone="paper"
                         className="mt-0.5"
@@ -744,7 +767,10 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                       <div key={sectionName}>
                         <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
                           <div className="flex items-center gap-2">
-                            <CrateMark className="size-4 text-primary" />
+                            <CategoryMark
+                              category={sectionCategories.get(sectionName) ?? vendor.primaryCategoryId}
+                              className="size-4 text-primary"
+                            />
                             <h3>{sectionName}</h3>
                           </div>
                           <span className="type-nums text-sm text-muted-foreground">
@@ -848,6 +874,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                         href={`/vendors/${vendor.slug}/buy/${item.id}`}
                                         className="stall-chip-sm inline-flex items-center gap-1.5 bg-primary px-3 py-1 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                                       >
+                                        {item.canReserve ? null : <BasketMark className="size-3.5" />}
                                         <span>{item.canReserve ? "Reserve" : "Buy now"}</span>
                                         <CaretRightMark className="size-3" />
                                       </Link>
@@ -899,7 +926,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                       <div>
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2.5">
-                            <ProductThumb src={guide.photoUrl} size="sm" />
+                            <ProductThumb src={guide.photoUrl} category={guide.id} size="sm" />
                             <div>
                               <Link
                                 href={guide.href}
@@ -953,7 +980,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               {/* Rail Header Band */}
               <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <SlatsMark className="size-4 text-primary-foreground" />
+                  <PinMark className="size-4 text-primary-foreground" />
                   <h2 className="text-xl text-primary-foreground">{stallCopy.where}</h2>
                 </div>
                 <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">
@@ -1012,6 +1039,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                           src={activeMarket.logoUrl}
                           name={activeMarket.name}
                           kind="market"
+                          setup={activeMarket.setup}
                           size="md"
                           tone="paper"
                         />
@@ -1081,6 +1109,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                   src={fellow.logoUrl}
                                   name={fellow.name}
                                   kind="vendor"
+                                  category={fellow.categoryId}
                                   size="sm"
                                   tone="paper"
                                 />
@@ -1210,6 +1239,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                       src={peer.logoUrl}
                       name={peer.name}
                       kind="vendor"
+                      category={peer.primaryCategoryId}
                       size="md"
                       tone="paper"
                       className="mt-0.5"
@@ -1349,7 +1379,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 <div>
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <ProductThumb src={guide.photoUrl} size="sm" />
+                      <ProductThumb src={guide.photoUrl} category={guide.id} size="sm" />
                       <div>
                         <Link
                           href={guide.href}

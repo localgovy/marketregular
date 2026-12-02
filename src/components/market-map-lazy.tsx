@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getHomeMapMarkets } from "@/app/actions/home-lazy";
-import { BlocksMark } from "@/components/marks";
+import { MapMark } from "@/components/marks";
 import { cn } from "@/lib/utils";
 import type { MapMarket } from "@/lib/directory-page";
 
@@ -25,7 +25,7 @@ function MapPlaceholder({ onShow }: { onShow: () => void }) {
       onClick={onShow}
       className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted px-4 text-base font-medium text-foreground outline-none hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <BlocksMark className="size-6 text-muted-foreground" />
+      <MapMark className="size-6 text-muted-foreground" px={24} />
       Show map
     </button>
   );

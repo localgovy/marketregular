@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CaretRightMark, CrateMark, TagMark } from "@/components/marks";
+import { CaretRightMark, CategoryMark, CrateMark } from "@/components/marks";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { directPublicImageSrc } from "@/components/stall-emblem";
 import type { ProductPhoto } from "@/lib/data/product-photos";
@@ -14,10 +14,13 @@ import { cn } from "@/lib/utils";
 
 function ProductThumb({
   src,
+  category,
   size = "xs",
   className,
 }: {
   src: string | null | undefined;
+  /** Category shown when there is no photo. */
+  category?: string;
   size?: "xs" | "sm";
   className?: string;
 }) {
@@ -51,7 +54,7 @@ function ProductThumb({
           onError={() => setFailed(true)}
         />
       ) : (
-        <TagMark className={spec.icon} />
+        <CategoryMark category={category} className={spec.icon} />
       )}
     </span>
   );
@@ -258,7 +261,7 @@ export function ProductAisles({
                       : "bg-receipt text-foreground ring-1 ring-border hover:bg-secondary",
                   )}
                 >
-                  <ProductThumb src={photo?.url} size="xs" />
+                  <ProductThumb src={photo?.url} category={item.id} size="xs" />
                   <span>{item.label}</span>
                   <span
                     className={cn(
@@ -288,7 +291,7 @@ export function ProductAisles({
                       : "bg-receipt text-foreground ring-1 ring-border hover:bg-secondary",
                   )}
                 >
-                  <ProductThumb src={photo?.url} size="xs" />
+                  <ProductThumb src={photo?.url} category={item.id} size="xs" />
                   <span>{item.label}</span>
                   <span
                     className={cn(

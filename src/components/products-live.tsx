@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { BlocksMark, CaretRightMark, WeekMark } from "@/components/marks";
+import { CaretRightMark, SproutMark, StallMark } from "@/components/marks";
 import { NowLabel } from "@/components/now-label";
 import { StallEmblem } from "@/components/stall-emblem";
 import { SaveButton } from "@/components/save-button";
@@ -112,7 +112,7 @@ export function ProductsLiveStatus({
           href="/markets/open-today"
           className="stall-chip-sm inline-flex items-center gap-1.5 bg-card px-3 py-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
         >
-          <WeekMark className="size-3.5 text-primary" />
+          <SproutMark className="size-3.5 text-primary" />
           <span>{counts.selling} vendors active today</span>
         </Link>
       ) : null}
@@ -217,7 +217,7 @@ export function FeaturedStallList({
                   href={`/markets/${stall.marketSlug}`}
                   className="inline-flex items-center gap-1.5 font-medium text-muted-foreground hover:text-primary hover:underline"
                 >
-                  <BlocksMark className="size-3.5 text-primary" />
+                  <StallMark className="size-3.5 text-primary" />
                   <span>{stall.marketName}</span>
                 </Link>
                 <Link href={`/vendors/${stall.slug}#menu`} className="font-medium text-primary hover:underline">

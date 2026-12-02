@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { CrateMark, RulesMark } from "@/components/marks";
+import { StallPlateMark } from "@/components/marks";
+import { isGlyphName, type GlyphName } from "@/components/stencil-glyphs";
 import { listingMarkSrc } from "@/lib/format";
 import { directPublicImageSrc, formatCensus } from "@/lib/stall-plate";
 import { cn } from "@/lib/utils";
@@ -9,23 +10,34 @@ import { cn } from "@/lib/utils";
 export { directPublicImageSrc, formatCensus };
 
 const SIZE_SPEC = {
-  xs: { box: "size-6 p-0.5", px: 24, icon: "size-3.5" },
-  sm: { box: "size-8 p-1", px: 32, icon: "size-4" },
-  md: { box: "size-11 p-1", px: 44, icon: "size-5" },
-  lg: { box: "size-14 p-1.5", px: 56, icon: "size-6" },
+  xs: { box: "size-6", pad: "p-0.5", px: 24 },
+  sm: { box: "size-8", pad: "p-1", px: 32 },
+  md: { box: "size-11", pad: "p-1", px: 44 },
+  lg: { box: "size-14", pad: "p-1.5", px: 56 },
 } as const;
 
-const TONE_CLASS = {
-  paper: "bg-card text-board ring-1 ring-border",
-  chalk: "bg-primary-foreground text-primary ring-1 ring-black/15",
-  board: "bg-board text-chalk ring-1 ring-board",
+/** Plate colour for the surface the emblem sits on. Board marks a listing that is open now. */
+const PLATE_TONE = {
+  paper: "text-board",
+  chalk: "text-primary-foreground",
+  board: "text-primary",
 } as const;
 
-/** Listing plate: logo, or a market / stall stamp when the logo is missing. */
+function fallbackGlyph(kind: "vendor" | "market", category?: string | null, setup?: string | null): GlyphName {
+  if (kind === "market") {
+    const where = setup?.toLowerCase();
+    return where === "indoor" || where === "outdoor" ? where : "markets";
+  }
+  return isGlyphName(category) ? category : "other";
+}
+
+/** Listing plate: logo, or the stall plate with the listing's glyph punched through when the logo is missing. */
 export function StallEmblem({
   src,
   name,
   kind = "vendor",
+  category,
+  setup,
   size = "md",
   tone = "paper",
   className,
@@ -33,8 +45,12 @@ export function StallEmblem({
   src: string | null | undefined;
   name: string;
   kind?: "vendor" | "market";
+  /** Vendor's main product category. Picks the fallback glyph. */
+  category?: string | null;
+  /** Market's indoor or outdoor setup. Picks the fallback glyph. */
+  setup?: string | null;
   size?: keyof typeof SIZE_SPEC;
-  tone?: keyof typeof TONE_CLASS;
+  tone?: keyof typeof PLATE_TONE;
   className?: string;
 }) {
   const url = directPublicImageSrc(listingMarkSrc(src));
@@ -47,9 +63,11 @@ export function StallEmblem({
       aria-hidden
       title={name}
       className={cn(
-        "stall-chip-sm inline-flex shrink-0 items-center justify-center overflow-hidden select-none",
+        "inline-flex shrink-0 items-center justify-center select-none",
         sizeSpec.box,
-        showLogo ? "bg-primary-foreground ring-1 ring-border" : TONE_CLASS[tone],
+        showLogo
+          ? cn("stall-chip-sm overflow-hidden bg-primary-foreground ring-1 ring-border", sizeSpec.pad)
+          : PLATE_TONE[tone],
         className,
       )}
     >
@@ -64,10 +82,8 @@ export function StallEmblem({
           className="block max-h-full max-w-full object-contain object-center"
           onError={() => setFailed(true)}
         />
-      ) : kind === "market" ? (
-        <RulesMark className={sizeSpec.icon} />
       ) : (
-        <CrateMark className={sizeSpec.icon} />
+        <StallPlateMark glyph={fallbackGlyph(kind, category, setup)} px={sizeSpec.px} className="size-full" />
       )}
     </span>
   );

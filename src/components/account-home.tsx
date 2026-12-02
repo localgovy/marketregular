@@ -13,14 +13,14 @@ import { VendorTodayItem, VendorWeekItem } from "@/components/home-vendors-item"
 import { ListingComposer } from "@/components/listing-composer";
 import { ReviewScore } from "@/components/listing-score";
 import {
-  AsteriskMark,
+  AccountMark,
   BangMark,
+  BookmarkMark,
   CrateMark,
-  PlateMark,
-  SignMark,
-  TallyMark,
-  TagMark,
-  TicketMark,
+  KeyMark,
+  PencilMark,
+  RosetteMark,
+  StarMark,
 } from "@/components/marks";
 import { NowLabel } from "@/components/now-label";
 import { TorontoWeek } from "@/components/toronto-week";
@@ -254,7 +254,7 @@ export function AccountHome({
           <HomePanel
             id="saved"
             tone="here"
-            icon={TicketMark}
+            icon={BookmarkMark}
             kicker="On this account"
             title="Saved"
             how="Your saves. Find your favourites."
@@ -284,7 +284,7 @@ export function AccountHome({
           <HomePanel
             id="note"
             tone="vendors"
-            icon={TagMark}
+            icon={PencilMark}
             kicker="On the live list"
             title="Leave a review"
             how="Give others a taste of what you experienced at a market or vendor. Rate out of 5 and tag the market or vendor. Tell us how it really was."
@@ -301,7 +301,7 @@ export function AccountHome({
           <HomePanel
             id="reviews"
             tone="menus"
-            icon={AsteriskMark}
+            icon={StarMark}
             kicker="Under your name"
             title="Your reviews"
             how="These show on the market or vendor. Delete one if you change your mind."
@@ -385,7 +385,7 @@ export function AccountHome({
           <HomePanel
             id="plate"
             tone="find"
-            icon={PlateMark}
+            icon={AccountMark}
             kicker="On posts"
             title="Name and sign-in"
             how="Your handle is your unique name, but your 'Name on posts' is what people actually see."
@@ -453,7 +453,7 @@ export function AccountHome({
               id="stalls-week"
               place="rail"
               tone="menus"
-              icon={TallyMark}
+              icon={RosetteMark}
               kicker="This week's vendors"
               title="Your vendors this week"
               how="Where the vendors you saved are on the calendar."
@@ -470,7 +470,7 @@ export function AccountHome({
             <HomePanel
               id="portals"
               tone="back"
-              icon={SignMark}
+              icon={KeyMark}
               kicker="Listings"
               title="Portals"
               how="Vendor and market accounts, and the listing we assign."

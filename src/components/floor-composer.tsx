@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { composeFloorNote } from "@/app/actions/presence";
 import { useGeo } from "@/components/geo-provider";
 import { ScorePlate } from "@/components/listing-score";
-import { PlateMark, TagMark } from "@/components/marks";
+import { StallMark, TagMark } from "@/components/marks";
 import { ReviewSignupOverlay } from "@/components/review-signup-overlay";
 import { SearchField } from "@/components/search-field";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -364,7 +364,7 @@ export function FloorComposer({
           open={extra === "place"}
           onClick={openPlace}
         >
-          <PlateMark className={cn("size-4", market ? "text-primary" : "")} />
+          <StallMark className={cn("size-4", market ? "text-primary" : "")} />
         </ExtraButton>
         <ExtraButton
           label="Topic"

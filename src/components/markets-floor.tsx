@@ -22,8 +22,8 @@ import {
   CaretRightMark,
   CloseMark,
   CrateMark,
-  PlateMark,
-  RulesMark,
+  PinMark,
+  StallMark,
   TagMark,
 } from "@/components/marks";
 import { NowLabel } from "@/components/now-label";
@@ -173,6 +173,7 @@ type SearchMarket = {
   name: string;
   neighbourhood: string;
   logoUrl: string | null;
+  setup: string | null;
   ratingAvg: number | null;
   reviewCount: number;
   hours: string;
@@ -797,6 +798,7 @@ function buildSearchAnswer(
       name: entry.market.name,
       neighbourhood: entry.market.neighbourhood,
       logoUrl: entry.market.logo_url,
+      setup: entry.market.indoor_outdoor,
       ratingAvg: entry.market.rating_avg,
       reviewCount: entry.market.review_count,
       hours: when.hours,
@@ -1900,7 +1902,13 @@ function SearchAnswer({
             {shownMarkets.map((market) => (
               <li key={market.slug} className="border-b border-border">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3">
-                  <StallEmblem src={market.logoUrl} name={market.name} kind="market" size="sm" />
+                  <StallEmblem
+                    src={market.logoUrl}
+                    name={market.name}
+                    kind="market"
+                    setup={market.setup}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <button
                       type="button"
@@ -2013,7 +2021,13 @@ function SearchLanding({
             return (
               <li key={stall.slug} className="border-b border-border px-4 py-3 last:border-b-0">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3">
-                  <StallEmblem src={stall.logoUrl} name={stall.name} kind="vendor" size="sm" />
+                  <StallEmblem
+                    src={stall.logoUrl}
+                    name={stall.name}
+                    kind="vendor"
+                    category={stall.aisleIds[0]}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <Link href={`/vendors/${stall.slug}`} className="text-base font-medium hover:underline">
                       {stall.name}
@@ -2073,7 +2087,7 @@ function Spotlight({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
           <div className="flex items-center gap-2">
-            <PlateMark className="size-4 text-primary" />
+            <PinMark className="size-4 text-primary" />
             <p className="type-kicker font-medium">{market.neighbourhood}</p>
           </div>
           <SaveButton kind="market" slug={market.slug} name={market.name} />
@@ -2129,7 +2143,13 @@ function Spotlight({
                     key={stall.slug}
                     className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 py-2"
                   >
-                    <StallEmblem src={stall.logoUrl} name={stall.name} kind="vendor" size="sm" />
+                    <StallEmblem
+                      src={stall.logoUrl}
+                      name={stall.name}
+                      kind="vendor"
+                      category={stall.aisleIds[0]}
+                      size="sm"
+                    />
                     <div className="min-w-0">
                       <Link
                         href={`/vendors/${stall.slug}`}
@@ -2236,7 +2256,7 @@ function MarketColumn({
     <div id="directory-markets" className="scroll-mt-header bg-card ring-1 ring-board lg:col-span-5">
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex items-center gap-2">
-          <RulesMark className="size-4 text-primary" />
+          <StallMark className="size-4 text-primary" />
           <h3>{floor.markets}</h3>
         </div>
         <span className="type-nums text-sm text-primary">{rows.length}</span>
@@ -2253,7 +2273,13 @@ function MarketColumn({
               )}
             >
               <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-3 py-3">
-                <StallEmblem src={row.market.logo_url} name={row.market.name} kind="market" size="sm" />
+                <StallEmblem
+                  src={row.market.logo_url}
+                  name={row.market.name}
+                  kind="market"
+                  setup={row.market.indoor_outdoor}
+                  size="sm"
+                />
                 <div className="min-w-0">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
                     <button
@@ -2427,7 +2453,13 @@ function StallColumn({
             return (
               <li key={stall.slug} className="border-b border-border px-4 py-3">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3">
-                  <StallEmblem src={stall.logoUrl} name={stall.name} kind="vendor" size="sm" />
+                  <StallEmblem
+                    src={stall.logoUrl}
+                    name={stall.name}
+                    kind="vendor"
+                    category={stall.aisleIds[0]}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <p>
                       <Link href={`/vendors/${stall.slug}`} className="text-base font-medium hover:underline">

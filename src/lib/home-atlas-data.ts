@@ -67,11 +67,15 @@ export type HomeAtlasMarketSlot = {
   vendorCount: number;
   neighbourhood: string;
   indoorOutdoor: string | null;
-  sampleVendors: Array<{
-    name: string;
-    slug: string;
-    logoUrl: string | null;
-  }>;
+  sampleVendors: HomeAtlasSampleVendor[];
+};
+
+export type HomeAtlasSampleVendor = {
+  name: string;
+  slug: string;
+  logoUrl: string | null;
+  /** Product category drawn on the plate when there is no logo. */
+  category: string | null;
 };
 
 export type HomeAtlasDayGroup = {
@@ -215,7 +219,7 @@ export type HomeClockMarket = {
   vendorCount: number;
   neighbourhood: string;
   indoorOutdoor: string | null;
-  sampleVendors: Array<{ name: string; slug: string; logoUrl: string | null }>;
+  sampleVendors: HomeAtlasSampleVendor[];
   schedules: MarketSchedule[];
   /** Stalls whose days include that weekday. Index 0 is Sunday. */
   stallsByWeekday: number[];
@@ -533,10 +537,7 @@ export async function loadHomeAtlasData(): Promise<HomeAtlasSource> {
   const torontoVendors = vendors.filter((v) => vendorIds.has(v.id));
 
   const vendorById = new Map(vendors.map((v) => [v.id, v]));
-  const sampleVendorsByMarketId = new Map<
-    string,
-    Array<{ name: string; slug: string; logoUrl: string | null }>
-  >();
+  const sampleVendorsByMarketId = new Map<string, HomeAtlasSampleVendor[]>();
   for (const stall of stalls) {
     const v = vendorById.get(stall.id);
     if (!v) continue;
@@ -546,6 +547,12 @@ export async function loadHomeAtlasData(): Promise<HomeAtlasSource> {
         name: v.name,
         slug: v.slug,
         logoUrl: listingMarkSrc(v.logo_url),
+        category:
+          menuSample[v.slug]?.items[0]?.aisleId ??
+          vendorProductTags(v.name, v.tags)
+            .map((tag) => TAG_TO_CATEGORY[tag])
+            .find(Boolean) ??
+          null,
       });
       sampleVendorsByMarketId.set(stall.market_id, list);
     }

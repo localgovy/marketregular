@@ -12,17 +12,17 @@ import {
   type HomeAtlasData,
   type HomeAtlasDayGroup,
   type HomeAtlasMarketSlot,
+  type HomeAtlasSampleVendor,
 } from "@/lib/home-atlas-data";
 import { LAUNCH_TZ } from "@/lib/launch";
 import { stallHall } from "@/lib/season-fold";
 import { upcomingByDay } from "@/lib/upcoming";
+import { TAG_TO_CATEGORY } from "@/lib/vendor-category";
+import { vendorProductTags } from "@/lib/vendor-tags";
 import { vendorsSellingToday, type VendorTodayRow } from "@/lib/vendor-week";
 import type { Market, MarketSchedule } from "@/types/database";
 
-export type LiveMarketVendorChip = {
-  name: string;
-  slug: string;
-  logoUrl: string | null;
+export type LiveMarketVendorChip = HomeAtlasSampleVendor & {
   stall: string | null;
 };
 
@@ -162,6 +162,11 @@ export async function loadLiveMarketsPreviewData(): Promise<LiveMarketsPreviewDa
             name: v?.name ?? s.name,
             slug: v?.slug ?? s.slug,
             logoUrl: listingMarkSrc(v?.logo_url),
+            category: v
+              ? (vendorProductTags(v.name, v.tags)
+                  .map((tag) => TAG_TO_CATEGORY[tag])
+                  .find(Boolean) ?? null)
+              : null,
             stall: s.stall,
           };
         });
