@@ -392,9 +392,7 @@ export function VendorConceptAtlas({
                 </div>
               </div>
 
-              <div className="shrink-0 rounded-md bg-receipt p-1 ring-1 ring-black/15">
-                <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} size="md" />
-              </div>
+              <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} size="md" />
             </div>
 
             {vendor.about ? (

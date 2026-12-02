@@ -317,9 +317,7 @@ export function AtlasMarketCard({
             </div>
           </div>
 
-          <div className="shrink-0 rounded bg-receipt p-0.5 ring-1 ring-black/15">
-            <SaveButton kind="market" slug={market.slug} name={market.name} size="sm" />
-          </div>
+          <SaveButton kind="market" slug={market.slug} name={market.name} size="sm" />
         </div>
 
         {/* 2. Visual Specialty Strip + Participating Vendors Slip */}

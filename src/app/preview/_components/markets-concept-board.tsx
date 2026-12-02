@@ -777,14 +777,12 @@ export function MarketsConceptBoard({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <div className="rounded bg-receipt p-0.5 ring-1 ring-black/15">
-                      <SaveButton
-                        kind="market"
-                        slug={selectedMarket.slug}
-                        name={selectedMarket.name}
-                        size="md"
-                      />
-                    </div>
+                    <SaveButton
+                      kind="market"
+                      slug={selectedMarket.slug}
+                      name={selectedMarket.name}
+                      size="md"
+                    />
                     <Link
                       href={`/markets/${selectedMarket.slug}`}
                       className="stall-chip-sm inline-flex items-center gap-1.5 bg-receipt px-3.5 py-2 text-sm font-medium text-primary hover:bg-white"

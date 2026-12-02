@@ -201,11 +201,7 @@ export function ProductListing({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="rounded bg-receipt p-0.5 ring-1 ring-black/15">
-            <SaveButton kind="vendor" slug={vendorSlug} name={vendorName} size="sm" />
-          </div>
-        </div>
+        <SaveButton kind="vendor" slug={vendorSlug} name={vendorName} size="sm" />
       </div>
 
       {/* 2. Shoppable Menu Items Section */}
