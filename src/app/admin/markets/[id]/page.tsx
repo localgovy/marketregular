@@ -3,7 +3,7 @@ import { ConfirmDelete } from "@/components/admin/confirm-delete";
 import { MarketForm } from "@/components/admin/market-form";
 import { RosterLinkForm } from "@/components/admin/roster-link-form";
 import { MaintenanceOverride } from "@/components/maintenance-opt-out-fields";
-import { readOptOuts, upkeepFromOptOuts } from "@/lib/maintenance-sections";
+import { readOptOuts } from "@/lib/maintenance-sections";
 import { MarketOwnerForm } from "@/components/admin/market-owner-form";
 import { fetchAllRows, requireAdmin } from "@/lib/admin";
 import { isSupabaseConfigured, WEEKDAYS } from "@/lib/constants";
@@ -31,8 +31,8 @@ function rosterName(row: RosterRow) {
   return rosterVendor(row)?.name?.trim() || "Vendor";
 }
 
-function rosterManual(row: RosterRow) {
-  return upkeepFromOptOuts(readOptOuts("vendor", rosterVendor(row)?.maintenance_opt_outs)) === "manual";
+function rosterKeepsMarkets(row: RosterRow) {
+  return readOptOuts("vendor", rosterVendor(row)?.maintenance_opt_outs).includes("halls");
 }
 
 function rosterDays(days: number[] | null) {
@@ -185,7 +185,7 @@ export default async function EditMarketPage({
                   <form action={unlinkVendorFromMarket} className="flex items-center gap-3">
                     <input type="hidden" name="market_id" value={id} />
                     <input type="hidden" name="vendor_id" value={row.vendor_id} />
-                    <MaintenanceOverride show={stallsLeftAlone || rosterManual(row)} />
+                    <MaintenanceOverride show={stallsLeftAlone || rosterKeepsMarkets(row)} />
                     <Button type="submit" variant="ghost" size="sm">
                       Unlink
                     </Button>
@@ -202,7 +202,7 @@ export default async function EditMarketPage({
           vendors={vendors.map((vendor) => ({
             id: vendor.id,
             name: vendor.name,
-            manual: upkeepFromOptOuts(readOptOuts("vendor", vendor.maintenance_opt_outs)) === "manual",
+            keepsMarkets: readOptOuts("vendor", vendor.maintenance_opt_outs).includes("halls"),
           }))}
         />
       </section>

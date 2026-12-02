@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 export type RosterVendorChoice = {
   id: string;
   name: string;
-  manual: boolean;
+  keepsMarkets: boolean;
 };
 
 export function RosterLinkForm({
@@ -22,7 +22,7 @@ export function RosterLinkForm({
   vendors: readonly RosterVendorChoice[];
 }) {
   const [vendorId, setVendorId] = useState(vendors[0]?.id ?? "");
-  const vendorManual = vendors.some((vendor) => vendor.id === vendorId && vendor.manual);
+  const vendorKeepsMarkets = vendors.some((vendor) => vendor.id === vendorId && vendor.keepsMarkets);
   return (
     <form action={linkVendorToMarket} className="mt-4 grid gap-2 sm:grid-cols-3">
       <input type="hidden" name="market_id" value={marketId} />
@@ -41,7 +41,7 @@ export function RosterLinkForm({
       </select>
       <Input name="stall" placeholder="Vendor" aria-label="Vendor" />
       <Input name="days" placeholder="Days 0–6, at least one" aria-label="Days" required />
-      <MaintenanceOverride show={marketManual || vendorManual} className="sm:col-span-3" />
+      <MaintenanceOverride show={marketManual || vendorKeepsMarkets} className="sm:col-span-3" />
       <Button type="submit" className="w-fit">
         Link
       </Button>

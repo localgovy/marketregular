@@ -172,7 +172,7 @@ If Supabase env is missing, `src/lib/data/catalog.ts` falls back to `src/lib/dat
 - `vendor_menus.for_sale` requires `price_cents` from 50 to 1,000,000 and at least one of delivery, pickup, or preorder
 - `vendor_menus.menu_section` is null or trimmed 1–40 characters. `menu_section_order` is null or 1–5. A stall may have at most 5 distinct non-null section names (`vendor_menus_section_cap`)
 - Maintenance opt-out keys: vendor `about`, `logo`, `contact`, `links`, `tags`, `menu`, `halls`; market `about`, `logo`, `contact`, `links`, `tags`, `place`, `hours`, `roster`
-- `upkeep` on vendors and markets: `marketregular` (default) or `manual`. It is the seeder contract and its column comment says what to skip. Trigger `sync_listing_upkeep` keeps `maintenance_opt_outs` in step: manual holds every key, marketregular none. A write that only changes the array sets `upkeep` from it (any key means manual). A claim does not change `upkeep`
+- `upkeep` on vendors and markets: `marketregular` (default), `manual`, or `sections`. It is the seeder contract and its column comment says what to skip. Trigger `sync_listing_upkeep` keeps `maintenance_opt_outs` in step: manual holds every key, marketregular none, and sections holds the picked keys. A write that only changes the array sets `upkeep` from it. None means marketregular, every key means manual, and a subset means sections. When both are written, `upkeep` wins. A claim does not change `upkeep`
 
 ### Tables
 
@@ -406,7 +406,7 @@ Shown only when `my_vendor_portal()` includes that id. Otherwise 404.
 
 | Section | Action | Writes | Limits |
 | --- | --- | --- | --- |
-| Updates | `saveOwnedMaintenanceOptOuts` | Upkeep switch. “I update this myself” saves every vendor key, MarketRegular saves none | — |
+| Updates | `saveOwnedMaintenanceOptOuts` | Upkeep choice. “I update this myself” saves every vendor key, “I pick the sections” saves the picked keys, MarketRegular saves none | — |
 | Profile | `saveOwnedVendor` | Name (1–200, unique case-insensitive), about ≤ 4000, phone, public email, website, Instagram, TikTok, Facebook, tags | Tags cap 24, pattern `[a-z0-9]+(-[a-z0-9]+)*`, each ≤ 40. Slug stays |
 | Logo | `uploadOwnedLogo` / `clearOwnedLogo` | `listing-marks` | JPEG/PNG/WebP, ≤ 5 MB, magic-byte check |
 | Menu | `saveOwnedMenuItem` / `deleteOwnedMenuItem` / `renameOwnedMenuSection` / `moveOwnedMenuSection` | Name ≤ 160, description ≤ 2000, price 0–$10,000 or empty, season ≤ 120, dietary cap 12, section (existing name, new name ≤ 40, or none). Rename and reorder call `set_owned_menu_sections` | Cap 80 items. At most 5 named sections. Sale columns are written while `VENDOR_SALES_OPEN` is true. Delivery is stored false |
@@ -434,7 +434,7 @@ Claim is the same shape as a stall, with `/market?request={id}`, `sendMarketPort
 
 | Section | Action | Writes | Limits |
 | --- | --- | --- | --- |
-| Updates | `saveOwnedMaintenanceOptOuts` | Upkeep switch. “I update this myself” saves every market key, MarketRegular saves none | — |
+| Updates | `saveOwnedMaintenanceOptOuts` | Upkeep choice. “I update this myself” saves every market key, “I pick the sections” saves the picked keys, MarketRegular saves none | — |
 | Profile | `saveOwnedMarket` | Name, about, phone, email, links, tags | Address, city, province, and postal are shown and not written. The pin is admin-only |
 | Logo | `uploadOwnedMarketLogo` / `clearOwnedMarketLogo` | `markets/{id}/` | Same file rules as a stall |
 | Hours | `saveOwnedSchedule` / `deleteOwnedSchedule` | Weekday, open before close (`HH:MM`), optional season `MM-DD`–`MM-DD` (29 Feb allowed), notes ≤ 500 | Cap 24. Cannot drop a weekday a roster stall still uses |
@@ -456,7 +456,7 @@ Nav: Overview, Markets, Vendors, Updates, Moderation, Applications, Saves.
 | `/admin` | Read | Counts published markets (season aliases excluded), published vendors, unflagged posts, pending applications plus pending claims |
 | Markets | `saveMarket`, `deleteMarket`, `saveSchedule`, `deleteSchedule`, `linkVendorToMarket`, `unlinkVendorFromMarket`, `assignMarketOwner` | Full listing including address, pin, geofence, featured, status, slug, external rating. Slug edits record aliases |
 | Vendors | `saveVendor`, `deleteVendor`, `saveMenuItem`, `assignMenuItemSection`, `renameMenuSection`, `moveMenuSection`, `deleteMenuItem`, `assignVendorOwner`, `setVendorSelling` | Same without place and featured. Menu items can be grouped into at most 5 named sections (`set_menu_sections`, service role). Selling checkbox writes `selling_approved`. Checkout still needs `can_buy` |
-| Updates | Read, `manualListings` in `src/lib/maintenance-sections.ts` | Vendors and markets updated manually. Directory upkeep must not overwrite them. The listing forms set the same switch. Admin saves refuse a section of a manual listing unless the form checks a maintenance override |
+| Updates | Read, `manualListings` and `sectionListings` in `src/lib/maintenance-sections.ts` | Vendors and markets updated manually, and listings that picked sections. Directory upkeep skips a manual listing and skips a picked section. The listing forms set the same choice. Admin saves refuse a kept section unless the form checks a maintenance override |
 | Moderation | `flagItem` / `unflagItem` | Latest 50 posts and reviews plus every flagged row |
 | Applications | `decideApplication`, `decideClaim` | Assign or reject. Failed claim mail used to redirect to `/admin/claims`, which now redirects to this page |
 | Saves | Read | Grouped by person, email from `auth_emails_for_users` |
@@ -537,7 +537,7 @@ Resend uses `RESEND_API_KEY` and `RESEND_FROM`. A failed portal email is reporte
 
 The only HTTP webhook in the app is Stripe’s. The only database schedule is the nightly census, plus triggers that refresh it on directory writes.
 
-Directory data path: live reads go through `published_*`. `scripts/import-toronto-markets.ts` (`npm run seed:import`) rewrites the bundled TypeScript seed from JSON. `scripts/generate-seed-sql.ts` (`npm run seed:sql`) emits `supabase/seed.sql` for launch-city rows. Those files are not a mirror of the live catalog. `scripts/tag-vendor-countries.ts` emits SQL to append country tags and skips vendors updated manually.
+Directory data path: live reads go through `published_*`. `scripts/import-toronto-markets.ts` (`npm run seed:import`) rewrites the bundled TypeScript seed from JSON. `scripts/generate-seed-sql.ts` (`npm run seed:sql`) emits `supabase/seed.sql` for launch-city rows. Those files are not a mirror of the live catalog. `scripts/tag-vendor-countries.ts` emits SQL to append country tags and skips vendors updated manually or vendors that picked the tags section.
 
 ## Status ledger
 
@@ -557,7 +557,7 @@ Directory data path: live reads go through `published_*`. `scripts/import-toront
 | Vendor and market portals | live | `/vendor`, `/market` |
 | Portal applications | live | `portal_applications` |
 | Legacy claims | legacy | `claim_requests`. Admin can still decide them |
-| Upkeep switch | live | Portal and admin listing forms, admin Updates. The seeder reads `upkeep` |
+| Upkeep choice | live | Portal and admin listing forms, admin Updates. The seeder reads `upkeep` |
 | Menu and roster editing | live | Sale flags follow `VENDOR_SALES_OPEN` |
 | Public Buy, Connect onboarding | live | `can_buy` and an active card account. Alcohol reserves |
 | Separate fee checkout | absent | The fee is taken on the paid order |

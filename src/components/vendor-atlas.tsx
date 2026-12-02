@@ -413,9 +413,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 </div>
               </div>
 
-              <div className="shrink-0 rounded-md bg-receipt p-1 ring-1 ring-black/15">
-                <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} size="md" />
-              </div>
+              <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} size="md" />
             </div>
 
             <p className="mt-5 text-base leading-relaxed text-primary-foreground/95">

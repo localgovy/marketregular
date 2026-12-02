@@ -1,7 +1,7 @@
 export type UserRole = "user" | "vendor" | "admin";
 export type ListingStatus = "draft" | "published";
 /** Who keeps a listing current. The seeder reads it from `upkeep`. */
-export type ListingUpkeep = "marketregular" | "manual";
+export type ListingUpkeep = "marketregular" | "manual" | "sections";
 export type ClaimStatus = "pending" | "approved" | "rejected";
 export type ClaimTarget = "market" | "vendor";
 
@@ -35,7 +35,7 @@ export type Market = {
   email?: string | null;
   logo_url: string | null;
   tags: string[];
-  /** Every section when `upkeep` is manual, none when it is marketregular. */
+  /** None when `upkeep` is marketregular, every section when it is manual, and the kept sections when it is sections. */
   maintenance_opt_outs?: string[];
   upkeep?: ListingUpkeep;
   status: ListingStatus;
@@ -71,7 +71,7 @@ export type Vendor = {
   email?: string | null;
   logo_url: string | null;
   tags: string[];
-  /** Every section when `upkeep` is manual, none when it is marketregular. */
+  /** None when `upkeep` is marketregular, every section when it is manual, and the kept sections when it is sections. */
   maintenance_opt_outs?: string[];
   upkeep?: ListingUpkeep;
   /**

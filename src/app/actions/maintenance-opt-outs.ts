@@ -23,11 +23,12 @@ export async function saveOwnedMaintenanceOptOuts(formData: FormData): Promise<P
 
   const upkeep = readUpkeep(formData.get("upkeep"));
   if (!upkeep) return { error: "Choose who keeps this page current." };
+  const picked = formData.getAll("maintenance_opt_outs").map((value) => String(value));
 
   const { error } = await supabase.rpc("save_owned_maintenance_opt_outs", {
     p_kind: kind,
     p_id: id,
-    p_sections: optOutsForUpkeep(kind, upkeep),
+    p_sections: optOutsForUpkeep(kind, upkeep, picked),
   });
   if (error) {
     if (error.code === "42501") {

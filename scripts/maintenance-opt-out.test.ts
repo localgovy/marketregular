@@ -6,6 +6,7 @@ import {
   manualListings,
   nextUpkeep,
   optOutsForUpkeep,
+  sectionListings,
   readOptOuts,
   readUpkeep,
   touchedMarketSections,
@@ -44,20 +45,27 @@ test("opt-out keys stay inside the listing they belong to", () => {
   assert.deepEqual(readOptOuts("vendor", null), []);
 });
 
-test("the switch saves every key or none, and any stored key reads as manual", () => {
+test("the choice saves every key, a subset, or none", () => {
   const vendorKeys = ["about", "logo", "contact", "links", "tags", "menu", "halls"];
   const marketKeys = ["about", "logo", "contact", "links", "tags", "place", "hours", "roster"];
   assert.deepEqual(optOutsForUpkeep("vendor", "manual"), vendorKeys);
   assert.deepEqual(optOutsForUpkeep("market", "manual"), marketKeys);
   assert.deepEqual(optOutsForUpkeep("vendor", "marketregular"), []);
   assert.deepEqual(optOutsForUpkeep("market", "marketregular"), []);
+  assert.deepEqual(optOutsForUpkeep("vendor", "sections", ["menu", "nope", "menu"]), ["menu"]);
+  assert.deepEqual(optOutsForUpkeep("market", "sections", ["hours", "place"]), ["place", "hours"]);
+  assert.deepEqual(optOutsForUpkeep("vendor", "sections", []), []);
+  assert.deepEqual(optOutsForUpkeep("vendor", "sections", vendorKeys), vendorKeys);
 
-  assert.equal(upkeepFromOptOuts([]), "marketregular");
-  assert.equal(upkeepFromOptOuts(["roster"]), "manual");
-  assert.equal(upkeepFromOptOuts(optOutsForUpkeep("market", "manual")), "manual");
+  assert.equal(upkeepFromOptOuts("vendor", []), "marketregular");
+  assert.equal(upkeepFromOptOuts("market", ["roster"]), "sections");
+  assert.equal(upkeepFromOptOuts("market", ["menu"]), "marketregular");
+  assert.equal(upkeepFromOptOuts("market", marketKeys), "manual");
+  assert.equal(upkeepFromOptOuts("vendor", vendorKeys), "manual");
 
   assert.equal(readUpkeep("marketregular"), "marketregular");
   assert.equal(readUpkeep("manual"), "manual");
+  assert.equal(readUpkeep("sections"), "sections");
   assert.equal(readUpkeep("auto"), null);
   assert.equal(readUpkeep(""), null);
   assert.equal(readUpkeep(null), null);
@@ -84,7 +92,7 @@ test("a patch names only the sections whose fields changed", () => {
   );
 });
 
-test("blocked sections are named for admin, and manual listings are listed by name", () => {
+test("blocked sections are named for admin, and listings are grouped by choice", () => {
   assert.equal(
     maintenanceBlockMessage([{ labels: ["About"], noun: "vendor" }]),
     "About stays with this vendor. Check Save these sections anyway to change it.",
@@ -102,18 +110,27 @@ test("blocked sections are named for admin, and manual listings are listed by na
   );
   assert.equal(maintenanceBlockMessage([{ labels: [], noun: "market" }]), null);
 
-  const vendors = manualListings("vendor", [
+  const rows = [
     { id: "v2", name: "Zebra Honey", maintenance_opt_outs: optOutsForUpkeep("vendor", "manual") },
     { id: "v3", name: "Apple Orchard", maintenance_opt_outs: [] },
     { id: "v1", name: "River Fruit", maintenance_opt_outs: ["about"] },
-  ]);
-  assert.deepEqual(vendors.map((row) => row.name), ["River Fruit", "Zebra Honey"]);
+  ];
   assert.deepEqual(
-    manualListings("market", [
+    manualListings("vendor", rows).map((row) => row.name),
+    ["Zebra Honey"],
+  );
+  const picked = sectionListings("vendor", rows);
+  assert.deepEqual(
+    picked.map((row) => row.name),
+    ["River Fruit"],
+  );
+  assert.deepEqual(picked[0]?.labels, ["About"]);
+  assert.deepEqual(
+    sectionListings("market", [
       { id: "m1", name: "Withrow", maintenance_opt_outs: ["hours"] },
       { id: "m2", name: "Dufferin Grove", maintenance_opt_outs: ["menu"] },
-    ]).map((row) => row.name),
-    ["Withrow"],
+    ]).map((row) => ({ name: row.name, labels: row.labels })),
+    [{ name: "Withrow", labels: ["Hours"] }],
   );
 });
 
@@ -142,25 +159,86 @@ test("portal payloads keep known opt-outs and drop the rest", () => {
   assert.deepEqual(markets[0]?.maintenance_opt_outs, ["hours"]);
 });
 
-test("a stale desk form does not undo the switch the owner just saved", () => {
+test("a stale desk form does not undo the choice the owner just saved", () => {
+  const every = optOutsForUpkeep("vendor", "manual");
   assert.deepEqual(
-    nextUpkeep({ current: "manual", loaded: "manual", submitted: "marketregular", override: false }),
-    { write: "marketregular" },
+    nextUpkeep({
+      kind: "vendor",
+      current: every,
+      loaded: { upkeep: "manual", sections: every },
+      submitted: { upkeep: "marketregular", sections: [] },
+      override: false,
+    }),
+    { write: [] },
   );
   assert.deepEqual(
-    nextUpkeep({ current: "manual", loaded: "marketregular", submitted: "marketregular", override: false }),
+    nextUpkeep({
+      kind: "vendor",
+      current: every,
+      loaded: { upkeep: "marketregular", sections: [] },
+      submitted: { upkeep: "marketregular", sections: [] },
+      override: false,
+    }),
     { keep: true },
   );
   assert.deepEqual(
-    nextUpkeep({ current: "manual", loaded: "marketregular", submitted: "manual", override: false }),
+    nextUpkeep({
+      kind: "vendor",
+      current: every,
+      loaded: { upkeep: "marketregular", sections: [] },
+      submitted: { upkeep: "manual", sections: [] },
+      override: false,
+    }),
     { reload: true },
   );
   assert.deepEqual(
-    nextUpkeep({ current: "manual", loaded: "marketregular", submitted: "marketregular", override: true }),
-    { write: "marketregular" },
+    nextUpkeep({
+      kind: "vendor",
+      current: every,
+      loaded: { upkeep: "marketregular", sections: [] },
+      submitted: { upkeep: "marketregular", sections: [] },
+      override: true,
+    }),
+    { write: [] },
   );
   assert.deepEqual(
-    nextUpkeep({ current: "manual", loaded: null, submitted: "marketregular", override: false }),
+    nextUpkeep({
+      kind: "vendor",
+      current: every,
+      loaded: null,
+      submitted: { upkeep: "marketregular", sections: [] },
+      override: false,
+    }),
     { keep: true },
+  );
+  assert.deepEqual(
+    nextUpkeep({
+      kind: "vendor",
+      current: ["about"],
+      loaded: { upkeep: "sections", sections: ["about"] },
+      submitted: { upkeep: "sections", sections: ["menu"] },
+      override: false,
+    }),
+    { write: ["menu"] },
+  );
+  assert.deepEqual(
+    nextUpkeep({
+      kind: "vendor",
+      current: ["about"],
+      loaded: { upkeep: "sections", sections: ["menu"] },
+      submitted: { upkeep: "sections", sections: ["logo"] },
+      override: false,
+    }),
+    { reload: true },
+  );
+  assert.deepEqual(
+    nextUpkeep({
+      kind: "vendor",
+      current: ["about"],
+      loaded: { upkeep: "sections", sections: ["menu"] },
+      submitted: { upkeep: "sections", sections: every },
+      override: true,
+    }),
+    { write: every },
   );
 });

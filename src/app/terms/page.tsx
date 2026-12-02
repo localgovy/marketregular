@@ -109,7 +109,8 @@ export default function TermsPage() {
           On the account, Updates lets you choose who keeps the listing current. If you leave it with{" "}
           {SITE_NAME}, our routine updates from public sources can add to or change the listing,
           including details you entered. If you choose to update it yourself, those updates skip the
-          whole listing. We can still unpublish a listing, remove the account from it, or take down
+          whole listing. If you pick sections, those updates skip the sections you pick and can still
+          change the rest. We can still unpublish a listing, remove the account from it, or take down
           something these terms do not allow.
         </p>
         <p className={body}>

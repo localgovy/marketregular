@@ -53,18 +53,35 @@ export function sectionsFor(kind: MaintenanceKind) {
   return MAINTENANCE_SECTIONS.filter((section) => section.kinds.includes(kind));
 }
 
-/** Any stored key means manual. Rows saved before the switch may hold only some keys. */
-export function upkeepFromOptOuts(optOuts: readonly string[]): ListingUpkeep {
-  return optOuts.length ? "manual" : "marketregular";
+function everyKey(kind: MaintenanceKind) {
+  return sectionsFor(kind).map((section) => section.key);
 }
 
-/** Manual holds every key, so a check on one section agrees with the switch. */
-export function optOutsForUpkeep(kind: MaintenanceKind, upkeep: ListingUpkeep) {
-  return upkeep === "manual" ? sectionsFor(kind).map((section) => section.key) : [];
+/** No keys is marketregular, every key is manual, and a subset is sections. */
+export function upkeepFromOptOuts(kind: MaintenanceKind, optOuts: readonly string[]): ListingUpkeep {
+  const keys = readOptOuts(kind, optOuts);
+  if (!keys.length) return "marketregular";
+  const every = everyKey(kind);
+  return every.every((key) => keys.includes(key)) ? "manual" : "sections";
+}
+
+/**
+ * Manual holds every key and marketregular holds none.
+ * A section choice keeps the picked keys, in section order.
+ * None of those keys is marketregular. Every key is manual.
+ */
+export function optOutsForUpkeep(kind: MaintenanceKind, upkeep: ListingUpkeep, picked: readonly string[] = []) {
+  if (upkeep === "manual") return everyKey(kind);
+  if (upkeep === "marketregular") return [];
+  const keys = readOptOuts(kind, picked);
+  const every = everyKey(kind);
+  if (!keys.length) return [];
+  if (every.every((key) => keys.includes(key))) return every;
+  return every.filter((key) => keys.includes(key));
 }
 
 export function readUpkeep(value: unknown): ListingUpkeep | null {
-  return value === "marketregular" || value === "manual" ? value : null;
+  return value === "marketregular" || value === "manual" || value === "sections" ? value : null;
 }
 
 /** Drop unknown keys and repeats. A stored list can be shown even if a key was retired. */
@@ -79,24 +96,48 @@ export function readOptOuts(kind: MaintenanceKind, value: unknown) {
   return out;
 }
 
+function sameSections(left: readonly string[], right: readonly string[]) {
+  if (left.length !== right.length) return false;
+  const keys = new Set(right);
+  return left.every((key) => keys.has(key));
+}
+
+type UpkeepChoice = {
+  upkeep: ListingUpkeep;
+  sections: readonly string[];
+};
+
+function choiceFor(kind: MaintenanceKind, upkeep: ListingUpkeep, sections: readonly string[]): UpkeepChoice {
+  const keys = optOutsForUpkeep(kind, upkeep, sections);
+  return { upkeep: upkeepFromOptOuts(kind, keys), sections: keys };
+}
+
+function sameChoice(left: UpkeepChoice, right: UpkeepChoice) {
+  return left.upkeep === right.upkeep && sameSections(left.sections, right.sections);
+}
+
 /**
- * Write the submitted switch when the form still matches the row.
+ * Write the submitted choice when the form still matches the row.
  * A stale form keeps the row, unless the desk checked the override.
- * Changing the switch on a stale form asks for a reload.
+ * Changing the choice on a stale form asks for a reload.
  * `loaded` null means the form did not remember what it showed.
  */
 export function nextUpkeep(input: {
-  current: ListingUpkeep;
-  loaded: ListingUpkeep | null;
-  submitted: ListingUpkeep;
+  kind: MaintenanceKind;
+  current: readonly string[];
+  loaded: { upkeep: ListingUpkeep; sections: readonly string[] } | null;
+  submitted: { upkeep: ListingUpkeep; sections: readonly string[] };
   override: boolean;
-}): { write: ListingUpkeep } | { keep: true } | { reload: true } {
+}): { write: readonly string[] } | { keep: true } | { reload: true } {
+  const submitted = choiceFor(input.kind, input.submitted.upkeep, input.submitted.sections);
   if (input.loaded == null) {
-    return input.override ? { write: input.submitted } : { keep: true };
+    return input.override ? { write: submitted.sections } : { keep: true };
   }
-  if (input.current === input.loaded) return { write: input.submitted };
-  if (input.override) return { write: input.submitted };
-  if (input.submitted !== input.loaded) return { reload: true };
+  const current = choiceFor(input.kind, upkeepFromOptOuts(input.kind, input.current), input.current);
+  const loaded = choiceFor(input.kind, input.loaded.upkeep, input.loaded.sections);
+  if (sameChoice(current, loaded)) return { write: submitted.sections };
+  if (input.override) return { write: submitted.sections };
+  if (!sameChoice(submitted, loaded)) return { reload: true };
   return { keep: true };
 }
 
@@ -177,8 +218,19 @@ export function maintenanceBlockMessage(groups: { labels: readonly string[]; nou
   return `${sentences.join(". ")}. Check Save these sections anyway to change ${them}.`;
 }
 
-export function manualListings(kind: MaintenanceKind, rows: readonly MaintenanceListing[]) {
+function listingsFor(kind: MaintenanceKind, rows: readonly MaintenanceListing[], upkeep: ListingUpkeep) {
   return rows
-    .filter((row) => upkeepFromOptOuts(readOptOuts(kind, row.maintenance_opt_outs)) === "manual")
+    .filter((row) => upkeepFromOptOuts(kind, readOptOuts(kind, row.maintenance_opt_outs)) === upkeep)
     .sort((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
+export function manualListings(kind: MaintenanceKind, rows: readonly MaintenanceListing[]) {
+  return listingsFor(kind, rows, "manual");
+}
+
+export function sectionListings(kind: MaintenanceKind, rows: readonly MaintenanceListing[]) {
+  return listingsFor(kind, rows, "sections").map((row) => ({
+    ...row,
+    labels: labelsFor(kind, readOptOuts(kind, row.maintenance_opt_outs)),
+  }));
 }

@@ -6,12 +6,10 @@ import {
   labelsFor,
   maintenanceBlockMessage,
   nextUpkeep,
-  optOutsForUpkeep,
   readOptOuts,
   readUpkeep,
   touchedMarketSections,
   touchedVendorSections,
-  upkeepFromOptOuts,
   type MaintenanceKind,
   type MarketMaintenanceFields,
   type VendorMaintenanceFields,
@@ -104,6 +102,17 @@ function maintenanceOverride(formData: FormData | undefined) {
   return formData?.get("maintenance_override") === "on";
 }
 
+function listedSections(kind: MaintenanceKind, value: FormDataEntryValue | null) {
+  if (value == null) return null;
+  return readOptOuts(
+    kind,
+    String(value)
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+  );
+}
+
 function optOutsFromAdminForm(kind: MaintenanceKind, formData: FormData, current: unknown) {
   if (!formData.has("upkeep")) return undefined;
   const submitted = readUpkeep(formData.get("upkeep"));
@@ -111,15 +120,20 @@ function optOutsFromAdminForm(kind: MaintenanceKind, formData: FormData, current
   const loadedField = formData.get("upkeep_loaded");
   const loaded = loadedField == null ? null : readUpkeep(loadedField);
   if (loadedField != null && !loaded) fail("Choose who keeps this listing current.");
+  const loadedSections = listedSections(kind, formData.get("sections_loaded"));
   const decision = nextUpkeep({
-    current: upkeepFromOptOuts(readOptOuts(kind, current)),
-    loaded,
-    submitted,
+    kind,
+    current: readOptOuts(kind, current),
+    loaded: loaded == null ? null : { upkeep: loaded, sections: loadedSections ?? [] },
+    submitted: {
+      upkeep: submitted,
+      sections: readOptOuts(kind, formData.getAll("maintenance_opt_outs").map((value) => String(value))),
+    },
     override: maintenanceOverride(formData),
   });
   if ("reload" in decision) fail("Updates changed after this page opened. Reload this page.");
   if ("keep" in decision) return undefined;
-  return optOutsForUpkeep(kind, decision.write);
+  return [...decision.write];
 }
 
 function vendorFields(row: {
