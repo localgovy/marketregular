@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
+import { expireStallCartCheckout, recordStallCartCheckout } from "@/lib/app-cart-payments";
 import {
   applyClosedDispute,
   applyOpenDispute,
@@ -61,12 +62,14 @@ export async function POST(request: Request) {
         const session = event.data.object as Stripe.Checkout.Session;
         const account = event.account ?? null;
         await recordStallCheckout(session, account);
+        await recordStallCartCheckout(session, account);
         await recordPlatformFee(session, account);
         break;
       }
       case "checkout.session.expired":
       case "checkout.session.async_payment_failed":
         await expireStallCheckout(event.data.object as Stripe.Checkout.Session);
+        await expireStallCartCheckout(event.data.object as Stripe.Checkout.Session);
         break;
       case "charge.refunded":
         await applyStallRefund(event.data.object as Stripe.Charge, event.account ?? null);

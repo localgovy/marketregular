@@ -50,6 +50,7 @@ import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-it
 import { sendOrderMail } from "@/lib/order-mail";
 import { reservesAtStall } from "@/lib/product-hits";
 import { portalListingHref } from "@/lib/vendor-portal";
+import { applyCartChargeReturn, cartLineRefundCents, clearCartDispute, markCartDispute } from "@/lib/app-cart-payments";
 
 type OrderRow = {
   id: string;
@@ -91,6 +92,7 @@ type OrderRow = {
   disputed_at: string | null;
   stripe_account_id: string | null;
   seller_user_id: string | null;
+  vendor_charge_id: string | null;
 };
 
 function checkoutOrigin() {
@@ -513,6 +515,7 @@ async function loadOrder(id: string) {
   order.disputed_at = typeof order.disputed_at === "string" ? order.disputed_at : null;
   order.stripe_account_id = typeof order.stripe_account_id === "string" ? order.stripe_account_id : null;
   order.seller_user_id = typeof order.seller_user_id === "string" ? order.seller_user_id : null;
+  order.vendor_charge_id = typeof order.vendor_charge_id === "string" ? order.vendor_charge_id : null;
   return order;
 }
 
@@ -943,6 +946,8 @@ async function applyChargeReturn(charge: Stripe.Charge, returned: number, stripe
     if (stripeAccount) throw new Error("vendor refund was not recorded");
     return;
   }
+  const cartHandled = await applyCartChargeReturn(charge, returned, stripeAccount);
+  if (cartHandled) return;
   const order = await findOrderForCharge(charge, stripeAccount);
   if (order) {
     order.charge_cents = Number(order.charge_cents ?? 0);
@@ -993,6 +998,8 @@ export async function applyOpenDispute(dispute: Stripe.Dispute, stripeAccount: s
   const charge = await disputeCharge(dispute, stripeAccount);
   const order = await findOrderForCharge(charge, stripeAccount);
   if (!order) {
+    const at = dispute.created ? new Date(dispute.created * 1000).toISOString() : new Date().toISOString();
+    if (await markCartDispute(charge, stripeAccount, at)) return;
     if (stripeAccount) console.error("dispute for a missing order", charge.id);
     return;
   }
@@ -1021,7 +1028,10 @@ export async function applyClosedDispute(dispute: Stripe.Dispute, stripeAccount:
   if (!db) throw new Error("dispute was not recorded");
   const charge = await disputeCharge(dispute, stripeAccount);
   const order = await findOrderForCharge(charge, stripeAccount);
-  if (!order) return;
+  if (!order) {
+    if (await clearCartDispute(charge, stripeAccount)) return;
+    return;
+  }
   const { error } = await db.from("orders").update({ disputed_at: null }).eq("id", order.id);
   if (error) throw new Error("dispute was not recorded");
 }
@@ -1138,12 +1148,12 @@ async function marketSessions(vendorId: string, marketId: string | null) {
   });
 }
 
-async function pickupStartFor(vendorId: string, fulfillment: string, marketId: string | null) {
+export async function pickupStartFor(vendorId: string, fulfillment: string, marketId: string | null) {
   if (fulfillment !== "pickup") return null;
   return sameDayPickupStart(new Date(), await marketSessions(vendorId, marketId));
 }
 
-async function pickupEndFor(vendorId: string, marketId: string | null, day = torontoDate()) {
+export async function pickupEndFor(vendorId: string, marketId: string | null, day = torontoDate()) {
   return pickupCloseInstant(day, await marketSessions(vendorId, marketId));
 }
 
@@ -1766,6 +1776,63 @@ export async function cancelShopperOrder(orderId: string, buyerId: string) {
   return refundHeldOrder(current, "shopper");
 }
 
+async function refundCartPaidOrder(
+  order: OrderRow,
+  cause: "shopper" | "vendor",
+  mail: "cancelled" | "declined" | "refunded",
+) {
+  const db = service();
+  if (!db || !order.vendor_charge_id) return { error: "Could not refund that order." as const };
+  if (order.disputed_at) return { error: "This payment is being reviewed." as const };
+  if (order.status !== "paid" && order.status !== "partially_refunded") {
+    return { error: "That order cannot be refunded." as const };
+  }
+  const target = await cartLineRefundCents(order.vendor_charge_id, order.id);
+  if (!target || target.amount <= 0) return { error: "That payment is not ready to refund." as const };
+  const claimed = await claimShopperRefund(order.id, cause);
+  if (!claimed) {
+    const again = await loadOrder(order.id);
+    if (again?.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
+    return { error: "That order can no longer be refunded." as const };
+  }
+  if (cause === "vendor") {
+    await db.from("orders").update({ declined_at: new Date().toISOString() }).eq("id", order.id);
+  }
+  const stripe = getStripe();
+  if (!stripe) {
+    await releaseShopperRefund(order);
+    return { error: "That payment is not ready to refund." as const };
+  }
+  try {
+    const refund = await stripe.refunds.create(
+      { payment_intent: target.paymentIntentId, amount: target.amount },
+      { stripeAccount: target.accountId, idempotencyKey: `stall-cart-refund-${order.id}` },
+    );
+    if (refund.status === "pending" || refund.status === "requires_action") {
+      return { error: null, message: "The refund is on its way." as const };
+    }
+    if (refund.status !== "succeeded") {
+      await releaseShopperRefund(order);
+      return { error: "Could not refund that order." as const };
+    }
+    const intent = await stripe.paymentIntents.retrieve(
+      target.paymentIntentId,
+      { expand: ["latest_charge"] },
+      { stripeAccount: target.accountId },
+    );
+    const latest = intent.latest_charge;
+    if (latest && typeof latest === "object") {
+      await applyCartChargeReturn(latest, latest.amount_refunded, target.accountId);
+    }
+  } catch (err) {
+    await releaseShopperRefund(order);
+    console.error("cart refund", err instanceof Error ? err.message : "stripe");
+    return { error: "Could not refund that order." as const };
+  }
+  await sendCancelledOrderMail(order, mail);
+  return { error: null };
+}
+
 async function refundHeldOrder(
   order: OrderRow,
   cause: "shopper" | "vendor",
@@ -1792,6 +1859,7 @@ async function refundHeldOrder(
     await sendCancelledOrderMail(order, mail);
     return { error: null };
   }
+  if (order.vendor_charge_id) return refundCartPaidOrder(order, cause, mail);
   if (order.status !== "paid" && order.status !== "partially_refunded") {
     return { error: "That order cannot be refunded." as const };
   }
