@@ -35,10 +35,6 @@ export function PortalRequestForm({
   return (
     <form action={action} className="grid gap-3">
       <input type="hidden" name="kind" value={kind} />
-      <p className="sr-only" aria-hidden="true">
-        <label htmlFor={`${kind}-request-gotcha`}>Company</label>
-        <input id={`${kind}-request-gotcha`} name="_gotcha" tabIndex={-1} autoComplete="off" />
-      </p>
       {rejected ? (
         <p className="text-base text-muted-foreground">
           We couldn&apos;t assign a listing to this account. You can send another request.

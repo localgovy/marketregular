@@ -232,9 +232,6 @@ export async function signUpWithPassword(formData: FormData) {
 
 export async function signUpForPortal(formData: FormData) {
   if (!(await isHumanRequest())) return { error: "Could not create that account." };
-  if (String(formData.get("_gotcha") ?? "").trim()) {
-    return { error: null, message: "Check your email to confirm your account." };
-  }
   const kind = portalKind(formData.get("kind"));
   if (!kind) return { error: "That portal is missing." };
   const supabase = await createServerSupabaseClient();

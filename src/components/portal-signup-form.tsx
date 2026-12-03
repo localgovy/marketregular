@@ -53,10 +53,6 @@ export function PortalSignupForm({
       <p className="text-sm text-muted-foreground">or use email</p>
 
       <form action={submit} className="grid gap-3">
-        <p className="sr-only" aria-hidden="true">
-          <label htmlFor={`${kind}-gotcha`}>Company</label>
-          <input id={`${kind}-gotcha`} name="_gotcha" tabIndex={-1} autoComplete="off" />
-        </p>
         {listingName ? (
           <p className="text-base">
             This account is for <span className="font-medium">{listingName}</span>.
@@ -64,11 +60,25 @@ export function PortalSignupForm({
         ) : null}
         <div className="grid gap-1.5">
           <Label htmlFor={`${kind}-name`}>Your name</Label>
-          <Input id={`${kind}-name`} name="display_name" required minLength={2} maxLength={60} autoComplete="name" />
+          <Input
+            id={`${kind}-name`}
+            name="display_name"
+            required
+            minLength={2}
+            maxLength={60}
+            autoComplete="section-create name"
+          />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`${kind}-email`}>Email</Label>
-          <Input id={`${kind}-email`} name="email" type="email" required maxLength={120} autoComplete="email" />
+          <Input
+            id={`${kind}-email`}
+            name="email"
+            type="email"
+            required
+            maxLength={120}
+            autoComplete="section-create email"
+          />
           <p className="text-sm text-muted-foreground">
             The email you use for the {stall ? "business" : "organization"}. A Gmail address is fine.
           </p>
@@ -81,7 +91,7 @@ export function PortalSignupForm({
               name="organization_name"
               required
               maxLength={120}
-              autoComplete="organization"
+              autoComplete="section-create organization"
             />
           </div>
         )}
@@ -93,7 +103,7 @@ export function PortalSignupForm({
             type="password"
             required
             minLength={8}
-            autoComplete="new-password"
+            autoComplete="section-create new-password"
           />
         </div>
         <div className="grid gap-1.5">
@@ -104,7 +114,7 @@ export function PortalSignupForm({
             type="password"
             required
             minLength={8}
-            autoComplete="new-password"
+            autoComplete="section-create new-password"
           />
         </div>
         <Button type="submit" disabled={pending}>

@@ -390,7 +390,7 @@ flowchart LR
 ### Claim
 
 1. Public `ListingPortalCta` on `/vendors/[slug]`. If someone else owns it, the page says so. Otherwise the link is `/vendor?request={id}`.
-2. Signed-out `/vendor` shows `PortalSignupForm` (`signUpForPortal`) and login. Email signup collects name, password, and either the listing id or an organization name. Honeypot `_gotcha`. An immediate session calls `filePortalApplication`. If email confirmation is required, intent is stored as `app_metadata.portal_signup` plus an `mr-portal-org` cookie (1 hour). `verifyEmailOtp` then files the application.
+2. Signed-out `/vendor` shows `PortalSignupForm` (`signUpForPortal`) and login. Email signup collects name, password, and either the listing id or an organization name. An immediate session calls `filePortalApplication`. If email confirmation is required, intent is stored as `app_metadata.portal_signup` plus an `mr-portal-org` cookie (1 hour). `verifyEmailOtp` then files the application.
 3. Google sign-in only sets `next` to the portal URL. It does not file an application. After sign-in the person uses `PortalRequestForm`.
 4. `submitPortalApplication` → `filePortalApplication`: published listing, not owned by someone else. Rate limits `claim` (3/hour, 10/day) and `claim_ip` (20/hour, 40/day). One pending row per user and kind.
 5. Notice email goes to `CLAIM_INBOX`. The applicant is told they will be emailed when the listing is assigned.

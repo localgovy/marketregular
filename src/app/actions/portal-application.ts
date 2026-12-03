@@ -32,9 +32,6 @@ export async function submitPortalApplication(formData: FormData): Promise<Porta
   if (!(await isHumanRequest())) {
     return { error: "Could not save that request." };
   }
-  if (String(formData.get("_gotcha") ?? "").trim()) {
-    return { error: null, message: "Thanks. We'll email you when the listing is assigned." };
-  }
 
   const kind = portalKind(formData.get("kind"));
   if (!kind) return { error: "That portal is missing." };

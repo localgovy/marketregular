@@ -72,7 +72,7 @@ export function LoginForm({
         </p>
         <div className="grid gap-1.5">
           <Label htmlFor="reset-email">{siteCopy["/login"].email}</Label>
-          <Input id="reset-email" name="email" type="email" required autoComplete="email" />
+          <Input id="reset-email" name="email" type="email" required autoComplete="section-login email" />
         </div>
         <Button type="submit" disabled={resetPending}>
           {resetPending ? siteCopy["/login"].sending : siteCopy["/login"].sendReset}
@@ -108,7 +108,7 @@ export function LoginForm({
         {queryError ? <p className="text-sm text-destructive">{queryError}</p> : null}
         <div className="grid gap-1.5">
           <Label htmlFor="email">{siteCopy["/login"].email}</Label>
-          <Input id="email" name="email" type="email" required autoComplete="email" />
+          <Input id="email" name="email" type="email" required autoComplete="section-login email" />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="password">{siteCopy["/login"].password}</Label>
@@ -117,7 +117,7 @@ export function LoginForm({
             name="password"
             type="password"
             required
-            autoComplete="current-password"
+            autoComplete="section-login current-password"
           />
         </div>
         <Button type="submit" disabled={passPending}>
