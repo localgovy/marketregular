@@ -266,7 +266,9 @@ export function VendorConceptCounter({
               className="inline-flex items-center gap-1.5 rounded-lg bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground ring-1 ring-border hover:text-foreground"
             >
               <BlocksMark className="size-3.5 text-primary" />
-              <span>{homeMarket.name}</span>
+              <span>
+                <VerifiedName slug={homeMarket.slug} name={homeMarket.name} />
+              </span>
             </Link>
           ) : null}
         </div>
@@ -823,7 +825,7 @@ export function VendorConceptCounter({
                               href={`/vendors/${peer.slug}`}
                               className="text-base font-medium text-foreground hover:text-primary hover:underline"
                             >
-                              {peer.name}
+                              <VerifiedName slug={peer.slug} name={peer.name} />
                             </Link>
                             <ListingScore
                               className="mt-0.5 text-sm"
@@ -1060,7 +1062,7 @@ export function VendorConceptCounter({
                         href={`/markets/${market.slug}`}
                         className="text-base font-medium text-foreground hover:text-primary hover:underline"
                       >
-                        {market.name}
+                        <VerifiedName slug={market.slug} name={market.name} />
                       </Link>
                       <p className="mt-0.5 text-sm text-muted-foreground">
                         <AddressLink

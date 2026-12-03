@@ -317,7 +317,7 @@ function VendorTableCard({
                         href={`/markets/${market.slug}`}
                         className="text-base font-medium text-foreground hover:text-primary hover:underline"
                       >
-                        {market.name}
+                        <VerifiedName slug={market.slug} name={market.name} />
                       </Link>
                       {market.stall ? (
                         <span className="type-nums ml-1.5 text-sm text-muted-foreground">
@@ -993,7 +993,7 @@ export function ConceptNeighbourhoodAtlas({
                                 href={`/vendors/${v.slug}`}
                                 className="block text-sm font-medium text-foreground hover:text-primary hover:underline"
                               >
-                                {v.name}
+                                <VerifiedName slug={v.slug} name={v.name} />
                               </Link>
                               <p className="text-sm text-muted-foreground">
                                 {v.itemLabel} · {v.marketName}
@@ -1210,7 +1210,9 @@ export function ConceptNeighbourhoodAtlas({
                         >
                           <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" size="xs" />
                           <div className="min-w-0">
-                            <p className="font-medium text-foreground">{v.name}</p>
+                            <p className="font-medium text-foreground">
+                              <VerifiedName slug={v.slug} name={v.name} />
+                            </p>
                             <p className="text-sm text-muted-foreground">{v.specialty}</p>
                           </div>
                         </Link>
@@ -1338,7 +1340,9 @@ export function ConceptNeighbourhoodAtlas({
                             className="stall-chip-sm inline-flex items-center gap-1.5 bg-card py-1 pr-2.5 pl-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-primary hover:text-primary-foreground"
                           >
                             <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" size="xs" />
-                            <span>{v.name}</span>
+                            <span>
+                              <VerifiedName slug={v.slug} name={v.name} />
+                            </span>
                           </Link>
                         ))}
                       </div>

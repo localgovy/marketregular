@@ -801,7 +801,7 @@ export function VendorConceptCatalogue({
                         href={`/vendors/${peer.slug}`}
                         className="text-base font-medium text-foreground hover:text-primary hover:underline"
                       >
-                        {peer.name}
+                        <VerifiedName slug={peer.slug} name={peer.name} />
                       </Link>
                       <p className="text-sm text-muted-foreground">{peer.primaryAisleLabel}</p>
                     </div>
@@ -876,7 +876,7 @@ export function VendorConceptCatalogue({
                           href={`/markets/${market.slug}`}
                           className="text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {market.name}
+                          <VerifiedName slug={market.slug} name={market.name} />
                         </Link>
                         <span className="rounded bg-secondary px-2 py-0.5 text-sm text-muted-foreground">
                           {market.neighbourhood}
@@ -908,7 +908,9 @@ export function VendorConceptCatalogue({
                             href={`/vendors/${fellow.slug}`}
                             className="inline-flex items-center gap-1.5 rounded-md bg-card px-2.5 py-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
                           >
-                            <span>{fellow.name}</span>
+                            <span>
+                              <VerifiedName slug={fellow.slug} name={fellow.name} />
+                            </span>
                             <span className="text-muted-foreground">· {fellow.aisleLabel}</span>
                           </Link>
                         ))}
@@ -939,7 +941,7 @@ export function VendorConceptCatalogue({
                           href={`/vendors/${peer.slug}`}
                           className="text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {peer.name}
+                          <VerifiedName slug={peer.slug} name={peer.name} />
                         </Link>
                         <p className="text-sm text-muted-foreground">
                           {peer.primaryAisleLabel}

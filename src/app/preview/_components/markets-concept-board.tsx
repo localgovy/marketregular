@@ -416,7 +416,7 @@ export function MarketsConceptBoard({
                           href={`/markets/${selectedMarket.slug}`}
                           className="mt-0.5 block text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {selectedMarket.name}
+                          <VerifiedName slug={selectedMarket.slug} name={selectedMarket.name} />
                         </Link>
                         <p className="mt-0.5 text-sm text-muted-foreground">
                           <AddressLink
@@ -567,7 +567,7 @@ export function MarketsConceptBoard({
                               onClick={() => setSelectedMarketSlug(slot.slug)}
                               className="cursor-pointer text-left text-base font-medium text-foreground hover:text-primary hover:underline"
                             >
-                              {slot.name}
+                              <VerifiedName slug={slot.slug} name={slot.name} />
                             </button>
                             <span className="ml-1.5 text-sm text-muted-foreground">
                               · {slot.neighbourhood}
@@ -672,7 +672,7 @@ export function MarketsConceptBoard({
                               active ? "text-primary" : "text-foreground",
                             )}
                           >
-                            {m.name}
+                            <VerifiedName slug={m.slug} name={m.name} />
                           </button>
                           <ListingScore
                             ratingAvg={m.rating_avg}
@@ -906,7 +906,7 @@ export function MarketsConceptBoard({
                                     href={`/vendors/${st.slug}`}
                                     className="block text-base font-medium text-foreground hover:text-primary hover:underline"
                                   >
-                                    {st.name}
+                                    <VerifiedName slug={st.slug} name={st.name} />
                                   </Link>
                                   <p className="text-sm text-muted-foreground">
                                     {st.categoryLabel}

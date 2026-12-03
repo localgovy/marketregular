@@ -392,7 +392,7 @@ export function AtlasMarketCard({
                           href={`/vendors/${stall.slug}`}
                           className="font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {stall.name}
+                          <VerifiedName slug={stall.slug} name={stall.name} />
                         </Link>
                         <span className="text-muted-foreground">
                           {" "}
@@ -565,7 +565,9 @@ export function AtlasVendorDirectoryCard({
               className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary hover:underline"
             >
               <BlocksMark className="size-3.5 shrink-0 text-primary" />
-              <span>{leadMarket.name}</span>
+              <span>
+                <VerifiedName slug={leadMarket.slug} name={leadMarket.name} />
+              </span>
             </Link>
             {extraMarkets > 0 ? (
               <span className="type-nums ml-1.5 text-muted-foreground">

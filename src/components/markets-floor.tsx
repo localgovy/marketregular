@@ -1867,7 +1867,9 @@ function SearchAnswer({
                 >
                   <StallEmblem src={vendor.logoUrl} name={vendor.name} kind="vendor" size="sm" />
                   <span className="min-w-0">
-                    <span className="block text-base font-medium">{vendor.name}</span>
+                    <span className="block text-base font-medium">
+                      <VerifiedName slug={vendor.slug} name={vendor.name} />
+                    </span>
                     <span className="text-sm text-muted-foreground">
                       {vendor.categoryLabel} · {vendor.marketName}
                     </span>
@@ -1917,7 +1919,9 @@ function SearchAnswer({
                       }
                       className="cursor-pointer text-left hover:underline"
                     >
-                      <span className="block text-base font-medium">{market.name}</span>
+                      <span className="block text-base font-medium">
+                        <VerifiedName slug={market.slug} name={market.name} />
+                      </span>
                       <span className="text-sm text-muted-foreground">
                         {market.neighbourhood}
                         {market.matchingStalls > 0
@@ -2030,7 +2034,7 @@ function SearchLanding({
                   />
                   <div className="min-w-0">
                     <Link href={`/vendors/${stall.slug}`} className="text-base font-medium hover:underline">
-                      {stall.name}
+                      <VerifiedName slug={stall.slug} name={stall.name} />
                     </Link>
                     <p className="text-sm text-muted-foreground">{stall.categoryLabel}</p>
                     {item ? (
@@ -2155,7 +2159,7 @@ function Spotlight({
                         href={`/vendors/${stall.slug}`}
                         className="text-sm font-medium hover:underline"
                       >
-                        {stall.name}
+                        <VerifiedName slug={stall.slug} name={stall.name} />
                       </Link>
                       {item ? (
                         <p>
@@ -2463,7 +2467,7 @@ function StallColumn({
                   <div className="min-w-0">
                     <p>
                       <Link href={`/vendors/${stall.slug}`} className="text-base font-medium hover:underline">
-                        {stall.name}
+                        <VerifiedName slug={stall.slug} name={stall.name} />
                       </Link>
                       <ListingScore
                         parens

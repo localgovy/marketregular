@@ -592,7 +592,7 @@ export function MarketsConceptWeek({
                           href={`/markets/${inspectedMarket.slug}`}
                           className="mt-0.5 block text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {inspectedMarket.name}
+                          <VerifiedName slug={inspectedMarket.slug} name={inspectedMarket.name} />
                         </Link>
                         <p className="mt-0.5 text-sm text-muted-foreground">
                           {inspectedMarket.neighbourhood}
@@ -618,7 +618,9 @@ export function MarketsConceptWeek({
                           className="stall-chip-sm inline-flex items-center gap-1.5 bg-card py-0.5 pr-2 pl-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-primary hover:text-primary-foreground"
                         >
                           <StallEmblem src={st.logoUrl} name={st.name} kind="vendor" size="xs" />
-                          <span>{st.name}</span>
+                          <span>
+                            <VerifiedName slug={st.slug} name={st.name} />
+                          </span>
                         </Link>
                       ))}
                     </div>
@@ -807,7 +809,9 @@ export function MarketsConceptWeek({
                                   href={`/vendors/${st.slug}`}
                                   className="stall-chip-sm inline-flex items-center gap-1 bg-receipt px-2 py-0.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-primary hover:text-primary-foreground"
                                 >
-                                  <span>{st.name}</span>
+                                  <span>
+                                    <VerifiedName slug={st.slug} name={st.name} />
+                                  </span>
                                 </Link>
                               ))}
                               <button
@@ -957,7 +961,7 @@ export function MarketsConceptWeek({
                                   href={`/vendors/${st.slug}`}
                                   className="block text-sm font-medium text-foreground hover:text-primary hover:underline"
                                 >
-                                  {st.name}
+                                  <VerifiedName slug={st.slug} name={st.name} />
                                 </Link>
                                 <p className="text-sm text-muted-foreground">
                                   {st.itemName}
@@ -1097,7 +1101,7 @@ export function MarketsConceptWeek({
                         href={`/markets/${m.slug}`}
                         className="font-medium text-foreground hover:text-primary hover:underline"
                       >
-                        {m.name}
+                        <VerifiedName slug={m.slug} name={m.name} />
                       </Link>
                       <Hours
                         value={m.hours || m.sessions[0]?.hours || "Schedule"}
@@ -1117,7 +1121,9 @@ export function MarketsConceptWeek({
                       className="inline-flex items-center gap-1.5 rounded bg-card px-2 py-0.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
                     >
                       <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" size="xs" />
-                      <span>{v.name}</span>
+                      <span>
+                        <VerifiedName slug={v.slug} name={v.name} />
+                      </span>
                     </Link>
                   ))}
                 </div>

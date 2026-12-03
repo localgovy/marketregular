@@ -564,7 +564,7 @@ export function MarketsConceptAtlas({
                           href={`/markets/${spotlightMarket.slug}`}
                           className="block text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {spotlightMarket.name}
+                          <VerifiedName slug={spotlightMarket.slug} name={spotlightMarket.name} />
                         </Link>
                         <p className="mt-0.5 text-sm text-muted-foreground">
                           {spotlightMarket.neighbourhood} · {spotlightMarket.vendorCount} vendors
@@ -597,7 +597,7 @@ export function MarketsConceptAtlas({
                                 href={`/vendors/${st.slug}`}
                                 className="font-medium text-foreground hover:text-primary hover:underline"
                               >
-                                {st.name}
+                                <VerifiedName slug={st.slug} name={st.name} />
                               </Link>
                               <span className="text-muted-foreground">· {st.itemName}</span>
                             </div>
@@ -751,7 +751,9 @@ export function MarketsConceptAtlas({
                         className="stall-chip-sm inline-flex items-center gap-1.5 bg-secondary/70 py-0.5 pr-2 pl-1 text-sm font-medium text-foreground ring-1 ring-border hover:bg-primary hover:text-primary-foreground"
                       >
                         <StallEmblem src={v.logoUrl} name={v.name} kind="vendor" size="xs" />
-                        <span>{v.name}</span>
+                        <span>
+                          <VerifiedName slug={v.slug} name={v.name} />
+                        </span>
                       </Link>
                     ))}
                   </div>

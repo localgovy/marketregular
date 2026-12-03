@@ -322,7 +322,9 @@ export function VendorConceptAtlas({
               className="inline-flex items-center gap-1.5 rounded-md bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
             >
               <BlocksMark className="size-3.5 text-primary" />
-              <span>{m.name}</span>
+              <span>
+                <VerifiedName slug={m.slug} name={m.name} />
+              </span>
             </Link>
           ))}
         </div>
@@ -476,7 +478,7 @@ export function VendorConceptAtlas({
                           href={`/markets/${activeHall.slug}`}
                           className="mt-0.5 block text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {activeHall.name}
+                          <VerifiedName slug={activeHall.slug} name={activeHall.name} />
                         </Link>
                         <p className="mt-0.5 text-sm text-muted-foreground">
                           {activeHall.neighbourhood}
@@ -845,7 +847,7 @@ export function VendorConceptAtlas({
                             : "bg-receipt text-foreground ring-1 ring-border hover:bg-secondary",
                         )}
                       >
-                        {m.name}
+                        <VerifiedName slug={m.slug} name={m.name} />
                       </button>
                     ))}
                   </div>
@@ -883,7 +885,7 @@ export function VendorConceptAtlas({
                           href={`/markets/${activeHall.slug}`}
                           className="text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
-                          {activeHall.name}
+                          <VerifiedName slug={activeHall.slug} name={activeHall.name} />
                         </Link>
                         <ListingScore
                           className="mt-0.5 text-sm"
@@ -950,7 +952,7 @@ export function VendorConceptAtlas({
                                   href={`/vendors/${fellow.slug}`}
                                   className="block text-sm font-medium text-foreground hover:text-primary hover:underline"
                                 >
-                                  {fellow.name}
+                                  <VerifiedName slug={fellow.slug} name={fellow.name} />
                                 </Link>
                                 <p className="text-sm text-muted-foreground">
                                   {fellow.aisleLabel}
@@ -994,7 +996,7 @@ export function VendorConceptAtlas({
                             activeHall?.slug === m.slug ? "text-primary" : "text-foreground",
                           )}
                         >
-                          {m.name}
+                          <VerifiedName slug={m.slug} name={m.name} />
                         </button>
                         <SessionLines hours={m.hours} fallback={m.nextOpen} />
                       </li>

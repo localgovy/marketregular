@@ -1,3 +1,7 @@
+"use client";
+
+import { useContext } from "react";
+import { ClaimedNamesContext } from "@/components/claimed-names";
 import { VerifiedMark } from "@/components/marks";
 
 const VERIFIED_SLUGS = new Set(["the-leslieville-farmers-market"]);
@@ -16,10 +20,12 @@ export function VerifiedStamp() {
 }
 
 export function VerifiedName({ slug, name }: { slug: string; name: string }) {
+  const claimed = useContext(ClaimedNamesContext);
+  const show = claimed ? claimed.has(slug) : isVerifiedListing(slug);
   return (
     <>
       {name}
-      {isVerifiedListing(slug) ? <VerifiedStamp /> : null}
+      {show ? <VerifiedStamp /> : null}
     </>
   );
 }

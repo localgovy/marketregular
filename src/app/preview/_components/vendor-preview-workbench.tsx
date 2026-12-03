@@ -10,6 +10,7 @@ import {
   CrateMark,
   TicketMark,
 } from "@/components/marks";
+import { VerifiedName } from "@/components/verified-stamp";
 import { cn } from "@/lib/utils";
 
 type VendorConceptId = "1" | "2" | "3";
@@ -182,7 +183,9 @@ export function VendorPreviewWorkbench({
                         : "bg-foreground/25 text-chalk/90 hover:bg-foreground/40 hover:text-chalk",
                     )}
                   >
-                    <span>{sample.name}</span>
+                    <span>
+                      <VerifiedName slug={sample.slug} name={sample.name} />
+                    </span>
                     <span className={isCurrent ? "ml-1 text-muted-foreground" : "ml-1 text-chalk/70"}>
                       · {sample.label}
                     </span>
