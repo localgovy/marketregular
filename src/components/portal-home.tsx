@@ -79,10 +79,7 @@ export async function PortalHome({
     return (
       <div className="mx-auto w-full max-w-5xl px-4 py-10">
         <h1>{title}</h1>
-        <p className="type-lede mt-2 mb-8 text-muted-foreground">
-          {portalCopy.lede}
-        </p>
-        <div className="grid items-start gap-10 md:grid-cols-2">
+        <div className="mt-8 grid items-start gap-10 md:grid-cols-2">
           <section>
             <h2>{portalCopy.createAccount}</h2>
             <div className="mt-4">
