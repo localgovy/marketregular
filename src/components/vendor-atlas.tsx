@@ -352,10 +352,10 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
             <Link
               key={m.slug}
               href={`/markets/${m.slug}`}
-              className="inline-flex items-center gap-1.5 rounded-md bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-card px-3 py-1.5 text-left text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary"
             >
-              <StallMark size="chip" className="text-primary" />
-              <span>{m.name}</span>
+              <StallMark size="chip" className="shrink-0 text-primary" />
+              <span className="min-w-0">{m.name}</span>
             </Link>
           ))}
         </div>
@@ -427,7 +427,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                       reviewCount={vendor.reviewCount}
                     />
                     {vendor.nextSessionSummary ? (
-                      <span className="stall-chip-sm inline-flex items-center bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">
+                      <span className="stall-chip-sm inline-flex max-w-full items-center whitespace-normal bg-board/80 px-2.5 py-0.5 text-left text-sm font-medium text-chalk">
                         {vendor.nextSessionSummary}
                       </span>
                     ) : null}
@@ -544,7 +544,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                         >
                           {activeMarket.name}
                         </Link>
-                        <p className="mt-0.5 text-sm text-muted-foreground">
+                        <p className="mt-0.5 break-words text-sm text-muted-foreground">
                           {activeMarket.neighbourhood}
                           {formatStallNote(activeMarket.stall)
                             ? ` · ${formatStallNote(activeMarket.stall)}`
@@ -766,15 +766,15 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     {groupedMenus.map(([sectionName, sectionItems]) => (
                       <div key={sectionName}>
                         <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
                             <CategoryMark
                               category={sectionCategories.get(sectionName) ?? vendor.primaryCategoryId}
                               size="heading"
                               className="shrink-0 text-primary"
                             />
-                            <h3>{sectionName}</h3>
+                            <h3 className="min-w-0">{sectionName}</h3>
                           </div>
-                          <span className="type-nums text-sm text-muted-foreground">
+                          <span className="type-nums shrink-0 text-sm text-muted-foreground">
                             {sectionItems.length} {sectionItems.length === 1 ? "item" : "items"}
                           </span>
                         </div>
@@ -926,12 +926,12 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     >
                       <div>
                         <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
                             <ProductThumb src={guide.photoUrl} category={guide.id} size="sm" />
-                            <div>
+                            <div className="min-w-0">
                               <Link
                                 href={guide.href}
-                                className="text-base font-medium text-foreground hover:text-primary hover:underline"
+                                className="block text-base font-medium text-foreground hover:text-primary hover:underline"
                               >
                                 {guide.label}
                               </Link>
@@ -942,7 +942,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                           </div>
                           <Link
                             href={guide.href}
-                            className="text-sm font-medium text-primary hover:underline"
+                            className="shrink-0 text-sm font-medium text-primary hover:underline"
                           >
                             {stallCopy.browse}
                           </Link>
@@ -975,7 +975,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
         </div>
 
         {/* Right 4 Columns: Interactive Markets & Fellow Vendors Rail */}
-        <aside className="flex flex-col gap-6 lg:sticky lg:top-[var(--header-offset)] lg:col-span-4">
+        <aside className="flex flex-col gap-6 lg:sticky lg:top-[var(--header-offset)] lg:col-span-4 lg:max-h-[calc(100svh-var(--header-offset,5rem)-1rem)] lg:overflow-y-auto lg:overscroll-contain">
           <div className="bg-card p-5 text-foreground ring-1 ring-board">
             <h3>{stallCopy.contact}</h3>
             <ListingContact
@@ -1000,12 +1000,12 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
           {markets.length > 0 ? (
             <div className="bg-card ring-1 ring-board">
               {/* Rail Header Band */}
-              <div className="flex items-center justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
-                <div className="flex items-center gap-2">
+              <div className="flex items-start justify-between gap-2 border-b border-black/15 bg-primary px-5 py-3.5 text-primary-foreground">
+                <div className="flex min-w-0 items-center gap-2">
                   <PinMark size="heading" className="shrink-0 text-primary-foreground" />
-                  <h2 className="text-xl text-primary-foreground">{stallCopy.where}</h2>
+                  <h2 className="min-w-0 text-xl text-primary-foreground">{stallCopy.where}</h2>
                 </div>
-                <span className="stall-chip-sm type-nums bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">
+                <span className="stall-chip-sm type-nums shrink-0 bg-board/80 px-2.5 py-0.5 text-sm font-medium text-chalk">
                   {markets.length} {markets.length === 1 ? stallCopy.market : stallCopy.markets}
                 </span>
               </div>
@@ -1025,7 +1025,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                           type="button"
                           onClick={() => setActiveMarketSlug(m.slug)}
                           className={cn(
-                            "cursor-pointer rounded px-2.5 py-1 text-left text-sm font-medium transition-colors",
+                            "max-w-full cursor-pointer rounded px-2.5 py-1 text-left text-sm font-medium transition-colors",
                             activeMarket?.slug === m.slug
                               ? "bg-primary text-primary-foreground"
                               : "bg-receipt text-foreground ring-1 ring-border hover:bg-secondary",
@@ -1055,8 +1055,22 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 {/* Active Market Location Card */}
                 {activeMarket ? (
                   <div className="mt-4 bg-receipt p-4 ring-1 ring-border">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-3">
+                    <div>
+                      <div className="flex items-start gap-3">
+                        <Link
+                          href={`/markets/${activeMarket.slug}`}
+                          className="block min-w-0 flex-1 text-base font-medium leading-snug text-foreground hover:text-primary hover:underline"
+                        >
+                          {activeMarket.name}
+                        </Link>
+                        <SaveButton
+                          kind="market"
+                          slug={activeMarket.slug}
+                          name={activeMarket.name}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="mt-2 flex min-w-0 items-start gap-3">
                         <StallEmblem
                           src={activeMarket.logoUrl}
                           name={activeMarket.name}
@@ -1065,19 +1079,13 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                           size="md"
                           tone="paper"
                         />
-                        <div className="min-w-0">
-                          <Link
-                            href={`/markets/${activeMarket.slug}`}
-                            className="text-base font-medium text-foreground hover:text-primary hover:underline"
-                          >
-                            {activeMarket.name}
-                          </Link>
+                        <div className="min-w-0 flex-1">
                           <ListingScore
-                            className="mt-0.5 text-sm"
+                            className="flex w-full max-w-full flex-wrap text-sm"
                             ratingAvg={activeMarket.ratingAvg}
                             reviewCount={activeMarket.reviewCount}
                           />
-                          <p className="mt-1 text-sm text-muted-foreground">
+                          <p className="mt-1 break-words text-sm text-muted-foreground">
                             <AddressLink
                               address={activeMarket.address}
                               city={activeMarket.city}
@@ -1085,18 +1093,14 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                               lat={activeMarket.lat}
                               lng={activeMarket.lng}
                             />
-                            {formatStallNote(activeMarket.stall)
-                              ? ` · ${formatStallNote(activeMarket.stall)}`
-                              : ""}
                           </p>
+                          {formatStallNote(activeMarket.stall) ? (
+                            <p className="text-sm text-muted-foreground">
+                              {formatStallNote(activeMarket.stall)}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
-                      <SaveButton
-                        kind="market"
-                        slug={activeMarket.slug}
-                        name={activeMarket.name}
-                        size="sm"
-                      />
                     </div>
 
                     <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 border-t border-dashed border-border pt-3">
@@ -1109,13 +1113,13 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     {/* Fellow Vendors at Selected Market */}
                     {activeMarket.fellowVendors.length > 0 ? (
                       <div className="mt-4 border-t border-dashed border-border pt-3.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-sm font-medium text-foreground">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <p className="min-w-0 text-sm font-medium text-foreground">
                             Fellow vendors at {activeMarket.name}
                           </p>
                           <Link
                             href={`/markets/${activeMarket.slug}`}
-                            className="text-sm font-medium text-primary hover:underline"
+                            className="shrink-0 text-sm font-medium text-primary hover:underline"
                           >
                             Full roster →
                           </Link>
@@ -1138,7 +1142,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                 <div className="min-w-0">
                                   <Link
                                     href={`/vendors/${fellow.slug}`}
-                                    className="block text-sm font-medium text-foreground hover:text-primary hover:underline"
+                                    className="block break-words text-sm font-medium text-foreground hover:text-primary hover:underline"
                                   >
                                     {fellow.name}
                                   </Link>
@@ -1182,7 +1186,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                             type="button"
                             onClick={() => setActiveMarketSlug(m.slug)}
                             className={cn(
-                              "cursor-pointer text-left font-medium hover:text-primary hover:underline",
+                              "min-w-0 cursor-pointer text-left font-medium hover:text-primary hover:underline",
                               activeMarket?.slug === m.slug ? "text-primary" : "text-foreground",
                             )}
                           >
@@ -1293,7 +1297,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                       />
                     </Link>
                     <div className="flex items-baseline justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <p className="type-kicker font-medium text-foreground">{stallCopy.menuHighlights}</p>
                         <p className="text-sm text-muted-foreground">{peer.badge}</p>
                       </div>
@@ -1336,7 +1340,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 bg-card px-4 py-3 text-sm">
                   <Link
                     href={`/markets/${peer.markets[0].slug}`}
-                    className="font-medium text-foreground hover:text-primary hover:underline"
+                    className="min-w-0 font-medium text-foreground hover:text-primary hover:underline"
                   >
                     {peer.markets[0].name}
                   </Link>
@@ -1379,12 +1383,12 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               >
                 <div>
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <ProductThumb src={guide.photoUrl} category={guide.id} size="sm" />
-                      <div>
+                      <div className="min-w-0">
                         <Link
                           href={guide.href}
-                          className="text-base font-medium text-foreground hover:text-primary hover:underline"
+                          className="block text-base font-medium text-foreground hover:text-primary hover:underline"
                         >
                           {guide.label}
                         </Link>
@@ -1402,7 +1406,7 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                     </div>
                     <Link
                       href={guide.href}
-                      className="text-sm font-medium text-primary hover:underline"
+                      className="shrink-0 text-sm font-medium text-primary hover:underline"
                     >
                       {stallCopy.browse}
                     </Link>
