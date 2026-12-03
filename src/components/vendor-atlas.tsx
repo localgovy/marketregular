@@ -976,6 +976,27 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
 
         {/* Right 4 Columns: Interactive Markets & Fellow Vendors Rail */}
         <aside className="flex flex-col gap-6 lg:sticky lg:top-[var(--header-offset)] lg:col-span-4">
+          <div className="bg-card p-5 text-foreground ring-1 ring-board">
+            <h3>{stallCopy.contact}</h3>
+            <ListingContact
+              phone={vendor.contact.phone}
+              email={vendor.contact.email}
+              heading={false}
+            />
+            <ListingWebsite href={vendor.contact.website} />
+            <ListingInstagram href={vendor.contact.instagram} />
+            <ListingTiktok href={vendor.contact.tiktok} />
+            <ListingFacebook href={vendor.contact.facebook} />
+            {vendor.tags.length > 0 ? (
+              <div className="mt-4 border-t border-dashed border-border pt-4">
+                <p className="mb-2 text-sm font-medium text-muted-foreground">
+                  {stallCopy.specialties}
+                </p>
+                <TagList tags={vendor.tags} />
+              </div>
+            ) : null}
+          </div>
+
           {markets.length > 0 ? (
             <div className="bg-card ring-1 ring-board">
               {/* Rail Header Band */}
@@ -1176,27 +1197,6 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               </div>
             </div>
           ) : null}
-
-          <div className="bg-card p-5 text-foreground ring-1 ring-board">
-            <h3>{stallCopy.contact}</h3>
-            <ListingContact
-              phone={vendor.contact.phone}
-              email={vendor.contact.email}
-              heading={false}
-            />
-            <ListingWebsite href={vendor.contact.website} />
-            <ListingInstagram href={vendor.contact.instagram} />
-            <ListingTiktok href={vendor.contact.tiktok} />
-            <ListingFacebook href={vendor.contact.facebook} />
-            {vendor.tags.length > 0 ? (
-              <div className="mt-4 border-t border-dashed border-border pt-4">
-                <p className="mb-2 text-sm font-medium text-muted-foreground">
-                  {stallCopy.specialties}
-                </p>
-                <TagList tags={vendor.tags} />
-              </div>
-            ) : null}
-          </div>
 
           <div id="account">
             <ListingPortalCta kind="vendor" listingId={vendor.id} taken={vendor.claimed} />
