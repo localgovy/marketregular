@@ -10,7 +10,8 @@ const SAVE_ERROR = "Could not save that request.";
 
 /**
  * Persist through the signed-in client. Only the request that actually changes
- * a row may send a notice; concurrent inserts use the one-pending-row index.
+ * a row may send a notice. The insert also checks callback history under a
+ * database lock in case an admin made a decision after the initial read.
  */
 export async function savePortalApplication(
   supabase: SupabaseClient,
@@ -92,13 +93,15 @@ export async function savePortalApplication(
           .eq("updated_at", pending.updated_at)
           .select("id")
           .maybeSingle()
-      : await supabase
-          .from("portal_applications")
-          .insert({ user_id: userId, kind, ...fields })
-          .select("id")
-          .single();
+      : await supabase.rpc("insert_portal_application", {
+          p_kind: kind,
+          p_request_id: requestId,
+          p_organization_name: organizationName,
+          p_automatic: automatic,
+        });
 
     if (write.data) return { changed: true, error: null };
+    if (!pending && automatic && !write.error) return unchanged;
     if (write.error && write.error.code !== "23505") {
       // The insert rate trigger can run before uniqueness is checked.
       const matching = await readMatching(!automatic);

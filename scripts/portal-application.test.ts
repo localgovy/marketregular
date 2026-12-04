@@ -90,6 +90,33 @@ function applicationStore(...rows: RequestRow[]) {
       fetch: async (input, init) => {
         const request = new Request(input, init);
         const url = new URL(request.url);
+        if (url.pathname === "/rest/v1/rpc/insert_portal_application") {
+          assert.equal(request.method, "POST");
+          const args = await request.json() as {
+            p_kind: string;
+            p_request_id: string | null;
+            p_organization_name: string | null;
+            p_automatic: boolean;
+          };
+          const fields = {
+            user_id: organizationRequest.userId,
+            kind: args.p_kind,
+            requested_target_id: args.p_request_id,
+            organization_name: args.p_organization_name,
+          };
+          const sameKind = rows.filter((row) => row.user_id === fields.user_id && row.kind === fields.kind);
+          const pending = sameKind.some((row) => row.status === "pending");
+          if (args.p_automatic && (pending || sameKind.some((row) =>
+            row.requested_target_id === fields.requested_target_id &&
+            row.organization_name === fields.organization_name,
+          ))) return Response.json(null);
+          if (pending) {
+            return Response.json({ code: "23505", message: "one pending request" }, { status: 409 });
+          }
+          const row = { ...fields, id: `row-${rows.length + 1}`, status: "pending" as const, updated_at: String(++writes) };
+          rows.push(row);
+          return Response.json(row.id);
+        }
         assert.equal(url.pathname, "/rest/v1/portal_applications");
         const filters = [...url.searchParams].filter(([key]) => key !== "select" && key !== "limit");
         const matches = (row: RequestRow) =>
@@ -104,14 +131,6 @@ function applicationStore(...rows: RequestRow[]) {
           return Response.json(url.searchParams.has("limit") ? found.slice(0, 1) : found);
         }
         const fields = await request.json() as RequestRow;
-        if (request.method === "POST") {
-          if (rows.some((row) => row.user_id === fields.user_id && row.kind === fields.kind && row.status === "pending")) {
-            return Response.json({ code: "23505", message: "one pending request" }, { status: 409 });
-          }
-          const row = { ...fields, id: `row-${rows.length + 1}`, status: "pending" as const, updated_at: String(++writes) };
-          rows.push(row);
-          return Response.json({ id: row.id }, { status: 201 });
-        }
         assert.equal(request.method, "PATCH");
         assert.equal(url.searchParams.get("status"), "eq.pending");
         const candidates = rows.filter(matches);
@@ -199,6 +218,17 @@ test("settled callbacks are no-ops, but a rejected applicant can explicitly appl
     }
     assert.deepEqual(existing, existingRequest(status));
   }
+});
+
+test("a callback does not reopen a request filed and decided while it was preparing to write", async () => {
+  const store = applicationStore();
+  const result = await savePortalApplication(store.supabase, { ...organizationRequest, automatic: true }, async () => {
+    store.rows.push(existingRequest("rejected"));
+    return null;
+  });
+  assert.deepEqual(result, { changed: false, error: null });
+  assert.deepEqual(store.rows, [existingRequest("rejected")]);
+  assert.equal(store.writes(), 0);
 });
 
 test("a decision during form preparation cannot resurrect the decided request", async () => {

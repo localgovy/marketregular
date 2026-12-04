@@ -214,3 +214,52 @@ $fn$;
 
 revoke all on function public.create_and_assign_vendor_application(uuid) from public, anon, authenticated;
 grant execute on function public.create_and_assign_vendor_application(uuid) to service_role;
+
+-- Keep the automatic signup history check in the same transaction as the
+-- insert. A pending-only unique index cannot catch a replay after a decision.
+create or replace function public.insert_portal_application(
+  p_kind public.claim_target,
+  p_request_id uuid,
+  p_organization_name text,
+  p_automatic boolean
+) returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $fn$
+declare
+  v_user_id uuid := auth.uid();
+  v_id uuid;
+begin
+  if v_user_id is null or p_kind is null then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  -- Serialize inserts from the callback and explicit form for this user/kind.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('portal-application:' || v_user_id::text || ':' || p_kind::text, 0)
+  );
+  if p_automatic and exists (
+    select 1 from public.portal_applications a
+    where a.user_id = v_user_id and a.kind = p_kind
+      and (
+        a.status = 'pending'
+        or (p_request_id is not null and a.requested_target_id = p_request_id)
+        or (p_request_id is null and a.requested_target_id is null
+          and a.organization_name = pg_catalog.btrim(p_organization_name))
+      )
+  ) then
+    return null;
+  end if;
+
+  insert into public.portal_applications (user_id, kind, requested_target_id, organization_name)
+  values (v_user_id, p_kind, p_request_id, p_organization_name)
+  returning id into v_id;
+  return v_id;
+end;
+$fn$;
+
+revoke all on function public.insert_portal_application(public.claim_target, uuid, text, boolean)
+  from public, anon, service_role;
+grant execute on function public.insert_portal_application(public.claim_target, uuid, text, boolean)
+  to authenticated;

@@ -76,9 +76,12 @@ async function portalUser(supabase: SupabaseClient, expectedId?: string) {
   return user && (!expectedId || user.id === expectedId) ? user : null;
 }
 
-export async function filePortalApplication(input: PortalApplicationInput): Promise<PortalApplicationResult> {
+export async function filePortalApplication(
+  input: PortalApplicationInput,
+  source: "form" | "signup" = "form",
+): Promise<PortalApplicationResult> {
   const user = await portalUser(input.supabase);
-  return user ? fileForUser(input, user, false) : { error: SIGN_IN_FIRST };
+  return user ? fileForUser(input, user, source === "signup") : { error: SIGN_IN_FIRST };
 }
 
 async function fileForUser(

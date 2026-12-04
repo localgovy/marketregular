@@ -264,7 +264,7 @@ export async function signUpForPortal(formData: FormData) {
       kind,
       requestId,
       organizationName: organization,
-    });
+    }, "signup");
     if (filed.error) return { error: filed.error };
     const jar = await cookies();
     jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));

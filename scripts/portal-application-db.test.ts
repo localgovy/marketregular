@@ -536,3 +536,49 @@ test("a listing someone else already runs cannot be requested", async () => {
   const rows = await db.query("select id from public.portal_applications");
   assert.equal(rows.rows.length, 0);
 });
+
+test("the authenticated insert RPC does not reopen a decided signup but allows an explicit reapplication", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await seed(db);
+  await db.exec(`
+    grant usage on schema auth to authenticated;
+    grant select on auth.session to authenticated;
+    grant select (id, user_id, kind, requested_target_id, organization_name, status)
+      on public.portal_applications to authenticated;
+    grant insert (user_id, kind, requested_target_id, organization_name)
+      on public.portal_applications to authenticated;
+    alter table public.portal_applications enable row level security;
+    create policy read_own on public.portal_applications for select to authenticated using (auth.uid() = user_id);
+    create policy insert_own on public.portal_applications for insert to authenticated
+      with check (auth.uid() = user_id and status = 'pending');
+  `);
+  const privilege = await db.query<{ allowed: boolean }>(`
+    select has_function_privilege('anon', 'public.insert_portal_application(public.claim_target,uuid,text,boolean)', 'execute') as allowed
+  `);
+  assert.equal(privilege.rows[0]?.allowed, false);
+  const submit = async (automatic: boolean) => {
+    const result = await db.query<{ id: string | null }>(
+      `select public.insert_portal_application('vendor', null, ' River Fruit ', $1) as id`,
+      [automatic],
+    );
+    return result.rows[0]?.id;
+  };
+  await setAuth(db, "authenticated", OWNER);
+  await db.exec("set role authenticated");
+  const first = await submit(true);
+  assert.ok(first);
+  assert.equal(await submit(true), null);
+  await db.exec("reset role");
+  await setAuth(db, "service_role", null);
+  await db.query("select public.reject_portal_application($1)", [first]);
+  await setAuth(db, "authenticated", OWNER);
+  await db.exec("set role authenticated");
+  assert.equal(await submit(true), null);
+  const second = await submit(false);
+  assert.ok(second && second !== first);
+  assert.equal(await submit(true), null);
+  await db.exec("reset role");
+  assert.equal((await application(db, first))?.status, "rejected");
+  assert.equal((await application(db, second))?.status, "pending");
+});
