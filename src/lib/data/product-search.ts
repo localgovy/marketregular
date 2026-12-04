@@ -3,6 +3,7 @@ import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG } from "@/lib/director
 import { cache } from "react";
 import { listMarkets, listSchedules, listStalls, listVendors } from "@/lib/data/catalog";
 import { requireBuildSnapshot } from "@/lib/data/build-snapshot";
+import { findMatchKeys, findMenuInScope } from "@/lib/find-indexing";
 import {
   FIND_MENU_PAGE,
   FIND_MENU_PAGE_CAP,
@@ -27,11 +28,7 @@ import { isInjectionProbe } from "@/lib/injection-probe";
 import { foldSearchText } from "@/lib/search-text";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
-import {
-  categoriesForFindScope,
-  PET_FOOD_CATEGORY,
-  type FindClassifierScope,
-} from "@/lib/product-categories";
+import type { FindClassifierScope } from "@/lib/product-categories";
 import type { MarketSchedule } from "@/types/database";
 
 export {
@@ -119,15 +116,6 @@ export function normalizeSearchQuery(q: string) {
 const MENU_FIND_SELECT = "id, name, product_category, product_slug, price_cents, vendor_id";
 const MENU_FIND_PHOTO_SELECT = `${MENU_FIND_SELECT}, image_url`;
 
-function inFindScope(
-  row: MenuRow,
-  scope: { categories: readonly string[]; includeNull: boolean },
-) {
-  if (row.product_category === PET_FOOD_CATEGORY) return false;
-  if (row.product_category == null) return scope.includeNull;
-  return scope.categories.includes(row.product_category);
-}
-
 /**
  * One product page, not the whole catalogue.
  * A shared index of every find slug kept each render running until the
@@ -164,8 +152,7 @@ function rememberFindMenus(key: string, rows: MenuRow[]) {
 }
 
 async function loadFindMenus(page: FindPageQuery): Promise<MenuRow[]> {
-  const slugs = [...new Set(page.matchSlugs)].filter(Boolean).sort();
-  const classifiers = [...new Set(page.matchClassifiers ?? [])].filter(Boolean).sort();
+  const { slugs, classifiers } = findMatchKeys(page);
   if (!slugs.length && !classifiers.length) return [];
   const slugKey = slugs.join("\n");
   const classifierKey = classifiers.join("\n");
@@ -292,7 +279,6 @@ export const listFindVendors = cache(async function listFindVendors(
   page: FindPageQuery,
   now = new Date(),
 ): Promise<FindVendor[]> {
-  const scope = categoriesForFindScope(page.classifierScope);
   const [menuRows, vendors, stalls, markets, schedules] = await Promise.all([
     loadFindMenus(page),
     listVendors(),
@@ -300,7 +286,7 @@ export const listFindVendors = cache(async function listFindVendors(
     listMarkets(),
     listSchedules(),
   ]);
-  const menus = dedupeMenus(menuRows).filter((row) => inFindScope(row, scope));
+  const menus = dedupeMenus(menuRows).filter(findMenuInScope(page.classifierScope));
   const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]));
   const schedulesByMarket = new Map<string, MarketSchedule[]>();
   for (const row of schedules) {
@@ -318,7 +304,6 @@ export const listFindVendors = cache(async function listFindVendors(
 
   const grouped = new Map<string, FindVendor>();
   for (const menu of menus) {
-    if (menu.product_category === PET_FOOD_CATEGORY) continue;
     const vendor = vendorById.get(menu.vendor_id);
     const vendorStalls = stallsByVendor.get(menu.vendor_id);
     if (!vendor || !vendorStalls?.length) continue;

@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
-import { SITE_TITLE } from "@/content/site-copy";
+import { copyText, siteCopy } from "@/content/site-copy";
 import { CLAIM_INBOX, SITE_NAME, SITE_URL, SITE_LOGO, SITE_OG, WEEKDAYS } from "@/lib/constants";
 import { LAUNCH_CITY, LAUNCH_REGION_NAME, LAUNCH_TZ } from "@/lib/launch";
 import { listingScore } from "@/lib/listing-score";
 import { externalHref, listingEmail, socialProfileHref } from "@/lib/format";
 import type { Market, MarketSchedule, MenuItem, Vendor } from "@/types/database";
 
-export const SITE_DESCRIPTION =
-  "Toronto farmers' markets and the vendors that work them: what's open today, this week's hours, addresses, maps, menus and reviews across the GTA.";
+export const SITE_DESCRIPTION = copyText(siteCopy["/"].description);
 
 const FOOD_TAGS = new Set(["prepared-food", "bakery", "coffee"]);
 
@@ -96,7 +95,6 @@ export function websiteJsonLd() {
         "@id": `${SITE_URL}/#website`,
         url: SITE_URL,
         name: SITE_NAME,
-        alternateName: SITE_TITLE,
         description: SITE_DESCRIPTION,
         inLanguage: "en-CA",
         publisher: { "@id": `${SITE_URL}/#org` },

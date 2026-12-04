@@ -14,7 +14,6 @@ import type {
 } from "@/lib/home-atlas-data";
 import { useNow } from "@/lib/use-now";
 import { AddressLink } from "@/components/address-link";
-import { CyclingPhrase } from "@/components/cycling-phrase";
 import { useGeo } from "@/components/geo-provider";
 import { Hours } from "@/components/hours";
 import { ListingScore } from "@/components/listing-score";
@@ -48,11 +47,9 @@ import { SEARCH_LABEL, SEARCH_PLACEHOLDER, copyText, siteCopy } from "@/content/
 import { WEEKDAYS } from "@/lib/constants";
 import { marketsHref, tagLabel } from "@/lib/find-paths";
 import { formatPrice } from "@/lib/format";
-import { LAUNCH_CITY } from "@/lib/launch";
 import { cn } from "@/lib/utils";
 
 const home = siteCopy["/"];
-const HOME_TITLE_PHRASES = home.titlePhrases;
 
 const AISLE_GUIDE_CHIP_INITIAL = 6;
 const PLACE_CARD_INITIAL = 6;
@@ -1310,9 +1307,7 @@ export function HomeAtlas({ data: source }: { data: HomeAtlasSource }) {
         <header id="find" className="border-b-2 border-board pb-6">
           <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-7">
-              <h1>
-                {LAUNCH_CITY} <CyclingPhrase phrases={HOME_TITLE_PHRASES} />
-              </h1>
+              <h1>{copyText(home.heading)}</h1>
               <p className="type-lede mt-3 max-w-2xl text-muted-foreground">
                 {home.ledeBefore}{" "}
                 <span className="font-medium text-foreground underline decoration-board decoration-[0.2em] underline-offset-[0.22em] [text-decoration-skip-ink:none]">

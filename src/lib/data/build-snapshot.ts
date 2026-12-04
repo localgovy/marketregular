@@ -9,7 +9,7 @@ import { publishedMenuSelectMissingSections } from "@/lib/menu-sections";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createPublicSupabaseClient } from "@/lib/supabase/public";
 import {
-  filterFindMenus,
+  indexFindMenus,
   LISTING_REVIEW_CAP,
   MARKET_POST_CAP,
   postsWithinCaps,
@@ -639,6 +639,7 @@ function indexSnapshot(file: SnapshotFile): BuildSnapshot {
     claimedById.set(`${listing.kind}:${listing.id}`, listing.claimed);
   }
   const emptyContact = { phone: null, email: null };
+  const findMenus = indexFindMenus(file.menus, file.assignments);
 
   return {
     contact(kind, slug) {
@@ -701,9 +702,7 @@ function indexSnapshot(file: SnapshotFile): BuildSnapshot {
         file.markets,
       );
     },
-    findMenus(slugs, classifiers) {
-      return filterFindMenus(file.menus, file.assignments, slugs, classifiers);
-    },
+    findMenus,
     records() {
       return {
         markets: file.markets,

@@ -62,6 +62,7 @@ test("sitemap drops redirect sources and keeps the live slug", () => {
   const paths = publicSitemapEntries({
     markets: [{ slug: "yzd-farmers-market" }, { slug: "wychwood-barns" }],
     vendors: [{ slug: "clement-s-poultry" }, { slug: "clement-poultry" }, { slug: "hooked" }],
+    findSlugs: [],
     posts: [],
   }).map((entry) => entry.path);
   assert.equal(paths.includes("/markets/yzd-farmers-market"), false);
