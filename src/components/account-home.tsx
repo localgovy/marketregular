@@ -38,6 +38,7 @@ import type { AccountPost } from "@/lib/data/account";
 import type { Saves } from "@/lib/saves";
 import { formatTorontoStamp, fulfillmentLabel, orderStatusLabel } from "@/lib/selling";
 import { formatPrice } from "@/lib/format";
+import { portalApplicationNext } from "@/lib/portal-application";
 
 function marketFromPost(markets: AccountPost["markets"]) {
   if (
@@ -53,12 +54,6 @@ function marketFromPost(markets: AccountPost["markets"]) {
   return null;
 }
 
-function applicationStatus(status: PortalApplication["status"]) {
-  if (status === "approved") return "Approved";
-  if (status === "rejected") return "Turned down";
-  return "Waiting";
-}
-
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "R";
@@ -69,6 +64,8 @@ function initials(name: string) {
 export function AccountHome({
   profile,
   email,
+  hasPassword,
+  recentSignIn,
   markets,
   vendors,
   nextHours,
@@ -92,6 +89,8 @@ export function AccountHome({
 }: {
   profile: Profile;
   email: string | null;
+  hasPassword: boolean;
+  recentSignIn: boolean;
   markets: Market[];
   vendors: Vendor[];
   nextHours: Record<string, string>;
@@ -154,6 +153,10 @@ export function AccountHome({
       href: published?.href ?? null,
     });
   }
+  const ownedIds = {
+    vendor: new Set(ownedStalls.map(({ id }) => id)),
+    market: new Set(ownedMarkets.map(({ id }) => id)),
+  };
 
   return (
     <div>
@@ -167,6 +170,11 @@ export function AccountHome({
             <p className="type-lede mt-2 text-muted-foreground">
               {copyText(siteCopy["/account"].lede)}
             </p>
+            <nav aria-label="Account sections" className="mt-4 flex flex-wrap gap-2">
+              <Link href="#saved" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-secondary">Saved items</Link>
+              <Link href="#portals" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-secondary">Listings &amp; requests</Link>
+              <Link href="#plate" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-secondary">Account settings</Link>
+            </nav>
           </header>
 
           <section>
@@ -426,7 +434,7 @@ export function AccountHome({
                 href="/account/password"
                 className="text-sm font-medium text-primary-foreground underline underline-offset-4"
               >
-                Password
+                {hasPassword ? "Change password" : "Set a password"}
               </Link>
               {profile.role === "admin" ? (
                 <Link
@@ -436,6 +444,9 @@ export function AccountHome({
                   Admin
                 </Link>
               ) : null}
+              <Link href="#delete" className="text-sm font-medium text-primary-foreground underline underline-offset-4">
+                Delete account
+              </Link>
             </div>
             <SignOutForm className="mt-4">
               <Button
@@ -466,14 +477,13 @@ export function AccountHome({
             </HomePanel>
           ) : null}
 
-          {applications.length || ownedStalls.length || ownedMarkets.length || portalUnavailable ? (
-            <HomePanel
+          <HomePanel
               id="portals"
               tone="back"
               icon={KeyMark}
               kicker="Listings"
-              title="Portals"
-              how="Vendor and market accounts, and the listing we assign."
+              title="Listings & requests"
+              how="Manage your listings or check a request using this account."
             >
               {portalUnavailable ? <p className="mb-3 text-base text-muted-foreground">{portalUnavailable}</p> : null}
               {ownedMarkets.length || ownedStalls.length ? (
@@ -511,6 +521,7 @@ export function AccountHome({
                     listing?.name ||
                     application.organization_name ||
                     (application.kind === "market" ? "Market account" : "Vendor account");
+                  const next = portalApplicationNext(application, ownedIds[application.kind]);
                   return (
                     <li
                       key={application.id}
@@ -524,27 +535,21 @@ export function AccountHome({
                         <span className="min-w-0 font-medium">{name}</span>
                       )}
                       <span className="flex shrink-0 flex-col items-end gap-1 text-sm text-muted-foreground">
-                        <span>{applicationStatus(application.status)}</span>
-                        {application.status === "approved" && application.assigned_target_id ? (
-                          <Link
-                            href={
-                              application.kind === "market"
-                                ? `/market/${application.assigned_target_id}`
-                                : `/vendor/${application.assigned_target_id}`
-                            }
-                            className="font-medium text-foreground hover:underline"
-                          >
-                            Edit listing
-                          </Link>
-                        ) : null}
+                        <span>{next.status}</span>
+                        <Link href={next.href} className="font-medium text-foreground hover:underline">
+                          {next.label}
+                        </Link>
                       </span>
                     </li>
                   );
                 })}
               </ul>
               ) : null}
-            </HomePanel>
-          ) : null}
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium">
+                <Link href="/vendor" className="underline underline-offset-4">Vendor portal</Link>
+                <Link href="/market" className="underline underline-offset-4">Market portal</Link>
+              </div>
+          </HomePanel>
 
           <HomePanel
             id="delete"
@@ -554,7 +559,7 @@ export function AccountHome({
             title="Delete account"
             how="Removes your sign-in, saved list, reviews, and portal requests. It cannot be undone."
           >
-            <DeleteAccountForm />
+            <DeleteAccountForm hasPassword={hasPassword} recentSignIn={recentSignIn} />
           </HomePanel>
         </aside>
       </div>

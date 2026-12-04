@@ -12,8 +12,9 @@ import {
 import {
   PORTAL_ORG_COOKIE,
   PORTAL_SIGNUP_META,
-  encodePortalOrgCookie,
   portalOrgCookieOptions,
+  portalRequestFromPath,
+  portalSignupDestination,
   readPortalSignupIntent,
   type PortalSignupIntent,
 } from "@/lib/portal-application";
@@ -81,7 +82,13 @@ export async function filePortalApplication(
   source: "form" | "signup" = "form",
 ): Promise<PortalApplicationResult> {
   const user = await portalUser(input.supabase);
-  return user ? fileForUser(input, user, source === "signup") : { error: SIGN_IN_FIRST };
+  if (!user) return { error: SIGN_IN_FIRST };
+  const filed = await fileForUser(input, user, source === "signup");
+  if (source === "form" && !filed.error && readPortalSignupIntent(user.app_metadata)?.kind === input.kind) {
+    // The user's explicit retry supersedes the older automatic signup intent.
+    await clearPortalIntent(user.id).catch(() => console.error("auth.portalSignup: could not clear intent"));
+  }
+  return filed;
 }
 
 async function fileForUser(
@@ -168,7 +175,7 @@ async function fileForUser(
 
   const jar = await cookies();
   jar.set(PORTAL_ORG_COOKIE, "", { ...portalOrgCookieOptions(), maxAge: 0 });
-  return { error: null, message: "Thanks. We'll email you when the listing is assigned." };
+  return { error: null, message: "Request received. Check this portal for updates." };
 }
 
 async function clearPortalIntent(userId: string) {
@@ -182,22 +189,20 @@ async function clearPortalIntent(userId: string) {
 
 /** Files the request stored at signup, once, from whichever confirm path created the session. */
 export async function completePortalSignup(supabase: SupabaseClient, user: User) {
-  if (!readPortalSignupIntent(user.app_metadata)) return;
+  const savedIntent = readPortalSignupIntent(user.app_metadata);
+  if (!savedIntent) return null;
   const fresh = await portalUser(supabase, user.id);
-  if (!fresh) return;
+  if (!fresh) return { intent: savedIntent, failed: true };
   // An earlier callback may already have consumed the intent in this session.
   const intent = readPortalSignupIntent(fresh.app_metadata);
-  if (!intent) return;
+  if (!intent) return { intent: savedIntent, failed: false };
   const filed = await fileForUser({ supabase, ...intent }, fresh, true);
   if (!filed.error) {
     await clearPortalIntent(user.id);
-    return;
+    return { intent, failed: false };
   }
   console.error("auth.portalSignup", filed.error);
-  if (intent.organizationName) {
-    const jar = await cookies();
-    jar.set(PORTAL_ORG_COOKIE, encodePortalOrgCookie(intent.organizationName), portalOrgCookieOptions());
-  }
+  return { intent, failed: true };
 }
 
 /** Files a listing request carried on the sign-in next path. */
@@ -207,9 +212,38 @@ export async function fileRequestedListing(
   kind: "vendor" | "market",
   requestId: string | null,
 ) {
-  if (!requestId) return;
+  if (!requestId) return false;
   const fresh = await portalUser(supabase, user.id);
-  if (!fresh) return;
+  if (!fresh) return true;
   const filed = await fileForUser({ supabase, kind, requestId, organizationName: null }, fresh, true);
   if (filed.error) console.error("auth.portalSignup", filed.error);
+  return Boolean(filed.error);
+}
+
+/** Both verified email and Google sign-in can finish a signup without granting ownership. */
+export async function finishPortalAuth(
+  supabase: SupabaseClient,
+  user: User,
+  next: string,
+  preferSignupDestination = false,
+) {
+  const listing = portalRequestFromPath(next);
+  const signup = readPortalSignupIntent(user.app_metadata);
+  if (!listing && !signup) return next;
+  try {
+    const completed = await completePortalSignup(supabase, user);
+    if (completed && (completed.failed || preferSignupDestination)) {
+      return portalSignupDestination(completed.intent, completed.failed);
+    }
+    if (listing && !(completed?.intent.kind === listing.kind && completed.intent.requestId === listing.requestId)) {
+      if (await fileRequestedListing(supabase, user, listing.kind, listing.requestId)) {
+        return portalSignupDestination(listing, true);
+      }
+    }
+    return next;
+  } catch (error) {
+    console.error("auth.portalSignup", error instanceof Error ? error.message : "file");
+    const intent = signup ?? listing;
+    return intent ? portalSignupDestination(intent, true) : next;
+  }
 }

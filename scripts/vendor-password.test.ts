@@ -5,8 +5,18 @@ import {
   canChangePassword,
   mustSetPassword,
   passwordChangeAllowed,
+  recentlySignedIn,
   recoveryMatchesUser,
 } from "../src/lib/password-gate.ts";
+import {
+  authEmailCallbackUrl,
+  authEmailNextPath,
+  passwordChangeHref,
+  passwordResetHref,
+  safePath,
+} from "../src/lib/auth-redirect.ts";
+import { signedInDestination } from "../src/lib/signed-in-destination.ts";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import {
   alignIssuedPassword,
   CHOSEN_PASSWORD_MARKER,
@@ -121,4 +131,51 @@ test("the first sign-in can only open the new-password page", () => {
   assert.equal(passwordChangeAllowed("/vendor"), false);
   assert.equal(passwordChangeAllowed("/account"), false);
   assert.equal(passwordChangeAllowed("/privacy"), false);
+});
+
+test("email links can carry the return path into a fresh browser without a cookie", () => {
+  const origin = "https://www.marketregular.com";
+  const next = "/markets?q=peas%20%26%20beans&weekday=6#results";
+  const callback = authEmailCallbackUrl(origin, next, true);
+  const emailLink = new URL("/auth/confirm", origin);
+  emailLink.searchParams.set("redirect_to", callback);
+  assert.equal(authEmailNextPath(emailLink.searchParams.get("redirect_to")), next);
+  assert.equal(new URL(callback).searchParams.get("flow"), "recovery");
+  assert.equal(new URL(passwordChangeHref(next), origin).searchParams.get("next"), next);
+  assert.equal(new URL(passwordResetHref(next), origin).searchParams.get("next"), next);
+});
+
+test("auth return paths preserve encoded values and avoid auth loops", () => {
+  assert.equal(safePath("/market?request=55555555-5555-4555-8555-555555555555"), "/market?request=55555555-5555-4555-8555-555555555555");
+  assert.equal(safePath("/products?q=a%26b%25"), "/products?q=a%26b%25");
+  assert.equal(safePath("/account#delete"), "/account#delete");
+  for (const path of ["/login/", "/saved/../signup", "/auth/callback", "https://example.test", "//example.test"]) {
+    assert.equal(safePath(path), "/account");
+  }
+  assert.equal(authEmailNextPath("https://example.test/auth/callback?next=/saved"), null);
+  assert.equal(authEmailNextPath("https://www.marketregular.com/auth/callback?next=//example.test"), "/account");
+  assert.equal(passwordChangeHref("/account/password"), "/account/password");
+});
+
+test("passwordless account settings recognize the actual recent sign-in window", () => {
+  const now = Date.parse("2026-12-04T12:40:00Z");
+  assert.equal(recentlySignedIn({ last_sign_in_at: "2026-12-04T12:30:01Z" }, now), true);
+  assert.equal(recentlySignedIn({ last_sign_in_at: "2026-12-04T12:30:00Z" }, now), false);
+  assert.equal(recentlySignedIn({ last_sign_in_at: "2026-12-04T12:40:01Z" }, now), false);
+  assert.equal(recentlySignedIn({}, now), false);
+});
+
+test("post-auth redirects choose the gate directly and keep the query and fragment", async () => {
+  const shopper = { app_metadata: {} } as User;
+  const forced = { app_metadata: { must_set_password: true } } as User;
+  const next = "/saved?ref=signup#saved-content";
+  const client = {
+    rpc: async (name: string) => ({
+      data: name === "my_profile" ? { id: "fixture-shopper", role: "user", onboarded_at: null } : false,
+      error: null,
+    }),
+  } as unknown as SupabaseClient;
+  assert.equal(await signedInDestination(client, shopper, next), `/onboarding?next=${encodeURIComponent(next)}`);
+  assert.equal(await signedInDestination(client, forced, next), `/account/password?next=${encodeURIComponent(next)}`);
+  assert.equal(await signedInDestination(client, shopper, "/vendor?error=request#request"), "/vendor?error=request#request");
 });

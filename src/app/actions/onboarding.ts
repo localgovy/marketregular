@@ -46,31 +46,28 @@ export async function completeOnboarding(formData: FormData) {
   const next = safePath(formData.get("next"));
   const username = normalizeUsername(String(formData.get("username") ?? ""));
   const formatError = usernameError(username);
-  if (formatError) return { error: formatError };
+  if (formatError) return { error: formatError, field: "handle" as const };
 
   const slugs = ["favorite_0", "favorite_1", "favorite_2"]
     .map((key) => String(formData.get(key) ?? "").trim())
     .filter(Boolean);
   if (slugs.length !== 3 || new Set(slugs).size !== 3) {
-    return { error: "Pick three different markets." };
+    return { error: "Pick three different markets.", field: "markets" as const };
   }
-  if (!slugs.every(validSlug)) return { error: "Those markets are not valid." };
+  if (!slugs.every(validSlug)) return { error: "Those markets are not valid.", field: "markets" as const };
 
   const markets = await listMarkets();
   const published = new Set(markets.map((market) => market.slug));
   if (slugs.some((slug) => !published.has(slug))) {
-    return { error: "Pick three markets from the list." };
+    return {
+      error: "A market you picked is no longer available. Choose a replacement.",
+      field: "markets" as const,
+      unavailable: slugs.filter((slug) => !published.has(slug)),
+    };
   }
 
   const taken = await usernameAvailable(username);
-  if (!taken.available) return { error: taken.error ?? "That handle is taken." };
-
-  const rows = slugs.map((slug) => ({ user_id: user.id, kind: "market" as const, slug }));
-  const { error: saveError } = await supabase.from("saves").upsert(rows, {
-    onConflict: "user_id,kind,slug",
-    ignoreDuplicates: true,
-  });
-  if (saveError) return { error: dbPublicError(saveError, "Could not save those markets.") };
+  if (!taken.available) return { error: taken.error ?? "That handle is taken.", field: "handle" as const };
 
   const patch = {
     username,
@@ -83,7 +80,7 @@ export async function completeOnboarding(formData: FormData) {
     .select("id")
     .maybeSingle();
   if (error) {
-    if (error.code === "23505") return { error: "That handle is taken." };
+    if (error.code === "23505") return { error: "That handle is taken.", field: "handle" as const };
     return { error: dbPublicError(error, "Could not finish setting up this account.") };
   }
 
@@ -105,10 +102,17 @@ export async function completeOnboarding(formData: FormData) {
       ...patch,
     });
     if (insertError) {
-      if (insertError.code === "23505") return { error: "That handle is taken." };
+      if (insertError.code === "23505") return { error: "That handle is taken.", field: "handle" as const };
       return { error: dbPublicError(insertError, "Could not finish setting up this account.") };
     }
   }
+
+  const rows = slugs.map((slug) => ({ user_id: user.id, kind: "market" as const, slug }));
+  const { error: saveError } = await supabase.from("saves").upsert(rows, {
+    onConflict: "user_id,kind,slug",
+    ignoreDuplicates: true,
+  });
+  if (saveError) return { error: dbPublicError(saveError, "Could not save those markets.") };
 
   const { data: stamped, error: stampError } = await supabase.rpc("stamp_onboarded_at");
   if (stampError || !stamped) {
@@ -142,9 +146,9 @@ export async function updateUsername(formData: FormData) {
   if (formatError) return { error: formatError };
   const taken = await usernameAvailable(username);
   if (!taken.available) return { error: taken.error ?? "That handle is taken." };
-  const { error } = await supabase.from("profiles").update({ username }).eq("id", user.id);
-  if (error) {
-    if (error.code === "23505") return { error: "That handle is taken." };
+  const { data: updated, error } = await supabase.from("profiles").update({ username }).eq("id", user.id).select("id").maybeSingle();
+  if (error || !updated) {
+    if (error?.code === "23505") return { error: "That handle is taken." };
     return { error: dbPublicError(error, "Could not save that handle.") };
   }
   revalidatePath("/account");

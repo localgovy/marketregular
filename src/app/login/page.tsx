@@ -5,9 +5,8 @@ import { safePath } from "@/lib/auth-redirect";
 import { getCurrentProfile } from "@/lib/data/catalog";
 import { loginQueryError } from "@/lib/public-error";
 import {
-  isMarketPortalPath,
   isStallCheckoutPath,
-  isVendorPortalPath,
+  onboardingExemptPath,
   onboardingHref,
   skipsShopperOnboarding,
 } from "@/lib/onboarding";
@@ -30,22 +29,21 @@ export const metadata: Metadata = pageMeta({
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; reset?: string }>;
 }) {
-  const { next: raw, error: oauthError } = await searchParams;
+  const { next: raw, error: oauthError, reset } = await searchParams;
   const next = safePath(raw);
+  const resetting = reset === "1";
   const jar = await cookies();
   const authed = jar.getAll().some((cookie) => cookieLooksLikeSupabaseAuth(cookie.name));
-  if (authed) {
+  if (authed && !resetting) {
     const [profile, session] = await Promise.all([
       getCurrentProfile(),
       createAuthedServerClient(),
     ]);
     if (profile) {
       const skip =
-        isVendorPortalPath(next) ||
-        isMarketPortalPath(next) ||
-        isStallCheckoutPath(next) ||
+        onboardingExemptPath(next.split(/[?#]/, 1)[0]) ||
         (session.supabase ? await skipsShopperOnboarding(session.supabase, profile) : false);
       redirect(skip ? next : onboardingHref(next));
     }
@@ -53,15 +51,21 @@ export default async function LoginPage({
 
   return (
     <div className="mx-auto w-full max-w-md px-4 py-10">
-      <BackButton href="/" />
-      <h1>{siteCopy["/login"].h1}</h1>
-      <p className="type-lede mt-2 mb-8 text-muted-foreground">
-        {isStallCheckoutPath(next) ? siteCopy["/login"].ledeCheckout : siteCopy["/login"].lede}
-      </p>
-      <LoginForm
-        next={next}
-        oauthError={loginQueryError(oauthError)}
-      />
+      <BackButton href={next === "/account" ? "/" : next} />
+      <h1>{resetting ? "Reset your password" : siteCopy["/login"].h1}</h1>
+      {!resetting ? (
+        <p className="type-lede mt-2 mb-8 text-muted-foreground">
+          {isStallCheckoutPath(next) ? siteCopy["/login"].ledeCheckout : siteCopy["/login"].lede}
+        </p>
+      ) : null}
+      <div className={resetting ? "mt-4" : undefined}>
+        <LoginForm
+          key={resetting ? "reset" : "sign-in"}
+          next={next}
+          oauthError={loginQueryError(oauthError)}
+          startWithReset={resetting}
+        />
+      </div>
     </div>
   );
 }

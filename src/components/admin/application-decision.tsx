@@ -95,7 +95,21 @@ export function ApplicationDecisionForm({
 }
 
 function DecisionNote({ state }: { state: ApplicationDecision | undefined }) {
-  if (state?.error) return <p className="text-sm text-destructive">{state.error}</p>;
-  if (state?.message) return <p className="text-sm text-primary">{state.message}</p>;
+  if (state?.error) return <p role="alert" className="text-sm text-destructive">{state.error}</p>;
+  if (state?.message) return <p role="status" className="text-sm text-primary">{state.message}</p>;
   return null;
+}
+
+export function ApplicationNoticeRetry({ id }: { id: string }) {
+  const [state, action, pending] = useActionState(decideApplication, undefined);
+  return (
+    <form action={action} className="grid justify-items-start gap-2">
+      <input type="hidden" name="application_id" value={id} />
+      <input type="hidden" name="intent" value="notify" />
+      <Button type="submit" variant="outline" disabled={pending}>
+        {pending ? "Sending…" : "Resend notification"}
+      </Button>
+      <DecisionNote state={state} />
+    </form>
+  );
 }

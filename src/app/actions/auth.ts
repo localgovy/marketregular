@@ -3,8 +3,11 @@
 import {
   AUTH_NEXT_COOKIE,
   PASSWORD_RECOVERY_COOKIE,
+  authEmailCallbackUrl,
   authOrigin,
+  passwordChangeHref,
   passwordRecoveryCookie,
+  passwordResetHref,
   safePath,
 } from "@/lib/auth-redirect";
 import { isBlockedBot, isHumanRequest } from "@/lib/bot-check";
@@ -17,7 +20,7 @@ import {
   signInPublicError,
   signUpPublicError,
 } from "@/lib/public-error";
-import { completePortalSignup, filePortalApplication } from "@/lib/file-portal-application";
+import { filePortalApplication, finishPortalAuth } from "@/lib/file-portal-application";
 import {
   markChosenVendorPassword,
   saveChosenVendorPassword,
@@ -33,9 +36,11 @@ import {
   portalOrgCookieOptions,
   portalRequestId,
   portalSignupRecord,
+  portalSignupDestination,
   readPortalSignupIntent,
 } from "@/lib/portal-application";
-import { canChangePassword, mustSetPassword, recoveryMatchesUser } from "@/lib/password-gate";
+import { canChangePassword, hasPasswordIdentity, mustSetPassword, recentlySignedIn, recoveryMatchesUser } from "@/lib/password-gate";
+import { signedInDestination } from "@/lib/signed-in-destination";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -45,17 +50,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import type { ClaimTarget } from "@/types/database";
-
-const STEP_UP_MS = 10 * 60 * 1000;
-
-function recentlySignedIn(user: User) {
-  const at = user.last_sign_in_at ? Date.parse(user.last_sign_in_at) : 0;
-  return Number.isFinite(at) && Date.now() - at < STEP_UP_MS;
-}
-
-function hasPasswordIdentity(user: User) {
-  return (user.identities ?? []).some((identity) => identity.provider === "email");
-}
 
 async function confirmCurrentPassword(user: User, current: string) {
   if (!user.email || !current) return false;
@@ -125,10 +119,6 @@ async function purgePostPhotos(
   return purgePrefix(admin.storage.from("post-photos"), userId);
 }
 
-function callbackUrl() {
-  return `${authOrigin()}/auth/callback`;
-}
-
 async function rememberPortalIntent(
   user: User,
   kind: ClaimTarget,
@@ -169,6 +159,11 @@ async function rememberAuthNext(next: unknown) {
   return path;
 }
 
+async function clearAuthNext() {
+  const jar = await cookies();
+  jar.set(AUTH_NEXT_COOKIE, "", { path: "/", maxAge: 0 });
+}
+
 export async function signInWithPassword(formData: FormData) {
   if (await isBlockedBot()) return { error: "Could not sign in." };
   const supabase = await createServerSupabaseClient();
@@ -178,12 +173,13 @@ export async function signInWithPassword(formData: FormData) {
   if (!credentialSizeOk(email, password)) return { error: "Email or password is not right." };
   if (!(await takeSignInSlot(email))) return { error: "Wait a bit, then try again." };
   const next = safePath(formData.get("next"));
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: signInPublicError(error) };
   const jar = await cookies();
+  await clearAuthNext();
   jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
   revalidateSignedInPages();
-  redirect(next);
+  redirect(data.user ? await signedInDestination(supabase, data.user, next) : next);
 }
 
 export async function signUpWithPassword(formData: FormData) {
@@ -205,16 +201,17 @@ export async function signUpWithPassword(formData: FormData) {
     email,
     password,
     options: {
-      emailRedirectTo: callbackUrl(),
+      emailRedirectTo: authEmailCallbackUrl(authOrigin(), next),
       data: { display_name: displayName },
     },
   });
   if (error) return signUpPublicError(error);
   if (data.session) {
     const jar = await cookies();
+    await clearAuthNext();
     jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
     revalidateSignedInPages();
-    redirect(next);
+    redirect(data.user ? await signedInDestination(supabase, data.user, next) : next);
   }
   return { error: null, message: "Check your email to confirm your account." };
 }
@@ -244,7 +241,7 @@ export async function signUpForPortal(formData: FormData) {
     email,
     password,
     options: {
-      emailRedirectTo: callbackUrl(),
+      emailRedirectTo: authEmailCallbackUrl(authOrigin(), next),
       data: { display_name: displayName },
     },
   });
@@ -265,13 +262,16 @@ export async function signUpForPortal(formData: FormData) {
       requestId,
       organizationName: organization,
     }, "signup");
-    if (filed.error) return { error: filed.error };
     const jar = await cookies();
+    await clearAuthNext();
     jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
     revalidateSignedInPages();
+    if (filed.error) redirect(portalSignupDestination({ kind, requestId }, true));
     redirect(next);
   }
-  if (data.user) await rememberPortalIntent(data.user, kind, requestId, organization);
+  if (data.user && data.user.identities?.length !== 0) {
+    await rememberPortalIntent(data.user, kind, requestId, organization);
+  }
   return { error: null, message: "Check your email to confirm your account." };
 }
 
@@ -285,9 +285,10 @@ export async function requestPasswordReset(formData: FormData) {
     return { error: null, message: "Check your email for a reset link." };
   }
   if (!(await takeResetSlot(email))) return { error: "Wait a bit, then try again." };
-  await rememberAuthNext("/account/password");
+  const next = safePath(formData.get("next"));
+  await rememberAuthNext(next);
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: callbackUrl(),
+    redirectTo: authEmailCallbackUrl(authOrigin(), next, true),
   });
   if (error && isAuthRateLimited(error)) {
     return { error: "Wait a bit, then try again." };
@@ -299,27 +300,27 @@ export async function verifyEmailOtp(formData: FormData) {
   const tokenHash = String(formData.get("token_hash") ?? "").trim();
   const type = emailOtpType(String(formData.get("type") ?? "") || null);
   const next = safePath(formData.get("next"));
-  if (!tokenHash || !type) redirect("/login?error=session");
+  const fallback = type === "recovery"
+    ? `${passwordResetHref(next)}&error=recovery`
+    : `/login?error=session&next=${encodeURIComponent(next)}`;
+  if (!tokenHash || !type) redirect(fallback);
   const supabase = await createServerSupabaseClient();
-  if (!supabase) redirect("/login?error=session");
+  if (!supabase) redirect(fallback);
   const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
   if (error) {
     console.error("auth.verifyOtp", error.code ?? "unknown");
-    const dest =
-      next !== "/account"
-        ? `/login?error=session&next=${encodeURIComponent(next)}`
-        : "/login?error=session";
-    redirect(dest);
+    redirect(fallback);
   }
+  await clearAuthNext();
+  const jar = await cookies();
   revalidateSignedInPages();
   if (type === "recovery") {
     const userId = data.user?.id;
-    if (userId) {
-      const jar = await cookies();
-      jar.set(PASSWORD_RECOVERY_COOKIE, userId, passwordRecoveryCookie(600));
-    }
-    redirect("/account/password");
+    if (!userId) redirect(fallback);
+    jar.set(PASSWORD_RECOVERY_COOKIE, userId, passwordRecoveryCookie(600));
+    redirect(passwordChangeHref(next));
   }
+  jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
   const intent = readPortalSignupIntent(data.user?.app_metadata);
   if (intent && data.user) {
     const admin = createServiceClient();
@@ -327,10 +328,10 @@ export async function verifyEmailOtp(formData: FormData) {
       const marked = await markChosenVendorPassword(admin, data.user);
       if (marked.error) console.error("auth.portalPassword", marked.error);
     }
-    await completePortalSignup(supabase, data.user);
-    redirect(portalHomePath(intent.kind, intent.requestId));
   }
-  redirect(next);
+  if (!data.user) redirect(next);
+  const destination = await finishPortalAuth(supabase, data.user, next, true);
+  redirect(await signedInDestination(supabase, data.user, destination));
 }
 
 export async function updatePassword(formData: FormData) {
@@ -343,22 +344,34 @@ export async function updatePassword(formData: FormData) {
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
   const current = String(formData.get("current_password") ?? "");
+  const next = safePath(formData.get("next"));
+  const returnTo = next.split(/[?#]/, 1)[0] === "/account/password" ? "/account" : next;
   const forced = mustSetPassword(user.app_metadata);
   const jar = await cookies();
   const recovery = recoveryMatchesUser(jar.get(PASSWORD_RECOVERY_COOKIE)?.value, user.id);
-  if (password.length < 8) return { error: "Use at least 8 characters." };
+  if (password.length < 8 || !credentialSizeOk("", password) || !credentialSizeOk("", confirm)) {
+    return { error: "Use 8 to 72 characters." };
+  }
   if (password !== confirm) return { error: "Those passwords do not match." };
   const hasPassword = hasPasswordIdentity(user);
+  let currentOk = false;
+  if (!recovery && hasPassword && user.email && current) {
+    if (!(await takeSignInSlot(user.email))) return { error: "Wait a bit, then try again." };
+    // Use the newly verified session for the update, including when Supabase
+    // requires recent authentication on an otherwise valid, older session.
+    const confirmed = await supabase.auth.signInWithPassword({ email: user.email, password: current });
+    currentOk = !confirmed.error && confirmed.data.user?.id === user.id;
+  }
   const steppedUp = canChangePassword({
     recovery,
     hasPassword,
-    currentOk: !recovery && hasPassword ? await confirmCurrentPassword(user, current) : false,
+    currentOk,
     recentSignIn: recentlySignedIn(user),
   });
   if (!steppedUp) {
     return hasPasswordIdentity(user)
       ? { error: "Enter your current password." }
-      : { error: "Sign in again, then set a password." };
+      : { error: "Sign in again, then set a password.", reauthenticate: true };
   }
   const admin = createServiceClient();
   if (forced && !admin) return { error: "Could not save that password." };
@@ -380,6 +393,7 @@ export async function updatePassword(formData: FormData) {
   if (forced) {
     await supabase.auth.refreshSession();
     await supabase.auth.signOut({ scope: "others" });
+    if (returnTo !== "/account") redirect(returnTo);
     const [{ data: ownsMarket }, { data: ownsVendor }] = await Promise.all([
       supabase.rpc("has_owned_market"),
       supabase.rpc("has_owned_vendor"),
@@ -389,14 +403,19 @@ export async function updatePassword(formData: FormData) {
     redirect("/vendor");
   }
   await supabase.auth.signOut({ scope: "others" });
-  redirect("/account");
+  redirect(await signedInDestination(supabase, user, returnTo));
 }
 
-export async function signOut() {
+export async function signOut(destination?: "password" | "delete" | "reset") {
   const supabase = await createServerSupabaseClient();
-  if (supabase) await supabase.auth.signOut();
+  if (supabase) await supabase.auth.signOut(destination ? { scope: "local" } : undefined);
   const jar = await cookies();
+  await clearAuthNext();
+  jar.set(PORTAL_ORG_COOKIE, "", { ...portalOrgCookieOptions(), maxAge: 0 });
   jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
+  if (destination === "password") redirect("/login?next=%2Faccount%2Fpassword");
+  if (destination === "delete") redirect("/login?next=%2Faccount%23delete");
+  if (destination === "reset") redirect(passwordResetHref("/account"));
   redirect("/");
 }
 
@@ -410,11 +429,13 @@ export async function updateProfile(formData: FormData) {
   const display_name = String(formData.get("display_name") ?? "").trim();
   if (display_name.length < 2) return { error: "Add the name that sits on posts." };
   if (display_name.length > 60) return { error: "Keep that name under 60 characters." };
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("profiles")
     .update({ display_name })
-    .eq("id", user.id);
-  if (error) return { error: dbPublicError(error, "Could not save that name.") };
+    .eq("id", user.id)
+    .select("id")
+    .maybeSingle();
+  if (error || !updated) return { error: dbPublicError(error, "Could not save that name.") };
   revalidatePath("/account");
   return { error: null };
 }
@@ -435,7 +456,7 @@ export async function deleteAccount(formData: FormData) {
   if (!steppedUp) {
     return hasPasswordIdentity(user)
       ? { error: "Enter your current password." }
-      : { error: "Sign in again, then delete the account." };
+      : { error: "Sign in again, then delete the account.", reauthenticate: true };
   }
   const admin = createServiceClient();
   if (!admin) return { error: "Account deletion is not configured." };

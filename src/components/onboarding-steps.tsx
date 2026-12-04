@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { completeOnboarding, usernameAvailable } from "@/app/actions/onboarding";
 import { EmailVisitButton } from "@/components/email-visit-button";
 import { HomePanel } from "@/components/home-panel";
@@ -48,6 +49,8 @@ export function OnboardingSteps({
   visitPlanEmailedAt?: string | null;
 }) {
   const [step, setStep] = useState(1);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
   const [username, setUsername] = useState("");
   const [checked, setChecked] = useState<{
     handle: string;
@@ -57,10 +60,24 @@ export function OnboardingSteps({
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState(1);
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const [state, finish, finishing] = useActionState(
-    async (_prev: { error: string } | null, formData: FormData) => {
+    async (_prev: { error: string; field?: "handle" | "markets" } | null, formData: FormData) => {
       const result = await completeOnboarding(formData);
-      if (result?.error) return { error: result.error };
+      if (result?.error) {
+        if (result.field === "handle") {
+          setChecked({ handle: normalizeUsername(String(formData.get("username"))), available: false, error: result.error });
+          setStep(1);
+        }
+        if (result.field === "markets") {
+          if (result.unavailable?.length) {
+            setPicked((current) => current.filter((slug) => !result.unavailable?.includes(slug)));
+          }
+          setStep(2);
+          setQuery("");
+        }
+        return { error: result.error, field: result.field };
+      }
       return null;
     },
     null,
@@ -70,18 +87,32 @@ export function OnboardingSteps({
   const localError = username ? usernameError(username) : "Pick a handle.";
 
   useEffect(() => {
+    if (previousStep.current !== step) {
+      previousStep.current = step;
+      heading.current?.focus();
+    }
+  }, [step]);
+
+  useEffect(() => {
     if (localError) return;
+    let active = true;
     const timer = window.setTimeout(() => {
       void usernameAvailable(normalized).then((result) => {
+        if (!active) return;
         setChecked({
           handle: normalized,
           available: result.available,
           error: result.available ? "" : (result.error ?? "That handle is taken."),
         });
+      }).catch(() => {
+        if (active) setChecked({ handle: normalized, available: false, error: "Could not check that handle. Try again." });
       });
     }, 300);
-    return () => window.clearTimeout(timer);
-  }, [localError, normalized]);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [checkAttempt, localError, normalized]);
 
   const handleOk = !localError && checked?.handle === normalized && checked.available;
   const availability = localError
@@ -90,7 +121,7 @@ export function OnboardingSteps({
       : localError
     : checked?.handle === normalized
       ? checked.available
-        ? `@${normalized} is free`
+        ? `Continue with @${normalized}`
         : checked.error
       : "Checking…";
 
@@ -102,7 +133,7 @@ export function OnboardingSteps({
       ? markets
       : markets.filter((market) => {
           const hay = fold(`${market.name} ${market.city} ${market.address}`);
-          return tokens.every((token) => hay.includes(token));
+          return chosen.has(market.slug) || tokens.every((token) => hay.includes(token));
         });
     return [...matches].sort((a, b) => {
       const aPicked = chosen.has(a.slug) ? 0 : 1;
@@ -132,7 +163,7 @@ export function OnboardingSteps({
       <p className="type-kicker text-muted-foreground">
         {copyText(siteCopy["/onboarding"].step, { step })}
       </p>
-      <h1>{title}</h1>
+      <h1 ref={heading} tabIndex={-1}>{title}</h1>
       {displayName ? (
         <p className="type-lede mt-2 text-muted-foreground">
           Posts still use {displayName}. The handle is unique.
@@ -142,6 +173,11 @@ export function OnboardingSteps({
           Pick a handle nobody else has on {email ?? "this account"}.
         </p>
       )}
+      <p className="mt-4 flex flex-wrap gap-x-3 gap-y-2 text-sm text-muted-foreground">
+        <span>Here to manage a listing?</span>
+        <Link href="/vendor" className="font-medium text-foreground underline underline-offset-4">Vendor portal</Link>
+        <Link href="/market" className="font-medium text-foreground underline underline-offset-4">Market portal</Link>
+      </p>
 
       {step === 1 ? (
         <HomePanel
@@ -150,7 +186,7 @@ export function OnboardingSteps({
           icon={AccountMark}
           kicker="On this account"
           title="Unique handle"
-          how="a–z, 0–9, underscore. 3–20 letters. This is @you, not the name on reviews."
+          how="Use 3–20 characters: letters a–z, numbers, or underscores."
         >
           <div className="grid gap-1.5">
             <Label htmlFor="username" className="text-chalk">
@@ -164,7 +200,10 @@ export function OnboardingSteps({
               autoCorrect="off"
               spellCheck={false}
               value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              onChange={(event) => {
+                if (normalizeUsername(event.target.value) !== normalized) setChecked(null);
+                setUsername(event.target.value);
+              }}
               className="border-primary-foreground/35 bg-primary-foreground text-foreground"
             />
           </div>
@@ -174,7 +213,15 @@ export function OnboardingSteps({
               @{normalized || "handle"}
             </span>
           </p>
-          {availability ? <p className="mt-1 text-sm text-chalk">{availability}</p> : null}
+          {availability ? <p role="status" className="mt-1 text-sm text-chalk">{availability}</p> : null}
+          {checked?.handle === normalized && !checked.available && checked.error.startsWith("Could not check") ? (
+            <Button type="button" variant="outline" className="mt-3" onClick={() => {
+              setChecked(null);
+              setCheckAttempt((attempt) => attempt + 1);
+            }}>
+              Check again
+            </Button>
+          ) : null}
           <Button
             type="button"
             className="mt-4 bg-primary-foreground text-primary hover:bg-chalk"
@@ -200,6 +247,7 @@ export function OnboardingSteps({
               ? "Three markets on the list. Click one to swap it."
               : `Click a market to add it. ${3 - picked.length} left.`}
           </p>
+          {state?.field === "markets" && picked.length !== 3 ? <p role="alert" className="mt-2 text-sm text-destructive">{state.error}</p> : null}
           <Label htmlFor="market-search" className="mt-3">
             Narrow the list
           </Label>
@@ -300,7 +348,7 @@ export function OnboardingSteps({
             </li>
             <li>
               <span className="font-medium">Save.</span> The chip on a market or vendor. Those three
-              markets are already on your list.
+              markets go on your saved list when you finish.
             </li>
             <li>
               <span className="font-medium">This week, in your inbox.</span> Hours and addresses for
@@ -314,7 +362,10 @@ export function OnboardingSteps({
             {picked.map((slug, index) => (
               <input key={slug} type="hidden" name={`favorite_${index}`} value={slug} />
             ))}
-            {state?.error ? <p className="mb-2 text-sm text-destructive">{state.error}</p> : null}
+            {state?.error ? <p role="alert" className="mb-2 text-sm text-destructive">{state.error}</p> : null}
+            <p className="mb-3 text-sm text-muted-foreground">
+              {next === "/account" ? "You’ll go to your account when you finish." : "You’ll return to what you were doing when you finish."}
+            </p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={() => setStep(2)}>
                 Back

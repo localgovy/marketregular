@@ -523,8 +523,8 @@ export const siteCopy = {
     createAccount: "Create an account",
     signIn: "Sign in",
     how: "How this works",
-    stepAccount: "Create an account using the email you use for the business.",
-    stepWait: "Wait for the approval email. Then add items, markets, and payments.",
+    stepAccount: "Sign in or create an account, then request access to the vendor you run.",
+    stepWait: "Check this portal for your request status. Your listing appears here when it’s approved.",
     stepEdit: "Edit the vendor page. Keep the days, menu, and contact details current.",
     unavailable: "The vendor editor is not available yet. Try again in a minute.",
     ledeHasListings:
@@ -575,8 +575,8 @@ export const siteCopy = {
     createAccount: "Create an account",
     signIn: "Sign in",
     how: "How this works",
-    stepAccount: "Create an account using your organization email.",
-    stepWait: "Wait for {brand}'s approval email.",
+    stepAccount: "Sign in or create an account, then request access to the market you run.",
+    stepWait: "Check this portal for your request status. Your listing appears here when it’s approved.",
     stepEdit: "Edit the market page. Keep the hours and the vendor list current.",
     unavailable: "The market editor is not available yet. Try again in a minute.",
     ledeHasListings:

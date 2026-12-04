@@ -2,6 +2,7 @@ import "server-only";
 
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { sanitizeMailHeader } from "@/lib/mail-header";
+import { portalRequestId } from "@/lib/portal-application";
 import { Resend } from "resend";
 
 function escapeHtml(value: string) {
@@ -12,10 +13,11 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-export function marketPortalLetter(password?: string) {
+export function marketPortalLetter(password?: string, listingId?: string) {
+  const id = portalRequestId(listingId);
   const url = password
     ? `${SITE_URL}/login?next=${encodeURIComponent("/account/password")}`
-    : `${SITE_URL}/market`;
+    : `${SITE_URL}/market${id ? `/${id}` : ""}`;
   const text = password
     ? `Your market is assigned. Sign in with this one-time password, then choose your own.\n\nPassword: ${password}\n\n${url}`
     : `Your market is assigned. Sign in to update the hours, contact details, and the vendors.\n\n${url}`;
@@ -50,11 +52,12 @@ export function marketPortalLetter(password?: string) {
 export async function sendMarketPortalMail(
   email: string,
   password?: string,
+  listingId?: string,
 ): Promise<{ sent: boolean }> {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.RESEND_FROM?.trim();
   if (!key || !from) return { sent: false };
-  const letter = marketPortalLetter(password);
+  const letter = marketPortalLetter(password, listingId);
   try {
     const resend = new Resend(key);
     const { error } = await resend.emails.send({

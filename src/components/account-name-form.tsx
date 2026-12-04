@@ -32,7 +32,7 @@ export function AccountNameForm({ displayName }: { displayName: string }) {
         <p role="alert" className="text-base font-medium text-chalk">
           {state.error}
         </p>
-      ) : null}
+      ) : state && !pending ? <p role="status" className="text-sm text-chalk">Name saved.</p> : null}
       <Button
         type="submit"
         disabled={pending}

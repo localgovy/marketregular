@@ -3,7 +3,7 @@ import { cookieLooksLikeSupabaseAuth } from "@/lib/supabase/auth-cookie";
 import { supabaseAnonKey, supabaseCookieOptions, supabaseUrl } from "@/lib/supabase/env";
 import { needsOnboarding, onboardingExemptPath, onboardingHref, skipsShopperOnboarding } from "@/lib/onboarding";
 import { mustSetPassword, passwordChangeAllowed } from "@/lib/password-gate";
-import { safePath } from "@/lib/auth-redirect";
+import { passwordChangeHref, safePath } from "@/lib/auth-redirect";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
@@ -38,12 +38,6 @@ export async function updateSession(request: NextRequest) {
 
   if (!hasAuthCookie) {
     if (!navigation || (!needsAuth && path !== "/onboarding")) return supabaseResponse;
-    if (path === "/onboarding") {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/login";
-      redirectUrl.search = "?next=%2Fonboarding";
-      return NextResponse.redirect(redirectUrl);
-    }
     return loginRedirect(request);
   }
 
@@ -70,9 +64,8 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (user && mustSetPassword(user.app_metadata) && !passwordChangeAllowed(path)) {
-    const dest = request.nextUrl.clone();
-    dest.pathname = "/account/password";
-    dest.search = "";
+    const next = navigation ? `${path}${request.nextUrl.search}` : "/account";
+    const dest = new URL(passwordChangeHref(next), request.nextUrl.origin);
     return copyCookies(supabaseResponse, NextResponse.redirect(dest, 303));
   }
 

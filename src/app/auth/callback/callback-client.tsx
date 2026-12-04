@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { siteCopy } from "@/content/site-copy";
 import { useRouter } from "next/navigation";
 import { OAUTH_HASH_STORAGE_KEY } from "@/lib/analytics";
-import { clearAuthNextCookie, readAuthNextCookie, safePath } from "@/lib/auth-redirect";
+import { clearAuthNextCookie, passwordResetHref, readAuthNextCookie, safePath } from "@/lib/auth-redirect";
 
 export function AuthCallbackClient() {
   const router = useRouter();
@@ -28,9 +28,9 @@ export function AuthCallbackClient() {
       window.location.replace(`/auth/pkce${window.location.search}`);
       return;
     }
-    const next = safePath(readAuthNextCookie());
+    const next = safePath(arriving.get("next") ?? readAuthNextCookie());
     clearAuthNextCookie();
-    router.replace(next);
+    router.replace(arriving.get("flow") === "recovery" ? `${passwordResetHref(next)}&error=recovery` : next);
     router.refresh();
   }, [router]);
 

@@ -1,4 +1,4 @@
-import type { ClaimTarget } from "@/types/database";
+import type { ClaimTarget, PortalApplication } from "@/types/database";
 
 export const PORTAL_ORG_COOKIE = "mr-portal-org";
 export const PORTAL_ORG_MAX = 120;
@@ -17,7 +17,7 @@ export function portalOrgCookieOptions() {
 
 export function portalRequestId(value: unknown) {
   const id = typeof value === "string" ? value.trim() : "";
-  return UUID.test(id) ? id : null;
+  return UUID.test(id) ? id.toLowerCase() : null;
 }
 
 export function portalKind(value: unknown): ClaimTarget | null {
@@ -41,6 +41,39 @@ export function portalHomePath(kind: ClaimTarget, requestId?: string | null) {
   const base = kind === "market" ? "/market" : "/vendor";
   const id = portalRequestId(requestId);
   return id ? `${base}?request=${id}` : base;
+}
+
+export function portalRequestFromPath(next: string) {
+  const url = new URL(next, "https://return.invalid");
+  if (url.origin !== "https://return.invalid") return null;
+  const kind = portalKind(url.pathname.slice(1).replace(/\/$/, ""));
+  const requestId = portalRequestId(url.searchParams.get("request"));
+  return kind && requestId ? { kind, requestId } : null;
+}
+
+export function portalSignupDestination(
+  intent: Pick<PortalSignupIntent, "kind" | "requestId">,
+  failed: boolean,
+) {
+  const path = portalHomePath(intent.kind, intent.requestId);
+  if (!failed) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}error=request#request`;
+}
+
+export function portalApplicationNext(
+  application: Pick<PortalApplication, "kind" | "status" | "assigned_target_id">,
+  ownedIds: ReadonlySet<string>,
+) {
+  const home = portalHomePath(application.kind);
+  if (application.status === "approved") {
+    const id = application.assigned_target_id;
+    return id && ownedIds.has(id)
+      ? { status: "Approved", href: `${home}/${id}`, label: "Edit listing" }
+      : { status: "Previously approved", href: home, label: "Manage listings" };
+  }
+  return application.status === "rejected"
+    ? { status: "Turned down", href: `${home}#request`, label: "See next steps" }
+    : { status: "Awaiting review", href: `${home}#request`, label: "View request" };
 }
 
 export function clipOrganizationName(value: unknown) {

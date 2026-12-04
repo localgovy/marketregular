@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { ApplicationDecisionForm } from "@/components/admin/application-decision";
+import { ApplicationDecisionForm, ApplicationNoticeRetry } from "@/components/admin/application-decision";
 import { ClaimDecision } from "@/components/admin/claim-decision";
 import { fetchAllRows, requireAdmin } from "@/lib/admin";
 import { isSupabaseConfigured } from "@/lib/constants";
+import { portalRequestId } from "@/lib/portal-application";
+import { portalDecisionNotice } from "@/lib/portal-decision-notice";
 import type { ClaimRequest, ClaimTarget, PortalApplication } from "@/types/database";
 
 type ApplicationRow = PortalApplication & {
@@ -21,7 +23,7 @@ function personName(
 export default async function ApplicationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sent?: string; password?: string; vendor?: string; market?: string }>;
+  searchParams: Promise<{ sent?: string; password?: string; vendor?: string; market?: string; application?: string; notice?: string }>;
 }) {
   if (!isSupabaseConfigured()) return null;
   const { supabase } = await requireAdmin();
@@ -30,7 +32,9 @@ export default async function ApplicationsPage({
   const vendorId = /^[0-9a-f-]{36}$/i.test(params.vendor ?? "") ? params.vendor : null;
   const marketId = /^[0-9a-f-]{36}$/i.test(params.market ?? "") ? params.market : null;
 
-  const [applications, claims] = await Promise.all([
+  const applicationId = portalRequestId(params.application);
+  const notice = params.notice === "sent" || params.notice === "failed" ? params.notice : null;
+  const [applications, claims, decided] = await Promise.all([
     fetchAllRows<ApplicationRow>((from, to) =>
       supabase
         .from("portal_applications")
@@ -57,7 +61,14 @@ export default async function ApplicationsPage({
           error: result.error,
         })),
     ),
+    applicationId && notice
+      ? supabase.from("portal_applications").select("id, kind, status").eq("id", applicationId).maybeSingle()
+      : null,
   ]);
+  const decision = decided?.data;
+  const result = decision && notice && (decision.status === "approved" || decision.status === "rejected")
+    ? portalDecisionNotice(decision.kind as ClaimTarget, decision.status, notice)
+    : null;
 
   const vendorIds = [
     ...applications.flatMap((row) => (row.kind === "vendor" && row.requested_target_id ? [row.requested_target_id] : [])),
@@ -97,6 +108,16 @@ export default async function ApplicationsPage({
 
   return (
     <div className="grid gap-8">
+      {result ? (
+        <section aria-label="Recorded decision" className="grid gap-2 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+          <div role="status">
+            <p className="font-medium">{result.decision}</p>
+            <p className={notice === "failed" ? "text-destructive" : "text-muted-foreground"}>{result.delivery}</p>
+          </div>
+          {notice === "failed" && decision ? <ApplicationNoticeRetry key={decision.id} id={decision.id} /> : null}
+          <Link href="/admin/applications" className="text-sm font-medium underline">Dismiss</Link>
+        </section>
+      ) : null}
       {params.sent === "0" ? (
         <p className="text-base text-destructive">
           The older request is approved. The email did not send.
@@ -125,7 +146,7 @@ export default async function ApplicationsPage({
       <section className="grid gap-4">
         <h2>Account requests</h2>
         <p className="text-base text-muted-foreground">
-          Accounts waiting for a listing. Assign a vendor and they can edit it and set up payments. They already chose a password.
+          Accounts waiting for a listing. Once you’ve verified the applicant, assign the listing to give their existing account access.
         </p>
         {applications.length ? (
           <ul className="grid gap-4">
@@ -149,6 +170,11 @@ export default async function ApplicationsPage({
                       <Link href={listing.href} className="font-medium hover:underline">
                         {listing.name}
                       </Link>
+                    </p>
+                  ) : null}
+                  {kind === "market" && !listing && application.organization_name ? (
+                    <p className="mt-2 text-sm">
+                      If there’s no listing to assign, <Link href="/admin/markets/new" className="font-medium underline">create a market</Link> first, then return to this request.
                     </p>
                   ) : null}
                   <ApplicationDecisionForm

@@ -53,7 +53,8 @@ export function portalApplicationNotice(fields: {
     ["Listing", fields.listingName || "(not chosen)"],
     ["Page", fields.listingUrl || "(none)"],
   ];
-  const text = rows.map(([label, value]) => `${label}: ${value}`).join("\n");
+  const queueUrl = `${SITE_URL}/admin/applications`;
+  const text = `${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nReview requests: ${queueUrl}`;
   const htmlRows = rows
     .map(
       ([label, value]) =>
@@ -67,6 +68,7 @@ export function portalApplicationNotice(fields: {
 <p style="margin:0 0 8px;font-size:14px;color:#5e5a53">${escapeHtml(SITE_NAME)}</p>
 <h1 style="margin:0 0 16px;font-size:22px;font-weight:600">${escapeHtml(title)}</h1>
 <table role="presentation" cellpadding="0" cellspacing="0">${htmlRows}</table>
+<p><a href="${escapeHtml(queueUrl)}">Review account requests</a></p>
 </div>
 </body></html>`;
   return {

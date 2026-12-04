@@ -13,13 +13,11 @@ export function PortalRequestForm({
   kind,
   request,
   organizationDefault,
-  rejected,
   instead,
 }: {
   kind: ClaimTarget;
   request: { id: string; name: string } | null;
   organizationDefault?: string | null;
-  rejected?: boolean;
   instead?: boolean;
 }) {
   const stall = kind === "vendor";
@@ -29,17 +27,12 @@ export function PortalRequestForm({
   );
 
   if (state?.message) {
-    return <p className="text-base">{state.message}</p>;
+    return <p role="status" className="text-base">{state.message}</p>;
   }
 
   return (
     <form action={action} className="grid gap-3">
       <input type="hidden" name="kind" value={kind} />
-      {rejected ? (
-        <p className="text-base text-muted-foreground">
-          We couldn&apos;t assign a listing to this account. You can send another request.
-        </p>
-      ) : null}
       {request ? (
         <>
           <input type="hidden" name="request_id" value={request.id} />
@@ -75,7 +68,7 @@ export function PortalRequestForm({
                 : "Request this market"
             : "Request access"}
       </Button>
-      {state?.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
+      {state?.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
     </form>
   );
 }

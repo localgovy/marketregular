@@ -22,15 +22,15 @@ import {
   renameMenuSectionList,
 } from "@/lib/menu-sections";
 import { dbPublicError } from "@/lib/public-error";
-import { expirePublishedDirectory, revalidatePublishedDirectory } from "@/lib/revalidate-directory";
+import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
 import { applyClaimDecision } from "@/lib/claim-approval";
 import { sendMarketPortalMail } from "@/lib/market-portal-mail";
 import { sendPortalDeclineMail } from "@/lib/portal-application-mail";
+import { decidedApplicationHref, deliverPortalDecisionNotice } from "@/lib/portal-decision-notice";
 import { sendVendorPortalMail } from "@/lib/vendor-portal-mail";
 import type { ClaimTarget } from "@/types/database";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 function fail(message: string): never {
@@ -759,11 +759,12 @@ export async function assignMarketOwner(
     if (!updated?.length) return { error: "Someone else already runs this market." };
   }
 
-  const mailed = await sendMarketPortalMail(email);
   revalidatePublishedDirectory([`/markets/${market.slug}`, "/market"]);
   revalidatePath(`/admin/markets/${marketId}`);
   await closePendingApplication(supabase, userId, "market", marketId);
   revalidatePath("/admin/applications");
+  revalidatePath("/account");
+  const mailed = await sendMarketPortalMail(email, undefined, marketId);
   if (!mailed.sent) {
     return { error: "They can edit this market. The email did not send." };
   }
@@ -778,7 +779,7 @@ export async function decideClaim(
   const { supabase } = await requireAdmin();
   if (!supabase) return { error: "Supabase is not configured yet." };
   const result = await applyClaimDecision(supabase, { id, status, note }, (email, password, kind, targetId) =>
-    kind === "market" ? sendMarketPortalMail(email, password) : sendVendorPortalMail(email, password, targetId),
+    kind === "market" ? sendMarketPortalMail(email, password, targetId) : sendVendorPortalMail(email, password, targetId),
   );
   if (result.committed) {
     revalidatePublishedDirectory(result.paths);
@@ -821,44 +822,29 @@ export type ApplicationDecision = {
   matches?: { id: string; name: string; slug: string; status: string }[];
 };
 
-function revalidateVendorAssignment(vendorId: string, slug: string | null, deferred = false) {
+function revalidateVendorAssignment(vendorId: string, slug: string | null) {
   const paths = slug ? [`/vendors/${slug}`, "/vendor"] : ["/vendor"];
-  if (deferred) expirePublishedDirectory(paths);
-  else revalidatePublishedDirectory(paths);
+  revalidatePublishedDirectory(paths);
   revalidatePath(`/admin/vendors/${vendorId}`);
   revalidatePath(`/vendor/${vendorId}`);
   revalidatePath("/admin/applications");
   revalidatePath("/account");
 }
 
-async function finishVendorApplication(
+async function notifyApplication(
   supabase: SupabaseClient,
+  kind: ClaimTarget,
   userId: string,
-  vendorId: string,
-  slug: string | null,
-  message: string,
-  matches: ApplicationDecision["matches"],
-): Promise<ApplicationDecision> {
-  let mailed = false;
-  try {
-    const { data: account } = await supabase.auth.admin.getUserById(userId);
-    if (account.user?.email) {
-      mailed = (await sendVendorPortalMail(account.user.email, undefined, vendorId)).sent;
-    }
-  } catch {
-    console.error("admin.vendorApplication: could not send portal mail");
-  }
-  if (!mailed) {
-    // Keep the decision form mounted for retry; its row is no longer pending.
-    // Invalidate the affected pages once this action response is delivered.
-    after(() => revalidateVendorAssignment(vendorId, slug, true));
-    return {
-      error: `They can edit this vendor. The email did not send. Try the same button again to resend, or use the owner's email on /admin/vendors/${vendorId}. Selling will not change.`,
-      matches,
-    };
-  }
-  revalidateVendorAssignment(vendorId, slug);
-  return { error: null, message };
+  targetId: string | null,
+) {
+  return deliverPortalDecisionNotice(
+    async () => (await supabase.auth.admin.getUserById(userId)).data.user?.email,
+    (email) => !targetId
+      ? sendPortalDeclineMail(email, kind)
+      : kind === "vendor"
+        ? sendVendorPortalMail(email, undefined, targetId)
+        : sendMarketPortalMail(email, undefined, targetId),
+  );
 }
 
 export async function decideApplication(
@@ -867,7 +853,7 @@ export async function decideApplication(
 ): Promise<ApplicationDecision> {
   const { supabase } = await requireAdmin();
   if (!supabase) return { error: "Supabase is not configured yet." };
-  const id = String(formData.get("application_id") ?? "");
+  const id = String(formData.get("application_id") ?? "").toLowerCase();
   if (!APPLICATION_ID.test(id)) return { error: "That request is missing." };
   const intent = String(formData.get("intent") ?? "");
   const { data: app, error: appError } = await supabase
@@ -904,25 +890,28 @@ export async function decideApplication(
   }
 
   const targetId = String(formData.get("target_id") ?? "");
-  if (
-    kind === "vendor" &&
-    app.status === "approved" &&
-    app.assigned_target_id &&
-    (intent === "create" || (intent === "assign" && targetId.toLowerCase() === app.assigned_target_id))
-  ) {
-    const { data: listing, error } = await supabase
-      .from("vendors")
-      .select("slug, claimed_by")
-      .eq("id", app.assigned_target_id)
-      .maybeSingle();
-    if (error) return { error: dbPublicError(error, "Could not open that vendor.") };
-    if (!listing || listing.claimed_by !== app.user_id) {
-      return { error: "That account no longer runs this vendor." };
+  const existingVendorRetry = kind === "vendor" && app.status === "approved" && app.assigned_target_id &&
+    (intent === "create" || (intent === "assign" && targetId.toLowerCase() === app.assigned_target_id));
+  if (intent === "notify" || existingVendorRetry) {
+    if (app.status === "approved" && app.assigned_target_id) {
+      const { data: listing, error } = await supabase
+        .from(kind === "vendor" ? "vendors" : "markets")
+        .select("claimed_by")
+        .eq("id", app.assigned_target_id)
+        .maybeSingle();
+      if (error) return { error: dbPublicError(error, "Could not check the current listing owner.") };
+      if (listing?.claimed_by !== app.user_id) return { error: "That account no longer runs this listing." };
+    } else if (app.status === "rejected") {
+      const { data: latest, error } = await supabase.from("portal_applications").select("id")
+        .eq("user_id", app.user_id).eq("kind", kind).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) return { error: dbPublicError(error, "Could not check the latest request.") };
+      if (latest?.id !== id) return { error: "There’s a newer request for this account." };
+    } else {
+      return { error: "This request hasn’t been decided." };
     }
-    return finishVendorApplication(
-      supabase, app.user_id, app.assigned_target_id, listing.slug,
-      "We resent the portal link. Selling was not changed.", prev?.matches,
-    );
+    const delivery = await notifyApplication(supabase, kind, app.user_id, app.status === "approved" ? app.assigned_target_id : null);
+    if (delivery === "sent") redirect(decidedApplicationHref(id, delivery));
+    return { error: "The email still didn’t send. The recorded decision hasn’t changed." };
   }
 
   if (intent === "create") {
@@ -934,27 +923,21 @@ export async function decideApplication(
     if (error || !created) {
       return { error: vendorAssignmentError(error, "Could not create and assign that listing.") };
     }
-    return finishVendorApplication(
-      supabase, app.user_id, created.id, created.slug,
-      "Listing created. They can edit this vendor. We emailed the portal link.", prev?.matches,
-    );
+    revalidateVendorAssignment(created.id, created.slug);
+    redirect(decidedApplicationHref(id, await notifyApplication(supabase, kind, app.user_id, created.id)));
   }
 
   if (intent === "reject") {
     if (app.status !== "pending") return { error: "That request is already decided." };
     const { error } = await supabase.rpc("reject_portal_application", { p_id: id });
     if (error) return { error: dbPublicError(error, "Could not turn down that request.") };
-    const { data: account } = await supabase.auth.admin.getUserById(app.user_id);
-    const mailed = account.user?.email
-      ? await sendPortalDeclineMail(account.user.email, kind)
-      : { sent: false };
     revalidatePath("/admin/applications");
     revalidatePath(kind === "vendor" ? "/vendor" : "/market");
     revalidatePath("/account");
-    if (!mailed.sent) return { error: "The request is turned down. The email did not send." };
-    return { error: null, message: "Turned down. We emailed them." };
+    redirect(decidedApplicationHref(id, await notifyApplication(supabase, kind, app.user_id, null)));
   }
 
+  if (intent !== "assign") return { error: "Choose an action." };
   if (!APPLICATION_ID.test(targetId)) return { error: "Choose a listing." };
   if (app.status !== "pending") return { error: "That request is already decided." };
   const { error } = await supabase.rpc("assign_portal_application", {
@@ -972,22 +955,14 @@ export async function decideApplication(
 
   if (kind === "vendor") {
     const { data: listing } = await supabase.from("vendors").select("slug").eq("id", targetId).maybeSingle();
-    return finishVendorApplication(
-      supabase, app.user_id, targetId, listing?.slug ?? null,
-      "They can edit this vendor. We emailed the portal link.", prev?.matches,
-    );
+    revalidateVendorAssignment(targetId, listing?.slug ?? null);
+  } else {
+    const { data: listing } = await supabase.from("markets").select("slug").eq("id", targetId).maybeSingle();
+    revalidatePublishedDirectory(listing?.slug ? [`/markets/${listing.slug}`, "/market"] : ["/market"]);
+    revalidatePath(`/admin/markets/${targetId}`);
+    revalidatePath(`/market/${targetId}`);
+    revalidatePath("/admin/applications");
+    revalidatePath("/account");
   }
-
-  const { data: listing } = await supabase.from("markets").select("slug").eq("id", targetId).maybeSingle();
-  const { data: account } = await supabase.auth.admin.getUserById(app.user_id);
-  const mailed = account.user?.email
-    ? await sendMarketPortalMail(account.user.email)
-    : { sent: false };
-  revalidatePublishedDirectory(listing?.slug ? [`/markets/${listing.slug}`, "/market"] : ["/market"]);
-  revalidatePath(`/admin/markets/${targetId}`);
-  revalidatePath(`/market/${targetId}`);
-  revalidatePath("/admin/applications");
-  revalidatePath("/account");
-  if (!mailed.sent) return { error: "They can edit this market. The email did not send." };
-  return { error: null, message: "They can edit this market. We emailed the portal link." };
+  redirect(decidedApplicationHref(id, await notifyApplication(supabase, kind, app.user_id, targetId)));
 }

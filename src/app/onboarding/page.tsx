@@ -1,7 +1,7 @@
 import { OnboardingSteps } from "@/components/onboarding-steps";
 import { loadAccount } from "@/lib/data/account";
 import { getCurrentProfile, listMarkets, listSchedules } from "@/lib/data/catalog";
-import { needsOnboarding, skipsShopperOnboarding } from "@/lib/onboarding";
+import { needsOnboarding, onboardingHref } from "@/lib/onboarding";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import { safePath } from "@/lib/auth-redirect";
 import { nextOpenLabel } from "@/lib/schedule";
@@ -29,18 +29,19 @@ export default async function OnboardingPage({
     createAuthedServerClient(),
   ]);
   const next = safePath(raw);
-  if (!profile) redirect("/login?next=/onboarding");
+  if (!profile) redirect(`/login?next=${encodeURIComponent(onboardingHref(next))}`);
   if (!needsOnboarding(profile)) redirect(next === "/onboarding" ? "/account" : next);
-  if (session.supabase && (await skipsShopperOnboarding(session.supabase, profile))) {
-    if (next !== "/account" && next !== "/onboarding") redirect(next);
-    const [{ data: ownsMarket }, { data: ownsVendor }, { data: waitingOnStall }] = await Promise.all([
-      session.supabase.rpc("has_owned_market"),
-      session.supabase.rpc("has_owned_vendor"),
+  if (session.supabase) {
+    const [{ data: waitingOnMarket }, { data: waitingOnStall }] = await Promise.all([
+      session.supabase.rpc("awaiting_market_portal"),
       session.supabase.rpc("awaiting_vendor_portal"),
     ]);
-    const marketHome =
-      (ownsMarket === true && ownsVendor !== true) || (waitingOnStall === false && ownsVendor !== true);
-    redirect(marketHome ? "/market" : "/vendor");
+    if (waitingOnMarket === true || waitingOnStall === true) {
+      if (next !== "/account" && next !== "/onboarding") redirect(next);
+      if (waitingOnMarket !== true) redirect("/vendor");
+      if (waitingOnStall !== true) redirect("/market");
+      redirect("/account#portals");
+    }
   }
 
   const account = await loadAccount(profile.id);

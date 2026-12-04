@@ -1,3 +1,5 @@
+import type { User } from "@supabase/supabase-js";
+
 /** First sign-in after an issued password must land on the new-password page. */
 export function mustSetPassword(appMetadata: unknown) {
   return (
@@ -30,4 +32,13 @@ export function canChangePassword(input: {
 export function passwordChangeAllowed(path: string) {
   const bare = path.split("?")[0]?.split("#")[0] ?? path;
   return bare === "/account/password" || bare.startsWith("/auth/");
+}
+
+export function recentlySignedIn(user: Pick<User, "last_sign_in_at">, now = Date.now()) {
+  const at = user.last_sign_in_at ? Date.parse(user.last_sign_in_at) : NaN;
+  return Number.isFinite(at) && at <= now && now - at < 10 * 60 * 1000;
+}
+
+export function hasPasswordIdentity(user: Pick<User, "identities">) {
+  return (user.identities ?? []).some((identity) => identity.provider === "email");
 }

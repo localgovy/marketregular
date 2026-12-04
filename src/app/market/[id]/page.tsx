@@ -22,7 +22,8 @@ export default async function MarketEditorPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = rawId.toLowerCase();
   if (!isUuid(id)) notFound();
 
   const portal = await loadMarketPortal();
@@ -40,7 +41,7 @@ export default async function MarketEditorPage({
   }
 
   const listing = portal.listings.find((row) => row.id === id);
-  if (!listing) notFound();
+  if (!listing) redirect("/market?error=access");
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-10">

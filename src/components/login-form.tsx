@@ -1,11 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
 import { requestPasswordReset, signInWithPassword } from "@/app/actions/auth";
 import { GoogleSignIn } from "@/components/google-sign-in";
-import { CaretLeftMark } from "@/components/marks";
 import { AuthLegalNote } from "@/components/auth-legal-note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,32 +21,27 @@ export function LoginForm({
   next = "/account",
   oauthError,
   showCreate = true,
+  startWithReset = false,
 }: {
   next?: string;
   oauthError?: string;
   showCreate?: boolean;
+  startWithReset?: boolean;
 }) {
   const configured = isSupabaseConfigured();
-  const router = useRouter();
-  const pathname = usePathname();
-  const [forgot, setForgot] = useState(false);
-  const [queryError, setQueryError] = useState(oauthError ?? null);
-
-  useEffect(() => {
-    if (!oauthError) return;
-    const params = new URLSearchParams(window.location.search);
-    if (!params.has("error")) return;
-    params.delete("error");
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [oauthError, pathname, router]);
+  const [forgot, setForgot] = useState(startWithReset);
+  const [email, setEmail] = useState("");
+  const [dismissedError, setDismissedError] = useState<string>();
+  const queryError = oauthError !== dismissedError ? oauthError : null;
 
   async function passwordAction(_prev: AuthResult, formData: FormData) {
-    setQueryError(null);
+    setDismissedError(oauthError);
     formData.set("next", next);
     return signInWithPassword(formData);
   }
   async function resetAction(_prev: AuthResult, formData: FormData) {
+    setDismissedError(oauthError);
+    formData.set("next", next);
     return requestPasswordReset(formData);
   }
 
@@ -67,29 +60,29 @@ export function LoginForm({
   if (forgot) {
     return (
       <form action={resetSubmit} className="grid gap-3">
+        {queryError ? <p role="alert" className="text-sm text-destructive">{queryError}</p> : null}
         <p className="text-sm text-muted-foreground">
           {siteCopy["/login"].resetCaption}
         </p>
         <div className="grid gap-1.5">
           <Label htmlFor="reset-email">{siteCopy["/login"].email}</Label>
-          <Input id="reset-email" name="email" type="email" required autoComplete="section-login email" />
+          <Input id="reset-email" name="email" type="email" required autoComplete="section-login email" value={email} onChange={(event) => setEmail(event.target.value)} />
         </div>
         <Button type="submit" disabled={resetPending}>
           {resetPending ? siteCopy["/login"].sending : siteCopy["/login"].sendReset}
         </Button>
-        <button
-          type="button"
-          aria-label={siteCopy["every page"].back}
-          className="-ml-1 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.06] active:bg-foreground/[0.1]"
-          onClick={() => setForgot(false)}
-        >
-          <CaretLeftMark size="row" />
-        </button>
+        {startWithReset ? (
+          <Link href={`/login?next=${encodeURIComponent(next)}`} className="justify-self-start text-sm font-medium underline">Sign in instead</Link>
+        ) : (
+          <button type="button" className="justify-self-start text-sm font-medium underline" onClick={() => setForgot(false)}>
+            Sign in instead
+          </button>
+        )}
         {resetState && "error" in resetState && resetState.error ? (
-          <p className="text-sm text-destructive">{resetState.error}</p>
+          <p role="alert" className="text-sm text-destructive">{resetState.error}</p>
         ) : null}
         {resetState && "message" in resetState && resetState.message ? (
-          <p className="text-sm text-primary">{resetState.message}</p>
+          <p role="status" className="text-sm text-primary">{resetState.message}</p>
         ) : null}
       </form>
     );
@@ -105,10 +98,10 @@ export function LoginForm({
       <p className="text-sm text-muted-foreground">{siteCopy["/login"].orEmail}</p>
 
       <form action={passSubmit} className="grid gap-3">
-        {queryError ? <p className="text-sm text-destructive">{queryError}</p> : null}
+        {queryError ? <p role="alert" className="text-sm text-destructive">{queryError}</p> : null}
         <div className="grid gap-1.5">
           <Label htmlFor="email">{siteCopy["/login"].email}</Label>
-          <Input id="email" name="email" type="email" required autoComplete="section-login email" />
+          <Input id="email" name="email" type="email" required autoComplete="section-login email" value={email} onChange={(event) => setEmail(event.target.value)} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="password">{siteCopy["/login"].password}</Label>
@@ -131,7 +124,7 @@ export function LoginForm({
           {siteCopy["/login"].forgot}
         </button>
         {passState && "error" in passState && passState.error ? (
-          <p className="text-sm text-destructive">{passState.error}</p>
+          <p role="alert" className="text-sm text-destructive">{passState.error}</p>
         ) : null}
       </form>
 

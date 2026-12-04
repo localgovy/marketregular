@@ -78,12 +78,13 @@ export function passwordUpdatePublicError(error: AuthLike) {
 export const LOGIN_ERROR_COPY = {
   oauth: "Sign-in was cancelled or did not finish. Try again.",
   session: "Could not finish signing in. Try again.",
+  recovery: "That reset link is invalid or has expired. Request a new one below.",
 } as const;
 
 export type LoginErrorKey = keyof typeof LOGIN_ERROR_COPY;
 
 export function isLoginErrorKey(value: string | undefined): value is LoginErrorKey {
-  return value === "oauth" || value === "session";
+  return value === "oauth" || value === "session" || value === "recovery";
 }
 
 export function loginQueryError(value: string | undefined) {

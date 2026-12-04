@@ -64,13 +64,14 @@ export default async function SavedPage() {
               </ul>
             </>
           ) : null}
-          <Link
-            href="/login?next=/saved"
-            rel="nofollow"
-            className={buttonVariants()}
-          >
-            {siteCopy["/saved"].signIn}
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/login?next=/saved" rel="nofollow" className={buttonVariants()}>
+              {siteCopy["/saved"].signIn}
+            </Link>
+            <Link href="/signup?next=/saved" rel="nofollow" className={buttonVariants({ variant: "outline" })}>
+              Create account
+            </Link>
+          </div>
         </>
       )}
       {profile && loaded.failed ? (

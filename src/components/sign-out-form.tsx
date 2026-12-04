@@ -8,9 +8,11 @@ import { notifyAuthCookie } from "@/lib/supabase/use-auth-cookie";
 export function SignOutForm({
   children,
   className,
+  destination,
 }: {
   children: ReactNode;
   className?: string;
+  destination?: "password" | "delete" | "reset";
 }) {
   return (
     <form
@@ -19,7 +21,7 @@ export function SignOutForm({
         clearTombstones();
         replaceSaves(EMPTY_SAVES);
         notifyAuthCookie();
-        await signOut();
+        await signOut(destination);
       }}
     >
       {children}

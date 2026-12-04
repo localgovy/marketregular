@@ -3,9 +3,7 @@ import { SignupForm } from "@/components/signup-form";
 import { safePath } from "@/lib/auth-redirect";
 import { getCurrentProfile } from "@/lib/data/catalog";
 import {
-  isMarketPortalPath,
-  isStallCheckoutPath,
-  isVendorPortalPath,
+  onboardingExemptPath,
   onboardingHref,
   skipsShopperOnboarding,
 } from "@/lib/onboarding";
@@ -35,9 +33,7 @@ export default async function SignupPage({
   const next = safePath(raw);
   if (profile) {
     const skip =
-      isVendorPortalPath(next) ||
-      isMarketPortalPath(next) ||
-      isStallCheckoutPath(next) ||
+      onboardingExemptPath(next.split(/[?#]/, 1)[0]) ||
       (session.supabase ? await skipsShopperOnboarding(session.supabase, profile) : false);
     redirect(skip ? next : onboardingHref(next));
   }

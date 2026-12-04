@@ -17,6 +17,7 @@ import { upcomingByDay } from "@/lib/upcoming";
 import { savedVendorsSellingToday, savedVendorsThisWeek } from "@/lib/vendor-week";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { onboardingHref, skipsShopperOnboarding } from "@/lib/onboarding";
+import { hasPasswordIdentity, recentlySignedIn } from "@/lib/password-gate";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import { pageMeta } from "@/lib/seo";
 import { redirect } from "next/navigation";
@@ -106,6 +107,8 @@ export default async function AccountPage() {
     <AccountHome
       profile={profile}
       email={account.email}
+      hasPassword={session.user ? hasPasswordIdentity(session.user) : true}
+      recentSignIn={session.user ? recentlySignedIn(session.user) : false}
       markets={markets}
       vendors={vendors}
       nextHours={nextHours}

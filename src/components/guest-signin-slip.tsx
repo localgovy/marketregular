@@ -75,6 +75,9 @@ export function GuestSignInSlip() {
         >
           Sign in
         </Link>
+        <Link href={`/signup?next=${encodeURIComponent(next)}`} rel="nofollow" className="text-sm font-medium underline underline-offset-4">
+          Create account
+        </Link>
       </div>
     </aside>
   );

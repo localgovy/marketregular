@@ -6,13 +6,8 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 export function authNextPath(request: NextRequest) {
-  const raw =
-    request.nextUrl.searchParams.get("next") ?? request.cookies.get(AUTH_NEXT_COOKIE)?.value ?? "";
-  try {
-    return safePath(decodeURIComponent(raw));
-  } catch {
-    return safePath(raw);
-  }
+  // Both URLSearchParams and the request cookie parser already decode on read.
+  return safePath(request.nextUrl.searchParams.get("next") ?? request.cookies.get(AUTH_NEXT_COOKIE)?.value);
 }
 
 export function authRedirect(request: NextRequest, dest: string | URL) {
@@ -20,6 +15,8 @@ export function authRedirect(request: NextRequest, dest: string | URL) {
   const url = dest instanceof URL ? dest : new URL(dest, origin);
   const response = NextResponse.redirect(url);
   response.cookies.set(AUTH_NEXT_COOKIE, "", { path: "/", maxAge: 0 });
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
   return response;
 }
 
@@ -36,7 +33,7 @@ export function createAuthRouteClient(request: NextRequest, redirectTo: URL) {
   const key = supabaseAnonKey();
   if (!url || !key) return { supabase: null, getResponse: () => authRedirect(request, redirectTo) };
 
-  let response = authRedirect(request, redirectTo);
+  const response = authRedirect(request, redirectTo);
   const supabase = createServerClient(url, key, {
     cookieOptions: supabaseCookieOptions(),
     cookies: {
@@ -47,14 +44,21 @@ export function createAuthRouteClient(request: NextRequest, redirectTo: URL) {
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });
-        response = authRedirect(request, redirectTo);
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });
       },
     },
   });
-  return { supabase, getResponse: () => response };
+  return {
+    supabase,
+    getResponse(destination?: string) {
+      if (destination) {
+        response.headers.set("Location", new URL(destination, callbackOrigin(request)).toString());
+      }
+      return response;
+    },
+  };
 }
 
 const EMAIL_OTP_TYPES = new Set<string>([

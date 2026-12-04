@@ -5,13 +5,17 @@ import { marketPortalLetter } from "../src/lib/market-portal-mail.ts";
 import {
   clipOrganizationName,
   decodePortalOrgCookie,
+  portalApplicationNext,
   portalHomePath,
   portalRequestAwaitingAssignment,
   portalRequestId,
+  portalRequestFromPath,
+  portalSignupDestination,
   portalSignupRecord,
   readPortalSignupIntent,
 } from "../src/lib/portal-application.ts";
 import { portalApplicationNotice, portalDeclineLetter } from "../src/lib/portal-application-mail.ts";
+import { decidedApplicationHref, deliverPortalDecisionNotice, portalDecisionNotice } from "../src/lib/portal-decision-notice.ts";
 import { savePortalApplication } from "../src/lib/save-portal-application.ts";
 import { vendorPortalLetter } from "../src/lib/vendor-portal-mail.ts";
 
@@ -32,6 +36,28 @@ test("portal paths keep a listing request and drop a bad id", () => {
   assert.equal(portalHomePath("vendor", "not-an-id"), "/vendor");
   assert.equal(portalRequestId(" 44444444-4444-4444-8444-444444444444 "), "44444444-4444-4444-8444-444444444444");
   assert.equal(portalRequestId("../admin"), null);
+});
+
+test("the callback retry leads back to the same listing, not a second signup", () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const intent = portalRequestFromPath(`/vendor?request=${id.toUpperCase()}`);
+  assert.deepEqual(intent, { kind: "vendor", requestId: id });
+  assert.equal(portalSignupDestination(intent!, false), `/vendor?request=${id}`);
+  assert.equal(portalSignupDestination(intent!, true), `/vendor?request=${id}&error=request#request`);
+  assert.equal(portalSignupDestination({ kind: "market", requestId: null }, true), "/market?error=request#request");
+});
+
+test("an account only offers an editor link for current ownership", () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const app = { kind: "market", status: "approved", assigned_target_id: id } as const;
+  assert.equal(portalApplicationNext(app, new Set([id])).href, `/market/${id}`);
+  assert.deepEqual(portalApplicationNext(app, new Set()), {
+    status: "Previously approved",
+    href: "/market",
+    label: "Manage listings",
+  });
+  assert.equal(portalApplicationNext({ ...app, status: "pending" }, new Set()).href, "/market#request");
+  assert.equal(portalApplicationNext({ ...app, status: "rejected" }, new Set()).href, "/market#request");
 });
 
 test("organization names are trimmed and a cookie round-trips", () => {
@@ -274,4 +300,24 @@ test("a turned-down request tells them they can ask again", () => {
   assert.equal(notice.html.includes("Ada &lt;script&gt;"), true);
   assert.equal(notice.html.includes("<script>"), false);
   assert.equal(notice.subject.includes("Peach & Rye"), true);
+  assert.match(notice.html, /\/admin\/applications/);
+});
+
+test("approval and decline are still recorded when mail fails or gets retried", async () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const recipient = async () => "applicant@example.test";
+  const failure = await deliverPortalDecisionNotice(recipient, async () => { throw new Error("mail down"); });
+  assert.equal(failure, "failed");
+  assert.match(decidedApplicationHref(id, failure), /\?application=.*&notice=failed$/);
+  assert.match(portalDecisionNotice("market", "approved", failure).decision, /^Approved\./);
+  assert.equal(portalDecisionNotice("vendor", "rejected", failure).decision, "Request turned down.");
+  assert.equal(await deliverPortalDecisionNotice(async () => null, async () => {
+    assert.fail("skip delivery without a recipient");
+  }), "failed");
+  assert.equal(await deliverPortalDecisionNotice(recipient, async (email) => {
+    assert.equal(email, "applicant@example.test");
+    return { sent: true };
+  }), "sent");
+  assert.match(marketPortalLetter(undefined, id).url, new RegExp(`/market/${id}$`));
+  assert.match(marketPortalLetter("one-time password", id).url, /\/login\?next=/);
 });

@@ -88,13 +88,9 @@ Local `supabase/config.toml` is not production. In the hosted project:
 1. Authentication → Providers → Email: leave **Confirm email** off so new accounts can sign in without a mail
 2. Authentication → Attack protection: **Leaked password protection** on
 3. Minimum password length **8** (the app already rejects shorter)
-4. Authentication → Email Templates: password reset links must hit `/auth/confirm` with the token hash so the original tab is not required. Site URL stays `https://www.marketregular.com`.
+4. Authentication → Email Templates: use [the password reset template](supabase/templates/recovery.html) and, if confirmation is enabled in a test environment, [the signup template](supabase/templates/confirmation.html). Keep the Site URL at `https://www.marketregular.com` for production. The token is only used after the person clicks Continue on `/auth/confirm`; the callback URL in `redirect_to` carries their intended page even when they open the link in another browser. Existing token-hash links still work.
 
-Reset password (`type=recovery`):
-
-```html
-<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery">Choose a new password</a>
-```
+Run account smoke tests against a local or dedicated test project, using disposable addresses and listings. Verify a fresh and a used reset link, checking the reset email in another browser, and test Google with the provider configured on that project's allowed callback host. The portal request queue stays review-only: the operator verifies the person before instructing an approval, and testing never requires approving a real account.
 
 Regenerate seed SQL after editing `src/data/directory.ts`:
 

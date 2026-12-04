@@ -29,7 +29,8 @@ export default async function VendorEditorPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ fee?: string; session_id?: string }>;
 }) {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = rawId.toLowerCase();
   const query = await searchParams;
   if (!isUuid(id)) notFound();
 
@@ -52,7 +53,7 @@ export default async function VendorEditorPage({
   }
 
   let listing = portal.listings.find((row) => row.id === id);
-  if (!listing) notFound();
+  if (!listing) redirect("/vendor?error=access");
   try {
     await sweepOrderDeadlines(new Date(), listing.id);
   } catch (error) {

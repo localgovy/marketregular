@@ -23,10 +23,44 @@ export function safePath(next: unknown, fallback = "/account") {
   if (!value.startsWith("/") || value.startsWith("//")) return fallback;
   if (value.includes("\\") || value.includes("://")) return fallback;
   if (!SAFE_PATH.test(value)) return fallback;
-  const bare = value.split("?")[0]?.split("#")[0] ?? value;
+  const parsed = new URL(value, "https://return.invalid");
+  if (parsed.origin !== "https://return.invalid" || parsed.pathname.startsWith("//")) return fallback;
+  const bare = parsed.pathname.replace(/\/+$/, "");
   // A next of /login or /signup sends a signed-in visit back to the same page.
-  if (fallback && (bare === "/login" || bare === "/signup")) return fallback;
-  return value;
+  if (fallback && (bare === "/login" || bare === "/signup" || bare === "/auth" || bare.startsWith("/auth/"))) return fallback;
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+export function authEmailCallbackUrl(origin: string, next: string, recovery = false) {
+  const url = new URL("/auth/callback", origin);
+  url.searchParams.set("next", safePath(next));
+  if (recovery) url.searchParams.set("flow", "recovery");
+  return url.toString();
+}
+
+/** Email templates carry Supabase's allow-listed callback. Only read an internal next path from it. */
+export function authEmailNextPath(embedded: unknown) {
+  if (typeof embedded !== "string" || embedded.length > 2048) return null;
+  try {
+    const url = new URL(embedded);
+    if (url.pathname !== "/auth/callback" || !isTrustedSiteHost(url.hostname) || !["https:", "http:"].includes(url.protocol)) return null;
+    const next = url.searchParams.get("next");
+    return next === null ? null : safePath(next);
+  } catch {
+    return null;
+  }
+}
+
+export function passwordResetHref(next: unknown) {
+  const path = safePath(next);
+  return `/login?reset=1${path === "/account" ? "" : `&next=${encodeURIComponent(path)}`}`;
+}
+
+export function passwordChangeHref(next: unknown) {
+  const path = safePath(next);
+  return path === "/account" || path.split(/[?#]/, 1)[0] === "/account/password"
+    ? "/account/password"
+    : `/account/password?next=${encodeURIComponent(path)}`;
 }
 
 export function authNextCookie(next: string) {
