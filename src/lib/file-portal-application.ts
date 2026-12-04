@@ -9,23 +9,31 @@ import {
   takeMailSlot,
   takeSiteMailSlot,
 } from "@/lib/mail-limit";
-import { PORTAL_ORG_COOKIE, portalOrgCookieOptions } from "@/lib/portal-application";
+import {
+  PORTAL_ORG_COOKIE,
+  PORTAL_SIGNUP_META,
+  encodePortalOrgCookie,
+  portalOrgCookieOptions,
+  readPortalSignupIntent,
+  type PortalSignupIntent,
+} from "@/lib/portal-application";
 import { sendPortalApplicationNotice } from "@/lib/portal-application-mail";
-import { dbPublicError } from "@/lib/public-error";
+import { savePortalApplication, type PortalApplicationResult } from "@/lib/save-portal-application";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 
-export type PortalApplicationResult = { error: string | null; message?: string };
+export type { PortalApplicationResult };
+
+type Listing = { id: string; name: string; path: string };
 
 async function openListing(
+  service: SupabaseClient,
   kind: "vendor" | "market",
   id: string,
   userId: string,
-): Promise<{ error: string } | { listing: { id: string; name: string; path: string } }> {
-  const service = createServiceClient();
-  if (!service) return { error: "Could not save that request." };
+): Promise<{ error: string } | { listing: Listing }> {
   const table = kind === "vendor" ? "vendors" : "markets";
   const { data } = await service
     .from(table)
@@ -58,20 +66,30 @@ async function alreadyOwns(supabase: SupabaseClient, kind: "vendor" | "market", 
   return !error && data === true;
 }
 
-export async function filePortalApplication(input: {
-  supabase: SupabaseClient;
-  kind: "vendor" | "market";
-  requestId: string | null;
-  organizationName: string | null;
-}): Promise<PortalApplicationResult> {
-  const { supabase, kind } = input;
+const SIGN_IN_FIRST = "Sign in first so we can assign the listing to this account.";
+type PortalApplicationInput = PortalSignupIntent & { supabase: SupabaseClient };
+
+async function portalUser(supabase: SupabaseClient, expectedId?: string) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { error: "Sign in first so we can assign the listing to this account." };
+  return user && (!expectedId || user.id === expectedId) ? user : null;
+}
+
+export async function filePortalApplication(input: PortalApplicationInput): Promise<PortalApplicationResult> {
+  const user = await portalUser(input.supabase);
+  return user ? fileForUser(input, user, false) : { error: SIGN_IN_FIRST };
+}
+
+async function fileForUser(
+  input: PortalApplicationInput,
+  user: User,
+  automatic: boolean,
+): Promise<PortalApplicationResult> {
+  const { supabase, kind } = input;
   if (!user.email_confirmed_at) return { error: "Confirm your email, then send the request." };
 
-  const requestId = input.requestId;
+  const requestId = input.requestId?.toLowerCase() ?? null;
   const organizationName = requestId ? null : input.organizationName;
   if (requestId && input.organizationName) {
     return { error: "Send the listing or the organization name, not both." };
@@ -80,99 +98,115 @@ export async function filePortalApplication(input: {
     return { error: kind === "vendor" ? "Add the vendor or the organization name." : "Add the market or the organization name." };
   }
 
-  const opened = requestId ? await openListing(kind, requestId, user.id) : null;
-  if (opened && "error" in opened) return { error: opened.error };
-  const listing = opened && "listing" in opened ? opened.listing : null;
+  const prepared: { listing?: Listing; release?: () => Promise<void> } = {};
+  const saved = await savePortalApplication(
+    supabase,
+    { kind, userId: user.id, requestId, organizationName, automatic },
+    async () => {
+      const service = createServiceClient();
+      if (!service) return { error: "Could not save that request." };
+      if (requestId) {
+        const opened = await openListing(service, kind, requestId, user.id);
+        if ("error" in opened) return opened;
+        if (await alreadyOwns(supabase, kind, opened.listing.id)) {
+          return {
+            error: null,
+            message: kind === "vendor" ? "You already edit this vendor." : "You already edit this market.",
+          };
+        }
+        prepared.listing = opened.listing;
+      }
 
-  if (listing && (await alreadyOwns(supabase, kind, listing.id))) {
-    return {
-      error: null,
-      message: kind === "vendor" ? "You already edit this vendor." : "You already edit this market.",
-    };
-  }
+      const ip = await clientIp();
+      const ipKey = hashMailKey(`ip:${ip}`);
+      const keys = [hashMailKey(`ip:${ip}|user:${user.id}`), hashMailKey(`user:${user.id}`)];
+      const wait = { error: "Wait a bit before sending another request." };
+      if (!(await takeMailSlot(service, "claim_ip", [ipKey]))) return wait;
+      if (!(await takeMailSlot(service, "claim", keys))) {
+        await releaseMailSlot(service, "claim_ip", [ipKey]);
+        return wait;
+      }
+      prepared.release = async () => {
+        await releaseMailSlot(service, "claim_ip", [ipKey]);
+        await releaseMailSlot(service, "claim", keys);
+      };
+      return null;
+    },
+  );
+  if (!saved.changed) await prepared.release?.();
+  if (saved.error || saved.message) return { error: saved.error, message: saved.message };
 
-  const service = createServiceClient();
-  if (!service) return { error: "Could not save that request." };
-
-  const ip = await clientIp();
-  const ipKey = hashMailKey(`ip:${ip}`);
-  const keys = [hashMailKey(`ip:${ip}|user:${user.id}`), hashMailKey(`user:${user.id}`)];
-  const ipAllowed = await takeMailSlot(service, "claim_ip", [ipKey]);
-  if (!ipAllowed) return { error: "Wait a bit before sending another request." };
-  const allowed = await takeMailSlot(service, "claim", keys);
-  if (!allowed) {
-    await releaseMailSlot(service, "claim_ip", [ipKey]);
-    return { error: "Wait a bit before sending another request." };
-  }
-
-  const release = async () => {
-    await releaseMailSlot(service, "claim_ip", [ipKey]);
-    await releaseMailSlot(service, "claim", keys);
-  };
-
-  const { data: pending, error: pendingError } = await supabase
-    .from("portal_applications")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("kind", kind)
-    .eq("status", "pending")
-    .maybeSingle();
-  if (pendingError) {
-    await release();
-    return { error: dbPublicError(pendingError, "Could not save that request.") };
-  }
-
-  const fields = listing
-    ? { organization_name: null, requested_target_id: listing.id }
-    : { organization_name: organizationName, requested_target_id: null };
-
-  const write = pending
-    ? await supabase.from("portal_applications").update(fields).eq("id", pending.id).eq("user_id", user.id)
-    : await supabase.from("portal_applications").insert({
-        user_id: user.id,
+  if (saved.changed) {
+    const { listing } = prepared;
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", user.id)
+      .maybeSingle();
+    const name = profile?.display_name?.trim() || user.email || "Account";
+    if (user.email && (await takeSiteMailSlot())) {
+      const notice = await sendPortalApplicationNotice({
+        to: CLAIM_INBOX,
+        replyTo: user.email,
         kind,
-        ...fields,
+        name,
+        email: user.email,
+        organizationName,
+        listingName: listing?.name ?? null,
+        listingUrl: listing ? `${SITE_URL}${listing.path}` : null,
       });
-  if (write.error?.code === "23505" && !pending) {
-    const retry = await supabase
-      .from("portal_applications")
-      .update(fields)
-      .eq("user_id", user.id)
-      .eq("kind", kind)
-      .eq("status", "pending");
-    if (retry.error) {
-      await release();
-      return { error: dbPublicError(retry.error, "Could not save that request.") };
+      if (!notice.sent) await releaseSiteMailSlot();
     }
-  } else if (write.error) {
-    await release();
-    return { error: dbPublicError(write.error, "Could not save that request.") };
-  }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("display_name")
-    .eq("id", user.id)
-    .maybeSingle();
-  const name = profile?.display_name?.trim() || user.email || "Account";
-  if (user.email && (await takeSiteMailSlot())) {
-    const notice = await sendPortalApplicationNotice({
-      to: CLAIM_INBOX,
-      replyTo: user.email,
-      kind,
-      name,
-      email: user.email,
-      organizationName: listing ? null : organizationName,
-      listingName: listing?.name ?? null,
-      listingUrl: listing ? `${SITE_URL}${listing.path}` : null,
-    });
-    if (!notice.sent) await releaseSiteMailSlot();
+    revalidatePath(kind === "vendor" ? "/vendor" : "/market");
+    revalidatePath("/account");
+    revalidatePath("/admin/applications");
   }
 
   const jar = await cookies();
   jar.set(PORTAL_ORG_COOKIE, "", { ...portalOrgCookieOptions(), maxAge: 0 });
-  revalidatePath(kind === "vendor" ? "/vendor" : "/market");
-  revalidatePath("/account");
-  revalidatePath("/admin/applications");
   return { error: null, message: "Thanks. We'll email you when the listing is assigned." };
+}
+
+async function clearPortalIntent(userId: string) {
+  const admin = createServiceClient();
+  if (!admin) return;
+  const { error } = await admin.auth.admin.updateUserById(userId, {
+    app_metadata: { [PORTAL_SIGNUP_META]: null },
+  });
+  if (error) console.error("auth.portalSignup", error.message);
+}
+
+/** Files the request stored at signup, once, from whichever confirm path created the session. */
+export async function completePortalSignup(supabase: SupabaseClient, user: User) {
+  if (!readPortalSignupIntent(user.app_metadata)) return;
+  const fresh = await portalUser(supabase, user.id);
+  if (!fresh) return;
+  // An earlier callback may already have consumed the intent in this session.
+  const intent = readPortalSignupIntent(fresh.app_metadata);
+  if (!intent) return;
+  const filed = await fileForUser({ supabase, ...intent }, fresh, true);
+  if (!filed.error) {
+    await clearPortalIntent(user.id);
+    return;
+  }
+  console.error("auth.portalSignup", filed.error);
+  if (intent.organizationName) {
+    const jar = await cookies();
+    jar.set(PORTAL_ORG_COOKIE, encodePortalOrgCookie(intent.organizationName), portalOrgCookieOptions());
+  }
+}
+
+/** Files a listing request carried on the sign-in next path. */
+export async function fileRequestedListing(
+  supabase: SupabaseClient,
+  user: User,
+  kind: "vendor" | "market",
+  requestId: string | null,
+) {
+  if (!requestId) return;
+  const fresh = await portalUser(supabase, user.id);
+  if (!fresh) return;
+  const filed = await fileForUser({ supabase, kind, requestId, organizationName: null }, fresh, true);
+  if (filed.error) console.error("auth.portalSignup", filed.error);
 }

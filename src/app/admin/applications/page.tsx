@@ -125,7 +125,7 @@ export default async function ApplicationsPage({
       <section className="grid gap-4">
         <h2>Account requests</h2>
         <p className="text-base text-muted-foreground">
-          Accounts waiting for a listing. Assign one and they can edit it. They already chose a password.
+          Accounts waiting for a listing. Assign a vendor and they can edit it and set up payments. They already chose a password.
         </p>
         {applications.length ? (
           <ul className="grid gap-4">
@@ -155,6 +155,7 @@ export default async function ApplicationsPage({
                     id={application.id}
                     kind={kind}
                     suggested={listing ? { id: listing.id, name: listing.name } : null}
+                    canCreate={kind === "vendor" && !listing && Boolean(application.organization_name?.trim())}
                   />
                 </li>
               );

@@ -12,10 +12,15 @@ import { inSeason } from "@/lib/schedule";
  * The 4% and $0.25 come back only when the vendor causes the cancellation.
  * A shopper cancel, or a refund with no recorded cause, leaves them in place.
  *
- * Public Buy also needs published_menus.can_buy, admin approval, and an active
- * card account. Alcohol reservations do not charge a card.
+ * Public Buy also needs published_menus.can_buy, selling turned on, and an active
+ * card account. Assigning the vendor turns selling on. Alcohol reservations do not charge a card.
  */
 export const VENDOR_SALES_OPEN = true;
+/**
+ * The phone app's multi-stall checkout is not ready. Website Buy stays open.
+ * Flip this only after the cart bugs listed in docs/site-structure.md are fixed.
+ */
+export const APP_CHECKOUT_OPEN = false;
 
 export const DEFAULT_COMMISSION_BPS = 400;
 /** $0.25 on every paid order, from the vendor, on top of the 4%. */
@@ -24,6 +29,8 @@ export const DEFAULT_FLAT_CENTS = 25;
 export const CONFIRM_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** One reminder to the vendor, six hours before an unconfirmed order is cancelled. */
 export const CONFIRM_REMINDER_MS = 18 * 60 * 60 * 1000;
+/** Leave a refund alone this long, so the sweep does not race the request that started it. */
+export const REFUND_PENDING_GRACE_MS = 15 * 60 * 1000;
 export const SERVICE_FEE_THRESHOLD_CENTS = 1500;
 export const SERVICE_FEE_UNDER_CENTS = 50;
 export const SERVICE_FEE_AT_LEAST_CENTS = 99;
@@ -301,6 +308,32 @@ export function serviceFeeRefunded(subtotalCents: number, serviceCents: number, 
   wholeCents(stripeRefundedCents, "Refund");
   const checkout = subtotalCents + serviceCents;
   return checkout > 0 && stripeRefundedCents >= checkout;
+}
+
+export function webRefundProgress(input: {
+  status: string;
+  subtotal: number;
+  serviceFee: number;
+  refunded: number;
+  serviceFeeReturned: boolean;
+  verifiedReturn: number;
+  failedCurrentAttempt: boolean;
+}) {
+  const { status, subtotal, serviceFee, verifiedReturn } = input;
+  const refunded = returnedCents(subtotal, input.refunded, itemRefundedCents(subtotal, serviceFee, verifiedReturn));
+  const feeReturned = input.serviceFeeReturned || serviceFeeRefunded(subtotal, serviceFee, verifiedReturn);
+  const full = refunded >= subtotal && (serviceFee === 0 || feeReturned);
+  const release = status === "refund_pending" &&
+    (verifiedReturn >= subtotal + serviceFee || input.failedCurrentAttempt);
+  const open = status === "pending" || status === "expired" || (status === "refund_pending" && !release);
+  return {
+    refunded,
+    feeReturned,
+    full,
+    release,
+    status: open ? status : full ? "refunded" : refunded > 0 ? "partially_refunded" : "paid",
+    amountsChanged: refunded !== input.refunded || feeReturned !== input.serviceFeeReturned,
+  };
 }
 
 export type LedgerFee = {
@@ -748,6 +781,119 @@ export function stallMailTo(ownerEmail: string | null | undefined, listingEmail:
     to.push(email);
   }
   return to;
+}
+
+export type PendingRefundAction = "record" | "retry" | "release" | "wait";
+
+const REFUND_IN_FLIGHT = new Set(["pending", "requires_action"]);
+const REFUND_FAILED = new Set(["failed", "canceled", "cancelled"]);
+
+/**
+ * What to do with an order left in refund_pending. An in-flight refund waits.
+ * Money back at or above the amount owed is recorded. A failed refund is released
+ * so the order can be tried again. Anything short of the amount owed, including a
+ * partial refund with no failure, is created again for the remainder.
+ */
+export function pendingRefundAction(input: {
+  refunds: Array<{ status: string }>;
+  amountRefunded: number;
+  expectedCents: number;
+}): PendingRefundAction {
+  wholeCents(input.amountRefunded, "Refund");
+  wholeCents(input.expectedCents, "Refund");
+  if (input.refunds.some((refund) => REFUND_IN_FLIGHT.has(refund.status))) return "wait";
+  if (input.expectedCents > 0 && input.amountRefunded >= input.expectedCents) return "record";
+  if (input.refunds.some((refund) => REFUND_FAILED.has(refund.status))) return "release";
+  return "retry";
+}
+
+function refundClaimMillis(stamp: string | null) {
+  if (!stamp) return null;
+  const parsed = Date.parse(stamp);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * A refund key includes the claim instant, so a later attempt does not replay a
+ * failed refund Stripe already stored. A JS `Z` stamp and the Postgres `+00:00`
+ * form of that same instant share a key. No stamp keeps the older key shape.
+ */
+export function refundIdempotencyKey(orderId: string, amount: number, stamp: string | null) {
+  wholeCents(amount, "Refund");
+  const claim = refundClaimMillis(stamp);
+  return claim == null
+    ? `stall-refund-${orderId}-${amount}`
+    : `stall-refund-${orderId}-${amount}-${claim}`;
+}
+
+/** Same claim instant on a cart line refund, which is one key per order. */
+export function cartRefundIdempotencyKey(orderId: string, stamp: string | null) {
+  const claim = refundClaimMillis(stamp);
+  return claim == null ? `stall-cart-refund-${orderId}` : `stall-cart-refund-${orderId}-${claim}`;
+}
+
+/** Cents Stripe has actually returned, even when the charge total lags a succeeded refund. */
+export function succeededRefundCents(input: {
+  amountRefunded: number;
+  refunds: Array<{ status: string; amount: number }>;
+}) {
+  wholeCents(input.amountRefunded, "Refund");
+  const succeeded = input.refunds.reduce((sum, refund) => {
+    if (refund.status !== "succeeded") return sum;
+    wholeCents(refund.amount, "Refund");
+    return sum + refund.amount;
+  }, 0);
+  return Math.max(input.amountRefunded, succeeded);
+}
+
+/**
+ * Which refund_pending line a failed refund belongs to. One open line is that line.
+ * Several lines match only when the failed amount is that line's remainder, with or
+ * without the service fee.
+ */
+export function refundFailureTarget(input: {
+  refundAmount: number;
+  serviceFeeCents: number;
+  lines: Array<{ id: string; status: string; chargeCents: number; refundedCents: number }>;
+}) {
+  wholeCents(input.refundAmount, "Refund");
+  wholeCents(input.serviceFeeCents, "Service fee");
+  const pending = input.lines.filter((line) => line.status === "refund_pending");
+  if (pending.length === 1) return pending[0].id;
+  const matches = pending.filter((line) => {
+    wholeCents(line.chargeCents, "Charge");
+    wholeCents(line.refundedCents, "Refund");
+    const remaining = line.chargeCents - line.refundedCents;
+    return (
+      input.refundAmount === remaining ||
+      input.refundAmount === remaining + input.serviceFeeCents
+    );
+  });
+  return matches.length === 1 ? matches[0].id : null;
+}
+
+/**
+ * A cart charge can already be partly refunded for another line. Decide from the
+ * refunds whose amount is this line's remainder, not from the charge total.
+ */
+export function pendingLineRefundAction(input: {
+  line: { chargeCents: number; refundedCents: number };
+  serviceFeeCents: number;
+  refunds: Array<{ status: string; amount: number }>;
+}): PendingRefundAction {
+  wholeCents(input.line.chargeCents, "Charge");
+  wholeCents(input.line.refundedCents, "Refund");
+  wholeCents(input.serviceFeeCents, "Service fee");
+  const remaining = input.line.chargeCents - input.line.refundedCents;
+  const mine = input.refunds.filter((refund) => {
+    wholeCents(refund.amount, "Refund");
+    return refund.amount === remaining || refund.amount === remaining + input.serviceFeeCents;
+  });
+  return pendingRefundAction({
+    refunds: mine,
+    amountRefunded: succeededRefundCents({ amountRefunded: 0, refunds: mine }),
+    expectedCents: remaining,
+  });
 }
 
 /** A shopper can cancel for a refund of what they paid until the vendor confirms. */

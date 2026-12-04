@@ -11,10 +11,12 @@ export function ApplicationDecisionForm({
   id,
   kind,
   suggested,
+  canCreate = false,
 }: {
   id: string;
   kind: ClaimTarget;
   suggested: { id: string; name: string } | null;
+  canCreate?: boolean;
 }) {
   const stall = kind === "vendor";
   const [state, action, pending] = useActionState(decideApplication, undefined);
@@ -70,6 +72,15 @@ export function ApplicationDecisionForm({
             </li>
           ))}
         </ul>
+      ) : null}
+      {canCreate ? (
+        <form action={action} className="flex flex-wrap items-center gap-3">
+          <input type="hidden" name="application_id" value={id} />
+          <input type="hidden" name="intent" value="create" />
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Create listing and assign"}
+          </Button>
+        </form>
       ) : null}
       <form action={action}>
         <input type="hidden" name="application_id" value={id} />

@@ -75,7 +75,9 @@ export async function POST(request: Request) {
         await applyStallRefund(event.data.object as Stripe.Charge, event.account ?? null);
         break;
       case "charge.refund.updated":
-        await applyRefundUpdate(event.data.object as Stripe.Refund, event.account ?? null);
+      case "refund.updated":
+      case "refund.failed":
+        await applyRefundUpdate(event.data.object, event.account ?? null);
         break;
       case "charge.dispute.created":
       case "charge.dispute.funds_withdrawn":

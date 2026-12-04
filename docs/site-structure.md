@@ -8,7 +8,7 @@ Launch copy uses Toronto / GTA and timezone `America/Toronto` (`src/lib/launch.t
 
 ## Facts models usually get wrong
 
-- Sales are on. `VENDOR_SALES_OPEN` is `true` in `src/lib/selling.ts`. `published_menus.can_buy` is computed in `supabase/migrations/20261112180454_stall_connect_fees.sql`: approved stall, for sale, price at least 50 cents, pickup or preorder, and either alcohol or an active card account. Alcohol is reserved, not charged. Delivery is not offered. The platform fee (commission, any flat amount, and the shopper service fee) is taken on the charge. `platform_fees.flat_cents` may be any whole amount from 0 to 10000 cents. The older pause migration hardcoded `can_buy` false and is no longer the view.
+- Sales are on. `VENDOR_SALES_OPEN` is `true` in `src/lib/selling.ts`. `APP_CHECKOUT_OPEN` is `false`, so the phone cart cannot charge. `published_menus.can_buy` is computed in `supabase/migrations/20261201163000_confirm_reminder_and_dollar_minimum.sql`: published vendor, `selling_approved`, for sale, price at least $1.00, pickup or preorder, and either an alcohol category, `contains_alcohol`, or an active card account. Alcohol is reserved, not charged. Delivery is not offered. The platform fee (4% plus $0.25, and the shopper service fee) is taken on the charge. A shopper refund keeps the 4% and $0.25. A vendor-caused refund returns them. `platform_fees.flat_cents` may be any whole amount from 0 to 10000 cents.
 - There is no day planner and no live “selling now” toggle. Open state is computed from `market_schedules` plus roster days. Save is the only keep action.
 - There is no `market` role. A market operator is `markets.claimed_by`. Assigning a stall sets `profiles.role` to `vendor` unless the person is already `admin`.
 - One owner per listing (`claimed_by`). No staff table, no invites.
@@ -130,6 +130,7 @@ Status words used below: **live**, **paused** (built, switched off), **redirect*
 | `/admin/saves` | live | Admin | Read-only saves by person |
 | `POST /api/stripe/account-session` | live | Stall owner | Connect onboarding |
 | `POST /api/stripe/webhook` | live | Stripe | Order pay, expire, refund, dispute, Connect `account.updated` |
+| `GET /api/orders/sweep` | live | Vercel Cron | Reconcile orders and apply deadlines; bearer `CRON_SECRET` |
 
 ### Redirect only
 
@@ -232,7 +233,7 @@ If Supabase env is missing, `src/lib/data/catalog.ts` falls back to `src/lib/dat
 
 ### Views and storage
 
-Service-role selects: `published_markets`, `published_vendors`, `published_schedules`, `published_stalls`, `published_menus`. Phone and email are not on these views. Contact goes through `get_listing_contact`. `published_menus` includes `menu_section`, `menu_section_order`, and `image_url` from `menu_item_photos`. `can_buy` is currently `false`. Public stall reads use `MENU_PUBLIC` in `catalog.ts` (no `product_category`). If those section columns are not on the view yet, catalog probes once and falls back to the flat select so a deploy before the migration still builds. A missing `image_url` falls back the same way and the row stays text. `StallMenu` keeps a flat receipt list when no item has a section; otherwise it groups under `h3` kickers, with unsectioned items last. A seeded picture sits beside the name.
+Service-role selects: `published_markets`, `published_vendors`, `published_schedules`, `published_stalls`, `published_menus`. Phone and email are not on these views. Contact goes through `get_listing_contact`. `published_menus` includes `menu_section`, `menu_section_order`, and `image_url` from `menu_item_photos`. `can_buy` is computed per item (see Selling). Public stall reads use `MENU_PUBLIC` in `catalog.ts` (no `product_category`). If those section columns are not on the view yet, catalog probes once and falls back to the flat select so a deploy before the migration still builds. A missing `image_url` falls back the same way and the row stays text. `StallMenu` keeps a flat receipt list when no item has a section; otherwise it groups under `h3` kickers, with unsectioned items last. A seeded picture sits beside the name.
 
 Storage: `post-photos` (public read, authenticated upload under `{userId}/`, JPEG/PNG/WebP, 5 MB), `listing-marks` (public read, service-role writes), `product-photos` (public read, service-role writes, JPEG/PNG/WebP, 5 MB), and `menu-photos` (public URL, no list policy, service-role writes, JPEG/PNG/WebP, 256 KB). Logos live at `vendors/{id}/{uuid}.{ext}` or `markets/{id}/`. Product photos live at `aisle/{category-id}.{ext}`, `product/{find-slug}.{ext}`, and `hero/products.{ext}`. Menu item photos live at `{menu_id}/{file}.{ext}`.
 
@@ -391,11 +392,11 @@ flowchart LR
 
 1. Public `ListingPortalCta` on `/vendors/[slug]`. If someone else owns it, the page says so. Otherwise the link is `/vendor?request={id}`.
 2. Signed-out `/vendor` shows `PortalSignupForm` (`signUpForPortal`) and login. Email signup collects name, password, and either the listing id or an organization name. An immediate session calls `filePortalApplication`. If email confirmation is required, intent is stored as `app_metadata.portal_signup` plus an `mr-portal-org` cookie (1 hour). `verifyEmailOtp` then files the application.
-3. Google sign-in only sets `next` to the portal URL. It does not file an application. After sign-in the person uses `PortalRequestForm`.
+3. Google sign-in sets `next` to `/vendor?request={id}` (or `/market?request={id}`). The PKCE callback files that listing with `fileRequestedListing`, and files `app_metadata.portal_signup` with `completePortalSignup`. Email confirmation files the same stored intent from `verifyEmailOtp`. The portal page does not file a request while it renders.
 4. `submitPortalApplication` → `filePortalApplication`: published listing, not owned by someone else. Rate limits `claim` (3/hour, 10/day) and `claim_ip` (20/hour, 40/day). One pending row per user and kind.
 5. Notice email goes to `CLAIM_INBOX`. The applicant is told they will be emailed when the listing is assigned.
-6. Admin `/admin/applications`: intent `find` searches listings. Default intent calls `assign_portal_application` (service role): sets `claimed_by`, sets `profiles.role = vendor` unless the profile is `admin`, marks the application approved. Then `sendVendorPortalMail` with no password (they already chose one). Intent `reject` calls `reject_portal_application` and `sendPortalDeclineMail`.
-7. Direct assign without an application: `assignVendorOwner`. The person must already have signed up. Same claim write, then the portal email.
+6. Admin `/admin/applications`: intent `find` searches listings. Intent `assign` calls `assign_portal_application` (service role). When the stall has no owner, it sets `claimed_by`, then sets `selling_approved` in a second statement (the ownership trigger clears it when `claimed_by` changes). Assigning the same owner again leaves `selling_approved` as it is. It sets `profiles.role = vendor` unless the profile is `admin`, and marks the application approved. Intent `create` makes a published vendor from the organization name and assigns it. Then `sendVendorPortalMail` links to `/vendor/{id}#selling`. Intent `reject` calls `reject_portal_application` and `sendPortalDeclineMail`.
+7. Direct assign from the vendor editor: `assignVendorOwner` calls the `assign_vendor_owner` RPC. The person must already have signed up. The RPC assigns the vendor and approves any pending vendor request together. Selling turns on only when the stall gains an owner. Then the portal email.
 8. Legacy `decideClaim` can still issue a one-time password and email a login link to `/account/password`.
 
 A pending request for a market-created stall freezes its profile (`stall_request_pending`).
@@ -420,10 +421,10 @@ The selling block renders because `VENDOR_SALES_OPEN` is true. It shows admin ap
 
 The live gate:
 
-1. Admin sets `selling_approved`. Owners cannot.
+1. Assigning a new owner sets `selling_approved`. Assigning the same owner again does not turn it back on. The admin checkbox on `/admin/vendors/[id]` can turn it off. Owners cannot set it.
 2. `beginStallPayments` → `createStallAccount`. Stripe v2 account, country CA, currency CAD, dashboard `express`, card payments requested. Stripe collects card-processing fees and losses. The platform takes its fee as `application_fee_amount` on the direct charge. Row in `vendor_stripe_accounts`.
 3. Embedded Connect (`StallConnect`) uses `POST /api/stripe/account-session`. Capabilities refresh via `refreshStallCapabilities` and webhook `account.updated`.
-4. `can_buy` is: published vendor, `selling_approved`, `for_sale`, price ≥ 50 cents, pickup or preorder, and either an alcohol item or `card_payments_active`.
+4. `can_buy` is: published vendor, `selling_approved`, `for_sale`, price ≥ $1.00, pickup or preorder, and either an alcohol category, `contains_alcohol`, or `card_payments_active`.
 5. The platform fee is the application fee on that charge. See Money pipeline.
 
 ## Market pipeline
@@ -465,19 +466,54 @@ Owner assignment looks up `auth_user_id_for_email`. The person must already have
 
 ## Money pipeline
 
-Sales are open. The default commission is 4% of the item subtotal (`DEFAULT_COMMISSION_BPS`). A stall override can change the basis points and add a flat amount from 0 to 10000 cents. The shopper also pays a service fee of 50 cents under $15, or 99 cents at $15 and up. Those three amounts are the Stripe application fee on a direct charge, and `ledgerFee` writes them to `platform_fees` with `collected_on_charge`. A full refund voids the fee. `startFeeCheckout` does not open a second Checkout. `earned_on` is the Toronto date.
+Sales are open. The default commission is 4% of the item subtotal (`DEFAULT_COMMISSION_BPS`) plus $0.25. A stall override can change the basis points and the flat amount from 0 to 10000 cents. The shopper also pays a service fee of 50 cents under $15, or 99 cents at $15 and up. Those three amounts are the Stripe application fee on a direct charge, and `ledgerFee` writes them to `platform_fees` with `collected_on_charge`. A vendor-caused full refund voids the fee. A shopper refund keeps the 4% and $0.25. `startFeeCheckout` does not open a second Checkout. `earned_on` is the Toronto date. The hourly cron is `0 * * * *` on `/api/orders/sweep` (`vercel.json`, `CRON_SECRET`).
 
-Webhook `POST /api/stripe/webhook` tries `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`.
+Webhook `POST /api/stripe/webhook` verifies the raw body with `STRIPE_WEBHOOK_SECRET` or `STRIPE_CONNECT_WEBHOOK_SECRET`. Signed deliveries in the wrong mode and handler failures return 500 so Stripe retries.
 
 | Event | Effect |
 | --- | --- |
-| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | `recordStallCheckout` if the amount matches the stored session, or `recordPlatformFee` for a fee checkout |
-| `checkout.session.expired`, `checkout.session.async_payment_failed` | `expireStallCheckout` → `expired` |
+| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | Dispatch to web order, cart charge, and legacy fee checkout handlers; each checks its own session |
+| `checkout.session.expired`, `checkout.session.async_payment_failed` | Expire matching pending web or cart orders |
 | `charge.refunded` | `applyStallRefund` → `refunded` or `partially_refunded`, adjust the fee |
-| `charge.dispute.closed` when lost | `applyLostDispute` |
-| `account.updated` | `syncAccountEvent` refreshes `card_payments_active` and `payouts_active` |
+| `refund.updated`, `refund.failed`, legacy `charge.refund.updated` | `applyRefundUpdate` reconciles successful refunds and handles failed or canceled ones |
+| `charge.dispute.created`, `charge.dispute.funds_withdrawn`, `charge.dispute.closed` | Record or clear the dispute; a lost dispute reconciles the returned amount |
+| `account.updated`, `capability.updated`, supported Accounts v2 thin notifications | `syncAccountEvent` refreshes `card_payments_active` and `payouts_active` |
 
-A connected-account event cannot pay, expire, or refund an order it does not already own. Currency must be CAD. Admin `setVendorSelling` flips `selling_approved`. Checkout still needs `can_buy`.
+Checkout and refund handlers bind events to stored sessions or payment intents. Currency must be CAD. Admin `setVendorSelling` flips `selling_approved`. Checkout still needs `can_buy`.
+
+The hourly sweep reconciles stale `refund_pending` orders against Stripe, retries outstanding application fee work regardless of refund status, sends confirmation reminders, and applies confirmation and pickup deadlines. It checks up to 200 card-inactive accounts in least-recently-checked order. The route returns 500 for a sweep failure and logs the error. A missing or rejected Stripe key triggers an ops email; the route still attempts the sweep and returns 503 if the sweep itself does not fail.
+
+### App checkout (closed)
+
+`APP_CHECKOUT_OPEN` is `false`. `POST /api/app/checkout`, `POST /api/app/purchases/{id}/confirm`, and `POST /api/app/charges/{id}/cancel` return 503. Catalog and purchase reads stay open. Do not flip the flag until these cart bugs are fixed:
+
+- Recording a paid cart charge is two writes. A retry sees `vendor_charges.status = paid` and skips the order lines, so a captured charge can stay `pending` forever.
+- The hourly sweep only reconciles `orders.stripe_checkout_session_id`. Cart sessions live on `vendor_charges`, so a missed webhook is not repaired.
+- Cart application-fee refunds ignore `refund_cause`. A shopper cancel returns the 4% and $0.25. A partial refund returns none of the 4% on that line.
+- Cancelling a cart charge marks it `expired` without expiring the Stripe Checkout Session, so a later completion can mark it paid.
+- Checkout has no client idempotency key, so a retried POST opens a second charge.
+- `allocateReturned` throws unless a refund is every line plus the exact service fee. Any other amount makes the webhook retry until Stripe gives up.
+- Order rows store a $0 service fee. The paid email and the vendor page then show $0. The real fee is on `vendor_charges`.
+- An app reservation does not email the stall.
+- Two cart lines whose remainder is the same amount, with or without the service fee, can take each other's refund. The sweep then records the line instead of refunding it.
+
+### Payment release
+
+1. Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`. A Stripe sandbox can be used to rehearse the manual checks without a live charge.
+2. Record the current production deployment ID as the app rollback point. Check the target Supabase migration history, then apply only `20261204001628_atomic_vendor_assignment.sql` and `20261204001635_web_refund_recovery.sql`, in that order. The earlier `assign_approves_selling` and `selling_on_new_owner` migrations are already on Production under hosted timestamps. Do not replay them or rerun the bulk approval: that can undo an admin’s later decision to turn selling off.
+3. Confirm Production has the intended Stripe `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, the matching destination secrets `STRIPE_CONNECT_WEBHOOK_SECRET` and `STRIPE_WEBHOOK_SECRET` for configured endpoints, and `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_FROM`, and the Supabase server credentials and Data API gate from `.env.example`. Use sensitive environment variables for server-side secrets; do not put their values in code, logs, or release notes.
+4. In Stripe Workbench verify the enabled connected-account snapshot destination points to `https://www.marketregular.com/api/stripe/webhook`. Keep `charge.refunded` and legacy `charge.refund.updated`, and add `refund.updated` and `refund.failed` alongside existing Checkout, dispute, and account subscriptions. With the intended `STRIPE_SECRET_KEY` loaded securely, run `node --experimental-strip-types scripts/check-stripe-live.ts`. For Production, confirm `key: live`, a CA platform, an enabled connected-account snapshot destination reporting `missing=none`, and a passing preview API check. The checker reads Stripe configuration; it does not test the deployed signing secrets or cron.
+5. Promote the release with `APP_CHECKOUT_OPEN` still `false`. Verify successful signed webhook delivery and the authenticated hourly sweep (`200` with `ok: true`) in Stripe/Vercel. All three app payment POSTs should still return 503 with CORS, while catalog and purchase reads remain available.
+
+Manual smoke expectations:
+
+- Test a newly assigned stall: Selling is on, and a card item can only be purchased once the existing item and Connect requirements pass. Disable selling and reassign the same owner; selling stays off. An eligible alcohol item reserves without a card charge.
+- Complete a small CAD web checkout with a controlled stall and shopper. Verify the paid receipt, vendor order, buyer/vendor email, and one fee entry. Resend the same signed event in the sandbox and verify it does not create another order or fee. Abandon a session and check that expiry does not mark it paid.
+- Test shopper cancellation and vendor decline on separate eligible orders. Match Stripe’s refund and application-fee refund to the order and fee ledger: shopper cancellation retains the commission and flat fee; a vendor-caused full refund returns them. In the sandbox also exercise partial, pending, and failed refunds and confirm that webhook or sweep retries do not duplicate money movement.
+
+After deploying, onboard one real vendor and complete a web purchase. With default fees, a CAD $1.00 item charges $1.50 and produces a $0.79 application fee. Save the order reference and check the Stripe charge and signed delivery, the paid order and single fee entry, then vendor confirmation and the confirmed-order refund ($1.50 to the shopper, $0.29 retained in the fee ledger). Use a separate unconfirmed order to verify vendor decline ($1.50 to the shopper, no retained application fee). Mark live payments verified only after the deployed flow and hourly sweep pass.
+
+If the web checkout, signed deliveries, or cron regress, promote the recorded known-good app deployment and verify deliveries and cron again. Leave the forward migrations in place; correct any database issue with a new migration. Check for pending refunds and fee work before rollback or manual intervention. Legacy pending orders without an attempt ID and attempts past the Stripe replay window are reconciled from Stripe history but do not trigger a new automated refund; investigate those alerts before issuing money manually.
 
 ## Content, SEO, mail, and services
 
@@ -508,9 +544,11 @@ JSON-LD: Organization, WebSite, SearchAction, breadcrumbs, ItemList, market Loca
 | `sendVendorPortalMail` | Stall assigned or claim approved | Applicant. Subject “Your stall on MarketRegular” |
 | `sendMarketPortalMail` | Market assigned or claim approved | Applicant. Subject “Your market on MarketRegular” |
 | `sendPortalDeclineMail` | Application rejected | Applicant |
+| `sendOrderMail` | Paid, reserved, confirmed, declined, refunded, reminder, pickup | Shopper and stall, depending on the kind |
+| `sendRefundFailedAlert` | A refund failed or needs manual review | `CONTACT_EMAIL` |
 | `emailVisitPlan` | Account or onboarding asks | The signed-in user |
 
-Resend uses `RESEND_API_KEY` and `RESEND_FROM`. A failed portal email is reported to admin after the database change is already committed. No push, SMS, or in-app inbox. No shopper order-confirmation email in this repo. Stripe may send its own checkout receipt.
+Resend uses `RESEND_API_KEY` and `RESEND_FROM`. A failed portal email is reported to admin after the database change is already committed. No push, SMS, or in-app inbox. Order mail is sent from this app. Stripe may also receipt the buyer.
 
 ### Rate limits (`mail_sends`)
 
@@ -528,14 +566,14 @@ Resend uses `RESEND_API_KEY` and `RESEND_FROM`. A failed portal email is reporte
 | Service | Use |
 | --- | --- |
 | Supabase | Auth, Postgres, storage, Realtime, `pg_cron`. URL in `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_URL`. Publishable key (`sb_publishable_...`) in `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_ANON_KEY`. Secret key (`sb_secret_...`) in `SUPABASE_SERVICE_ROLE_KEY`. Legacy JWT anon and service-role keys are disabled. Service-role HTTP calls also send `MARKETREGULAR_DATA_API_GATE` |
-| Vercel | Host, region `yul1` only (`vercel.json`). Analytics. IP header `x-vercel-forwarded-for` for rate limits. No Vercel cron |
+| Vercel | Host, region `yul1` only (`vercel.json`). Analytics. IP header `x-vercel-forwarded-for` for rate limits. Hourly cron `GET /api/orders/sweep` |
 | Stripe | Connect and Checkout. Sales are on when the stall `can_buy` |
 | Resend | Transactional mail |
 | Google | OAuth through Supabase at `https://auth.marketregular.com/auth/v1/callback`. Search Console verification. Analytics. Directions are Google Maps URLs. No Maps API key. `GOOGLE_OAUTH_CLIENT_ID` is documented and not read by app code |
 | BotID | Signup and portal forms (`src/lib/bot-check.ts`). Sign-in only blocks a positive bot verdict |
 | MapLibre / OpenFreeMap | Map rendering (`src/lib/maps.ts`) |
 
-The only HTTP webhook in the app is Stripe’s. The only database schedule is the nightly census, plus triggers that refresh it on directory writes.
+The only HTTP webhook in the app is Stripe’s. Vercel cron hits `/api/orders/sweep` hourly. The database also runs the nightly census, plus triggers that refresh it on directory writes.
 
 Directory data path: live reads go through `published_*`. `scripts/import-toronto-markets.ts` (`npm run seed:import`) rewrites the bundled TypeScript seed from JSON. `scripts/generate-seed-sql.ts` (`npm run seed:sql`) emits `supabase/seed.sql` for launch-city rows. Those files are not a mirror of the live catalog. `scripts/tag-vendor-countries.ts` emits SQL to append country tags and skips vendors updated manually or vendors that picked the tags section.
 
@@ -561,8 +599,8 @@ Directory data path: live reads go through `published_*`. `scripts/import-toront
 | Menu and roster editing | live | Sale flags follow `VENDOR_SALES_OPEN` |
 | Public Buy, Connect onboarding | live | `can_buy` and an active card account. Alcohol reserves |
 | Separate fee checkout | absent | The fee is taken on the paid order |
-| Order fulfillment states beyond paid/refunded | absent | No packed or ready status |
-| Order email from this app | absent | Stripe may receipt the buyer |
+| Order fulfillment states beyond paid/refunded | live | Confirm, decline, refund, and pickup time. `ready_at` is set when the vendor confirms |
+| Order email from this app | live | `src/lib/order-mail.ts` |
 | Live “selling now” toggle | absent | Computed from schedules |
 | Market address and pin in the portal | absent | Admin only |
 | Staff accounts | absent | One `claimed_by` |
@@ -575,7 +613,7 @@ Directory data path: live reads go through `published_*`. `scripts/import-toront
 | Stale weekend blog posts | legacy | URL stays, noindex, off the sitemap |
 | Guest save list | absent | One pending save survives the login redirect |
 | Age gate | absent | Privacy copy says not for under 13. No check in code |
-| iOS app | absent | README says the same Supabase backend is meant to serve one later. No app in this repo |
+| iOS app | absent | Catalog routes under `/api/app` are open. Checkout, confirm, and cancel return 503 while `APP_CHECKOUT_OPEN` is false |
 | On-site verified posts | absent | `verified_on_site` is always false. The Leslieville stamp is separate |
 | Geofence as a visit proof | absent | Composer suggestion only. Default radius 250 m, admin-editable |
 | Realtime tape | live | `LiveFeed` subscribes to `posts` inserts. Directory cache is 1 hour |

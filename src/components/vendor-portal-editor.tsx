@@ -955,7 +955,7 @@ export function VendorPortalEditor({
           </div>
         ) : (
           <p className="mt-2 text-sm text-muted-foreground">
-            Selling is off until {SITE_NAME} turns it on. You can still set pickup or preorder on an item.
+            Selling is off for this vendor. You can still set pickup or preorder on an item.
           </p>
         )}
         {listing.orders.length ? (

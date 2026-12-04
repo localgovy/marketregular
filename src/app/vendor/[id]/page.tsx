@@ -53,7 +53,11 @@ export default async function VendorEditorPage({
 
   let listing = portal.listings.find((row) => row.id === id);
   if (!listing) notFound();
-  await sweepOrderDeadlines(new Date(), listing.id);
+  try {
+    await sweepOrderDeadlines(new Date(), listing.id);
+  } catch (error) {
+    console.error("vendor order sweep", listing.id, error instanceof Error ? error.message : "failed");
+  }
   const setupError: string | null = null;
   if (
     VENDOR_SALES_OPEN &&

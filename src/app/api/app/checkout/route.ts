@@ -1,6 +1,7 @@
 import { userFromAppRequest } from "@/lib/app-auth";
 import { startAppCheckout } from "@/lib/app-checkout";
 import { appJson, appOptions } from "@/lib/app-cors";
+import { APP_CHECKOUT_OPEN } from "@/lib/selling";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export function OPTIONS() {
 }
 
 export async function POST(request: Request) {
+  if (!APP_CHECKOUT_OPEN) return appJson({ error: "Checkout is not open in the app yet." }, 503);
   const user = await userFromAppRequest(request);
   if (!user) return appJson({ error: "Sign in first." }, 401);
   let body: unknown;

@@ -242,7 +242,7 @@ export async function listAppMarkets(query: {
   const needle = (query.q ?? "").trim().toLowerCase();
   const limit = Math.min(80, Math.max(1, query.limit ?? 60));
   const now = new Date();
-  let rows = directory.markets.flatMap((row) => {
+  const rows = directory.markets.flatMap((row) => {
     const schedules = directory.schedules.get(row.id) ?? [];
     const card = marketCard(row, schedules);
     if (!card) return [];

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 import type Stripe from "stripe";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
@@ -19,15 +20,17 @@ import {
   feeAfterRefund,
   feeCreditAfterReturn,
   futurePickupStart,
+  cartRefundIdempotencyKey,
+  pendingLineRefundAction,
+  REFUND_PENDING_GRACE_MS,
+  refundFailureTarget,
   ledgerFee,
   introUntilFromFirstPaid,
-  itemRefundedCents,
   pickupCloseInstant,
   pickupCounted,
   platformFeeBinds,
-  returnedCents,
   sameDayPickupStart,
-  serviceFeeRefunded,
+  webRefundProgress,
   scheduleForOverride,
   serviceFeeCents,
   shopperCancelAllowed,
@@ -45,12 +48,23 @@ import {
   type FeeSchedule,
 } from "@/lib/selling";
 import { capabilityFlags, CONNECT_PREVIEW_API_VERSION, getStripe, integrationIdentifier } from "@/lib/stripe";
+import { sweepInactiveStallAccounts } from "@/lib/stall-capability-sweep";
+import { stallCheckoutOwner } from "@/lib/stall-checkout-binding";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
 import { sendOrderMail } from "@/lib/order-mail";
+import { sendRefundFailedAlert } from "@/lib/ops-mail";
 import { reservesAtStall } from "@/lib/product-hits";
 import { portalListingHref } from "@/lib/vendor-portal";
 import { applyCartChargeReturn, cartLineRefundCents, clearCartDispute, markCartDispute } from "@/lib/app-cart-payments";
+import {
+  readWebRefunds,
+  refundReplayWindow,
+  requestWebRefund,
+  settleWebRefundFee,
+  webRefundDecision,
+  type FeeRefundAttempt,
+} from "@/lib/web-refund";
 
 type OrderRow = {
   id: string;
@@ -88,6 +102,10 @@ type OrderRow = {
   pickup_starts_at: string | null;
   pickup_ends_at: string | null;
   refund_cause: "shopper" | "vendor" | null;
+  refund_pending_at: string | null;
+  refund_attempt_id: string | null;
+  refund_fee_work_id: string | null;
+  refund_fee_attempt: FeeRefundAttempt | null;
   created_at: string | null;
   disputed_at: string | null;
   stripe_account_id: string | null;
@@ -139,35 +157,41 @@ function paymentIntentId(value: string | Stripe.PaymentIntent | null | undefined
   return typeof value === "string" ? value : value.id;
 }
 
-export async function refreshStallCapabilities(vendorId: string) {
+export async function refreshStallCapabilities(vendorId: string, expectedAccountId?: string) {
   const stripe = getStripe();
   const db = service();
   if (!stripe || !db) return null;
-  const { data: row } = await db
+  const { data: row, error: accountError } = await db
     .from("vendor_stripe_accounts")
     .select("stripe_account_id, card_payments_active, payouts_active")
     .eq("vendor_id", vendorId)
     .maybeSingle();
-  if (!row || typeof row.stripe_account_id !== "string") return null;
+  if (accountError) throw new Error("vendor payment account could not be read");
+  if (!row || typeof row.stripe_account_id !== "string" ||
+      (expectedAccountId && row.stripe_account_id !== expectedAccountId)) return null;
   const accountId = row.stripe_account_id;
   const account = await stripe.v2.core.accounts.retrieve(
     accountId,
     { include: ["configuration.merchant"] },
-    { apiVersion: CONNECT_PREVIEW_API_VERSION },
+    { apiVersion: CONNECT_PREVIEW_API_VERSION, ...(expectedAccountId ? { timeout: 5000, maxNetworkRetries: 0 } : {}) },
   );
   const flags = capabilityFlags(account);
   const changed =
     flags.cardPaymentsActive !== row.card_payments_active ||
     flags.payoutsActive !== row.payouts_active;
   if (changed) {
-    await db
+    const { data: updated, error } = await db
       .from("vendor_stripe_accounts")
       .update({
         card_payments_active: flags.cardPaymentsActive,
         payouts_active: flags.payoutsActive,
         updated_at: new Date().toISOString(),
       })
-      .eq("vendor_id", vendorId);
+      .eq("vendor_id", vendorId)
+      .eq("stripe_account_id", accountId)
+      .select("vendor_id");
+    if (error) throw new Error("vendor payment capabilities could not be saved");
+    if (!updated?.length) return null;
     const slug = await vendorSlug(vendorId);
     // Revalidation cannot run during render. The stall editor calls this while rendering.
     refreshDirectoryLater([`/vendor/${vendorId}`, slug ? `/vendors/${slug}` : ""]);
@@ -475,11 +499,12 @@ export async function createStallDashboardLink(vendorId: string, userId: string)
 async function stallAccountId(vendorId: string) {
   const db = service();
   if (!db) return null;
-  const { data } = await db
+  const { data, error } = await db
     .from("vendor_stripe_accounts")
     .select("stripe_account_id")
     .eq("vendor_id", vendorId)
     .maybeSingle();
+  if (error) throw new Error("vendor payment account could not be read");
   return typeof data?.stripe_account_id === "string" ? data.stripe_account_id : null;
 }
 
@@ -494,7 +519,8 @@ async function orderGone(id: string) {
 async function loadOrder(id: string) {
   const db = service();
   if (!db) return null;
-  const { data } = await db.from("orders").select("*").eq("id", id).maybeSingle();
+  const { data, error } = await db.from("orders").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error("vendor order could not be read");
   if (!data) return null;
   const order = data as OrderRow;
   order.service_fee_cents = Number(order.service_fee_cents ?? 0);
@@ -550,30 +576,19 @@ async function syncFee(order: OrderRow, actualApplicationFeeCents?: number | nul
   ) {
     console.error("vendor application fee mismatch", order.id, expectedFee, actualApplicationFeeCents);
   }
-  const { data: existing } = await db
-    .from("platform_fees")
-    .select("earned_on")
-    .eq("order_id", order.id)
-    .maybeSingle();
-  const earnedOn =
-    typeof existing?.earned_on === "string" ? existing.earned_on : torontoDate();
-  const row = {
-    vendor_id: order.vendor_id,
-    order_id: order.id,
-    percent_cents: recorded.percentCents,
-    flat_cents: recorded.flatCents,
-    service_fee_cents: recorded.serviceFeeCents,
-    voided: recorded.voided,
-    collected_on_charge: true,
-    earned_on: earnedOn,
-  };
-  if (existing) {
-    const { error } = await db.from("platform_fees").update(row).eq("order_id", order.id);
-    if (error) throw new Error("vendor fee was not recorded");
-    return;
-  }
-  const { error } = await db.from("platform_fees").insert(row);
-  if (error && error.code !== "23505") throw new Error("vendor fee was not recorded");
+  const { error } = await db.rpc("record_web_order_fee", {
+    p_order_id: order.id,
+    p_work_id: order.refund_fee_work_id,
+    p_refunded_cents: order.refunded_cents,
+    p_service_fee_refunded: order.service_fee_refunded,
+    p_refund_cause: order.refund_cause,
+    p_percent_cents: recorded.percentCents,
+    p_flat_cents: recorded.flatCents,
+    p_service_fee_cents: recorded.serviceFeeCents,
+    p_voided: recorded.voided,
+    p_earned_on: torontoDate(),
+  });
+  if (error) throw new Error("vendor fee was not recorded");
 }
 
 export async function recordStallCheckout(
@@ -615,7 +630,8 @@ export async function recordStallCheckout(
   const db = service();
   if (!db) throw new Error("vendor checkout was not recorded");
   const buyerEmail = order.buyer_email ?? checkoutEmail(session);
-  const next = paidStatus(order.charge_cents, order.refunded_cents);
+  const next = order.refunded_cents >= order.charge_cents && order.service_fee_cents > 0 && !order.service_fee_refunded
+    ? "partially_refunded" : paidStatus(order.charge_cents, order.refunded_cents);
   const wasUnpaid = order.status === "pending" || order.status === "expired";
   if (wasUnpaid || order.status === "paid") {
     const { data: updated, error } = await db
@@ -635,7 +651,8 @@ export async function recordStallCheckout(
       const paid = await loadOrder(order.id);
       if (!paid) throw new Error("vendor checkout was not recorded");
       await sendPaidOrderMail(paid);
-      await syncFee(paid, actualFee);
+      if (paid.refund_fee_work_id) await reconcilePendingRefundFee(paid.id);
+      else if (!paid.refunded_cents && !paid.service_fee_refunded) await syncFee(paid, actualFee);
       await stampIntroWindow(paid);
       const slug = await vendorSlug(order.vendor_id);
       refreshDirectoryLater([slug ? `/vendors/${slug}` : ""]);
@@ -644,7 +661,8 @@ export async function recordStallCheckout(
   }
   const fresh = await loadOrder(order.id);
   if (fresh?.paid_at) {
-    await syncFee(fresh, actualFee);
+    if (fresh.refund_fee_work_id) await reconcilePendingRefundFee(fresh.id);
+    else if (!fresh.refunded_cents && !fresh.service_fee_refunded) await syncFee(fresh, actualFee);
     await stampIntroWindow(fresh);
   }
   const slug = await vendorSlug(order.vendor_id);
@@ -704,12 +722,13 @@ export async function expireStallCheckout(session: Stripe.Checkout.Session) {
   if (!order || !stallExpireBinds(order.stripe_checkout_session_id, session.id)) return;
   const db = service();
   if (!db) return;
-  await db
+  const { error } = await db
     .from("orders")
     .update({ status: "expired" })
     .eq("id", orderId)
     .eq("status", "pending")
     .eq("stripe_checkout_session_id", session.id);
+  if (error) throw new Error("vendor checkout expiry could not be recorded");
 }
 
 /** Null means no order matches. A failed lookup throws so Stripe retries. */
@@ -774,44 +793,48 @@ async function applicationFeeOnCharge(session: Stripe.Checkout.Session, stripeAc
   }
 }
 
-async function applyReturnedAmount(order: OrderRow, returned: number, paymentIntent: string | null) {
+async function applyReturnedAmount(
+  order: OrderRow,
+  returned: number,
+  paymentIntent: string,
+  terminal: "none" | "release",
+): Promise<OrderRow | null> {
   const db = service();
-  if (!db) return;
-  const itemRefunded = itemRefundedCents(order.charge_cents, order.service_fee_cents, returned);
-  const refunded = returnedCents(order.charge_cents, order.refunded_cents, itemRefunded);
-  const feeReturned = order.service_fee_refunded || serviceFeeRefunded(order.charge_cents, order.service_fee_cents, returned);
-  if (
-    paymentIntent &&
-    order.stripe_payment_intent_id &&
-    order.stripe_payment_intent_id !== paymentIntent
-  ) {
-    return;
+  if (!db) throw new Error("vendor refund was not recorded");
+  if (!["pending", "expired", "paid", "partially_refunded", "refunded", "refund_pending"].includes(order.status)) {
+    return null;
   }
-  const open = order.status === "pending" || order.status === "expired";
-  const status = open ? order.status : paidStatus(order.charge_cents, refunded);
-  const patch = {
+  if (order.stripe_payment_intent_id && order.stripe_payment_intent_id !== paymentIntent) return null;
+  const { refunded, feeReturned, full, release, status, amountsChanged } = webRefundProgress({
+    status: order.status,
+    subtotal: order.charge_cents,
+    serviceFee: order.service_fee_cents,
+    refunded: order.refunded_cents,
+    serviceFeeReturned: order.service_fee_refunded,
+    verifiedReturn: returned,
+    failedCurrentAttempt: terminal === "release",
+  });
+  if (!amountsChanged && status === order.status) return null;
+  let write = db.from("orders").update({
     refunded_cents: refunded,
     service_fee_refunded: feeReturned,
     status,
-    ...(paymentIntent && !order.stripe_payment_intent_id
-      ? { stripe_payment_intent_id: paymentIntent }
-      : {}),
-  };
-  const write = db.from("orders").update(patch).eq("id", order.id).lt("refunded_cents", refunded);
-  const { data, error } = await (open
-    ? write.in("status", ["pending", "expired"])
-    : write.in("status", ["paid", "partially_refunded", "refunded", "refund_pending"])
-  ).select("id");
+    stripe_payment_intent_id: paymentIntent,
+    ...(release ? { refund_pending_at: null, refund_attempt_id: null } : {}),
+    ...(release && full && order.refund_cause === "vendor" && !order.confirmed_at
+      ? { declined_at: order.declined_at ?? new Date().toISOString() } : {}),
+    ...(amountsChanged ? { refund_fee_work_id: randomUUID() } : {}),
+  }).eq("id", order.id).eq("status", order.status)
+    .eq("refunded_cents", order.refunded_cents)
+    .eq("service_fee_refunded", order.service_fee_refunded);
+  write = order.refund_attempt_id
+    ? write.eq("refund_attempt_id", order.refund_attempt_id)
+    : write.is("refund_attempt_id", null);
+  if (order.refund_pending_at) write = write.eq("refund_pending_at", order.refund_pending_at);
+  const { data, error } = await write.select("*").maybeSingle();
   if (error) throw new Error("vendor refund was not recorded");
-  if (!data?.length && open) {
-    const current = await loadOrder(order.id);
-    if (current && current.status !== "pending" && current.status !== "expired") {
-      await applyReturnedAmount(current, returned, paymentIntent);
-      return;
-    }
-  }
-  const fresh = await loadOrder(order.id);
-  if (fresh) await syncFee(fresh);
+  if (!data) throw new Error("vendor refund changed during reconciliation");
+  return data as OrderRow;
 }
 
 async function applyPlatformFeeReturn(charge: Stripe.Charge, returned: number) {
@@ -862,103 +885,184 @@ function stripeErrorCode(err: unknown) {
   return "";
 }
 
-function idempotentReplay(err: unknown) {
-  if (!err || typeof err !== "object" || !("headers" in err)) return false;
-  const headers = (err as { headers?: unknown }).headers;
-  if (!headers) return false;
-  const value =
-    typeof (headers as { get?: (name: string) => string | null }).get === "function"
-      ? (headers as { get: (name: string) => string | null }).get("idempotent-replayed")
-      : (headers as Record<string, string>)["idempotent-replayed"];
-  return String(value ?? "").toLowerCase() === "true";
+async function settleRecordedRefundFee(
+  charge: Stripe.Charge,
+  stripeAccount: string,
+  order: OrderRow,
+) {
+  const workId = order.refund_fee_work_id;
+  if (!workId || order.status === "pending" || order.status === "expired") return;
+  const db = service();
+  const stripe = getStripe();
+  if (!stripe || !db) throw new Error("application fee was not refunded");
+  const latest = await loadOrder(order.id);
+  if (latest?.refund_fee_work_id !== workId) return;
+  order = latest;
+  const current = applicationFeeId(charge)
+    ? charge : await stripe.charges.retrieve(charge.id, {}, { stripeAccount });
+  const feeId = applicationFeeId(current);
+  if (!feeId) {
+    if (!order.stripe_payment_intent_id) throw new Error("application fee payment is missing");
+    const intent = await stripe.paymentIntents.retrieve(
+      order.stripe_payment_intent_id, {}, { stripeAccount },
+    );
+    if (intent.application_fee_amount || order.refund_fee_attempt) {
+      throw new Error("application fee was not found on the charge");
+    }
+    await syncFee(order, 0);
+    return;
+  }
+  const done = await settleWebRefundFee({
+    attempt: order.refund_fee_attempt,
+    async read() {
+      const fee = await stripe.applicationFees.retrieve(feeId);
+      return {
+        returned: fee.amount_refunded,
+        due: applicationFeeRefundCents({
+          applicationFeeCents: fee.amount,
+          alreadyRefundedCents: fee.amount_refunded,
+          subtotalCents: order.charge_cents,
+          refundedSubtotalCents: order.refunded_cents,
+          schedule: { commissionBps: order.commission_bps, flatCents: order.flat_fee_cents },
+          serviceFeeCents: order.service_fee_cents,
+          serviceFeeReturned: order.service_fee_refunded,
+          retainPlatformFee: order.refund_cause !== "vendor",
+        }),
+      };
+    },
+    async start(before, amount) {
+      const attempt = { id: randomUUID(), before, amount, at: new Date().toISOString() };
+      const { data, error } = await db.from("orders").update({ refund_fee_attempt: attempt })
+        .eq("id", order.id).eq("refund_fee_work_id", workId).is("refund_fee_attempt", null).select("id");
+      if (error) throw new Error("application fee refund could not be claimed");
+      return data?.length ? attempt : null;
+    },
+    async send(attempt) {
+      await stripe.applicationFees.createRefund(feeId, { amount: attempt.amount }, {
+        idempotencyKey: `web-refund-fee-${attempt.id}`,
+      });
+    },
+    async complete(attempt) {
+      const { error } = await db.from("orders").update({ refund_fee_attempt: null })
+        .eq("id", order.id).eq("refund_fee_attempt->>id", attempt.id);
+      if (error) throw new Error("application fee refund could not be completed");
+    },
+  });
+  if (!done) return;
+  const fee = await stripe.applicationFees.retrieve(feeId);
+  await syncFee(order, fee.amount - fee.amount_refunded);
 }
 
-async function createRemainingRefund(
-  stripe: NonNullable<ReturnType<typeof getStripe>>,
-  paymentIntentId: string,
-  accountId: string,
-  orderId: string,
-) {
-  const keys = [`stall-refund-${orderId}`, `stall-refund-${orderId}-retry`];
-  let last: unknown;
-  for (const [index, idempotencyKey] of keys.entries()) {
+async function reconcileWebRefund(input: {
+  order: OrderRow;
+  charge: Stripe.Charge;
+  accountId: string;
+  create?: boolean;
+  failedEventId?: string;
+  lostDispute?: Stripe.Dispute;
+}) {
+  const { order, charge, accountId } = input;
+  const stripe = getStripe();
+  const paymentIntent = paymentIntentId(charge.payment_intent);
+  if (!stripe || !paymentIntent || charge.currency?.toLowerCase() !== "cad" ||
+      (order.stripe_payment_intent_id && order.stripe_payment_intent_id !== paymentIntent) ||
+      (order.stripe_account_id && order.stripe_account_id !== accountId)) {
+    throw new Error("vendor refund was not recorded");
+  }
+  const expected = Number(order.charge_cents) + Number(order.service_fee_cents);
+  if (charge.amount !== expected) throw new Error("vendor refund amount did not match the order");
+  const disputes = new Map<string, Stripe.Dispute>();
+  if (input.lostDispute) disputes.set(input.lostDispute.id, input.lostDispute);
+  if (input.create || charge.disputed || order.disputed_at || input.lostDispute) {
+    for await (const dispute of stripe.disputes.list({ charge: charge.id, limit: 100 }, { stripeAccount: accountId })) {
+      if (!disputes.has(dispute.id)) disputes.set(dispute.id, dispute);
+    }
+  }
+  const blockingDispute = [...disputes.values()].find((item) => item.status === "lost" || OPEN_DISPUTE.has(item.status));
+  if (blockingDispute && !order.disputed_at) {
+    const db = service();
+    if (!db) throw new Error("dispute was not recorded");
+    const { error } = await db.from("orders").update({
+      disputed_at: new Date(blockingDispute.created * 1000).toISOString(),
+    }).eq("id", order.id).is("disputed_at", null);
+    if (error) throw new Error("dispute was not recorded");
+  }
+  const lostDisputeCents = [...disputes.values()].reduce(
+    (total, dispute) => total + (dispute.status === "lost" ? dispute.amount : 0), 0,
+  );
+  const decide = async (chargeRefunded: number) => webRefundDecision({
+    refunds: await readWebRefunds(stripe, paymentIntent, accountId),
+    expected,
+    chargeRefunded,
+    attemptId: order.refund_attempt_id,
+    orderId: order.id,
+    requestedAt: order.refund_pending_at,
+  });
+  let decision = await decide(charge.amount_refunded);
+  let ambiguous: { error: unknown } | undefined;
+  if (input.create && order.status === "refund_pending" && !order.disputed_at && !blockingDispute &&
+      decision.action === "create" && order.refund_attempt_id) {
+    const current = await loadOrder(order.id);
+    if (current?.status !== "refund_pending" || current.disputed_at ||
+        current.refund_attempt_id !== order.refund_attempt_id) return;
     try {
-      return await stripe.refunds.create(
-        { payment_intent: paymentIntentId },
-        { stripeAccount: accountId, idempotencyKey },
-      );
-    } catch (err) {
-      last = err;
-      if (stripeErrorCode(err) === "charge_already_refunded" || !idempotentReplay(err) || index === keys.length - 1) {
-        throw err;
+      await requestWebRefund(stripe, { accountId, paymentIntent, orderId: order.id, attemptId: order.refund_attempt_id });
+    } catch (error) {
+      if (stripeErrorCode(error) !== "charge_already_refunded") ambiguous = { error };
+    }
+    if (!ambiguous) {
+      try {
+        const freshCharge = await stripe.charges.retrieve(charge.id, {}, { stripeAccount: accountId });
+        decision = await decide(freshCharge.amount_refunded);
+      } catch (error) {
+        ambiguous = { error };
       }
     }
   }
-  throw last;
+  // Refunds and lost disputes are distinct Stripe objects. Use succeeded
+  // refunds, not charge.amount_refunded, as the refund side of this sum.
+  const returned = Math.min(expected, decision.settled + lostDisputeCents);
+  const terminal = decision.action === "release";
+  const updated = await applyReturnedAmount(order, returned, paymentIntent, terminal ? "release" : "none");
+  if (updated && order.status === "refund_pending" && updated.status !== "refund_pending") {
+    if (returned >= expected && !lostDisputeCents) {
+      await sendCancelledOrderMail(updated, updated.refund_cause === "vendor" ? "declined" : updated.confirmed_at ? "refunded" : "cancelled");
+    } else if (terminal && decision.action === "release") {
+      await sendRefundFailedAlert(updated, decision.refundId);
+    }
+  } else if (input.failedEventId && order.status === "refunded" && returned < expected) {
+    await sendRefundFailedAlert(order, input.failedEventId);
+  }
+  await settleRecordedRefundFee(charge, accountId, updated ?? order);
+  if (ambiguous) throw ambiguous.error;
+  const needsReview = decision.action === "review" ||
+    (decision.action === "wait" && !refundReplayWindow(order.refund_pending_at));
+  if (input.create && needsReview && !blockingDispute && order.status === "refund_pending") {
+    console.error("vendor refund needs review", order.id);
+    await sendRefundFailedAlert(order, order.refund_attempt_id ?? "legacy", true);
+  }
+  return returned >= expected ? "refunded" : terminal ? "failed" : "pending";
 }
 
-async function refundApplicationFee(
+async function applyChargeReturn(
   charge: Stripe.Charge,
   stripeAccount: string | null,
-  order: OrderRow,
-  returned: number,
+  options: { failedEventId?: string; lostDispute?: Stripe.Dispute } = {},
 ) {
-  const stripe = getStripe();
-  if (!stripe) throw new Error("application fee was not refunded");
-  let current = charge;
-  if (!applicationFeeId(current)) {
-    current = stripeAccount
-      ? await stripe.charges.retrieve(charge.id, {}, { stripeAccount })
-      : await stripe.charges.retrieve(charge.id);
-  }
-  const feeId = applicationFeeId(current);
-  if (!feeId) throw new Error("application fee was not refunded");
-  const fee = await stripe.applicationFees.retrieve(feeId);
-  const refundedSubtotal = itemRefundedCents(order.charge_cents, order.service_fee_cents, returned);
-  const serviceReturned =
-    order.service_fee_refunded || serviceFeeRefunded(order.charge_cents, order.service_fee_cents, returned);
-  const refundCents = applicationFeeRefundCents({
-    applicationFeeCents: fee.amount,
-    alreadyRefundedCents: fee.amount_refunded,
-    subtotalCents: order.charge_cents,
-    refundedSubtotalCents: refundedSubtotal,
-    schedule: { commissionBps: order.commission_bps, flatCents: order.flat_fee_cents },
-    serviceFeeCents: order.service_fee_cents,
-    serviceFeeReturned: serviceReturned,
-    retainPlatformFee: order.refund_cause !== "vendor",
-  });
-  if (refundCents <= 0) return;
-  try {
-    await stripe.applicationFees.createRefund(
-      feeId,
-      { amount: refundCents },
-      { idempotencyKey: `app-fee-${charge.id}-${returned}` },
-    );
-  } catch (err) {
-    if (stripeErrorCode(err) === "charge_already_refunded") return;
-    throw new Error("application fee was not refunded");
-  }
-}
-
-async function applyChargeReturn(charge: Stripe.Charge, returned: number, stripeAccount: string | null) {
-  if (returned <= 0) return;
   if (charge.currency?.toLowerCase() !== "cad") {
     if (stripeAccount) throw new Error("vendor refund was not recorded");
     return;
   }
-  const cartHandled = await applyCartChargeReturn(charge, returned, stripeAccount);
-  if (cartHandled) return;
-  const order = await findOrderForCharge(charge, stripeAccount);
-  if (order) {
-    order.charge_cents = Number(order.charge_cents ?? 0);
-    order.service_fee_cents = Number(order.service_fee_cents ?? 0);
-    order.commission_bps = Number(order.commission_bps ?? 400);
-    order.flat_fee_cents = Number(order.flat_fee_cents ?? 0);
-    order.service_fee_refunded = order.service_fee_refunded === true;
-    await applyReturnedAmount(order, returned, paymentIntentId(charge.payment_intent));
-    await refundApplicationFee(charge, stripeAccount, order, returned);
-    return;
+  if (stripeAccount) {
+    const order = await findOrderForCharge(charge, stripeAccount);
+    if (order && !order.vendor_charge_id) {
+      await reconcileWebRefund({ order, charge, accountId: stripeAccount, ...options });
+      return;
+    }
   }
+  const returned = Math.min(charge.amount, charge.amount_refunded + (options.lostDispute?.amount ?? 0));
+  if (returned <= 0) return;
+  if (await applyCartChargeReturn(charge, returned, stripeAccount)) return;
   if (!stripeAccount) {
     await applyPlatformFeeReturn(charge, returned);
     return;
@@ -967,10 +1071,86 @@ async function applyChargeReturn(charge: Stripe.Charge, returned: number, stripe
 }
 
 export async function applyStallRefund(charge: Stripe.Charge, stripeAccount: string | null) {
-  await applyChargeReturn(charge, charge.amount_refunded, stripeAccount);
+  await applyChargeReturn(charge, stripeAccount);
+}
+
+async function releaseFailedRefund(order: OrderRow) {
+  if (order.status !== "refund_pending") return;
+  await releaseShopperRefund(order);
+  await sendRefundFailedAlert(order);
+}
+
+export async function applyFailedRefund(refund: Stripe.Refund, stripeAccount: string | null) {
+  if (refund.status !== "failed" && refund.status !== "canceled") return;
+  const stripe = getStripe();
+  const db = service();
+  if (!stripe || !db) throw new Error("vendor refund was not recorded");
+  const chargeId = typeof refund.charge === "string" ? refund.charge : refund.charge?.id;
+  if (!chargeId) throw new Error("vendor refund was not recorded");
+  const charge = stripeAccount
+    ? await stripe.charges.retrieve(chargeId, {}, { stripeAccount })
+    : await stripe.charges.retrieve(chargeId);
+  const paymentIntent = paymentIntentId(charge.payment_intent);
+  if (!paymentIntent) return;
+  const { data: cart, error: cartError } = await db
+    .from("vendor_charges")
+    .select("id, vendor_id, service_fee_cents, stripe_account_id")
+    .eq("stripe_payment_intent_id", paymentIntent)
+    .maybeSingle();
+  if (cartError) throw new Error("vendor refund was not recorded");
+  if (cart && typeof cart.id === "string") {
+    if (
+      stripeAccount &&
+      typeof cart.stripe_account_id === "string" &&
+      stripeAccount !== cart.stripe_account_id
+    ) {
+      throw new Error("vendor refund was not recorded");
+    }
+    if (charge.amount_refunded > 0) await applyCartChargeReturn(charge, charge.amount_refunded, stripeAccount);
+    const { data: rows, error } = await db
+      .from("orders")
+      .select("id, status, charge_cents, refunded_cents")
+      .eq("vendor_charge_id", cart.id);
+    if (error) throw new Error("vendor refund was not recorded");
+    const target = refundFailureTarget({
+      refundAmount: refund.amount,
+      serviceFeeCents: Number(cart.service_fee_cents ?? 0),
+      lines: (rows ?? []).flatMap((row) => {
+        if (typeof row.id !== "string" || typeof row.status !== "string") return [];
+        return [
+          {
+            id: row.id,
+            status: row.status,
+            chargeCents: Number(row.charge_cents ?? 0),
+            refundedCents: Number(row.refunded_cents ?? 0),
+          },
+        ];
+      }),
+    });
+    if (!target) {
+      console.error("failed refund did not match an order", refund.id);
+      if (typeof cart.vendor_id === "string") {
+        await sendRefundFailedAlert({ id: cart.id, vendor_id: cart.vendor_id });
+      }
+      return;
+    }
+    const order = await loadOrder(target);
+    if (!order) return;
+    if (order.status !== "refund_pending") {
+      await sendRefundFailedAlert(order);
+      return;
+    }
+    await releaseFailedRefund(order);
+    return;
+  }
+  if (stripeAccount) await applyChargeReturn(charge, stripeAccount, { failedEventId: refund.id });
 }
 
 export async function applyRefundUpdate(refund: Stripe.Refund, stripeAccount: string | null) {
+  if (refund.status === "failed" || refund.status === "canceled") {
+    await applyFailedRefund(refund, stripeAccount);
+    return;
+  }
   if (refund.status !== "succeeded") return;
   const stripe = getStripe();
   if (!stripe) throw new Error("vendor refund was not recorded");
@@ -1014,8 +1194,7 @@ export async function applyOpenDispute(dispute: Stripe.Dispute, stripeAccount: s
 export async function applyLostDispute(dispute: Stripe.Dispute, stripeAccount: string | null) {
   if (dispute.status !== "lost") return;
   const charge = await disputeCharge(dispute, stripeAccount);
-  const returned = Math.min(charge.amount, charge.amount_refunded + dispute.amount);
-  await applyChargeReturn(charge, returned, stripeAccount);
+  await applyChargeReturn(charge, stripeAccount, { lostDispute: dispute });
 }
 
 export async function applyClosedDispute(dispute: Stripe.Dispute, stripeAccount: string | null) {
@@ -1032,6 +1211,11 @@ export async function applyClosedDispute(dispute: Stripe.Dispute, stripeAccount:
     if (await clearCartDispute(charge, stripeAccount)) return;
     return;
   }
+  const stripe = getStripe();
+  if (!stripe) throw new Error("dispute was not recorded");
+  for await (const item of stripe.disputes.list({ charge: charge.id, limit: 100 }, stripeAccount ? { stripeAccount } : {})) {
+    if (item.id !== dispute.id && (item.status === "lost" || OPEN_DISPUTE.has(item.status))) return;
+  }
   const { error } = await db.from("orders").update({ disputed_at: null }).eq("id", order.id);
   if (error) throw new Error("dispute was not recorded");
 }
@@ -1039,12 +1223,13 @@ export async function applyClosedDispute(dispute: Stripe.Dispute, stripeAccount:
 export async function syncAccountEvent(accountId: string) {
   const db = service();
   if (!db) return;
-  const { data } = await db
+  const { data, error } = await db
     .from("vendor_stripe_accounts")
     .select("vendor_id")
     .eq("stripe_account_id", accountId)
     .maybeSingle();
-  if (typeof data?.vendor_id === "string") await refreshStallCapabilities(data.vendor_id);
+  if (error) throw new Error("vendor payment account could not be read");
+  if (typeof data?.vendor_id === "string") await refreshStallCapabilities(data.vendor_id, accountId);
 }
 
 type Sellable = {
@@ -1299,7 +1484,7 @@ export async function startStallCheckout(input: {
   if (!db) return { error: "Payments are not available yet." as const };
   if (input.sellable.reserve) return startReservation(input);
   if (!stripe) return { error: "Payments are not available yet." as const };
-  const flags = await refreshStallCapabilities(input.sellable.vendor_id);
+  const flags = await refreshStallCapabilities(input.sellable.vendor_id, input.sellable.stripe_account_id);
   if (!flags?.cardPaymentsActive) return { error: "This vendor cannot take a card yet." as const };
 
   const { details, sellable, buyerId } = input;
@@ -1312,12 +1497,8 @@ export async function startStallCheckout(input: {
   if (feeCents >= checkoutTotalCents(chargeCents)) {
     return { error: "That price is too small for a card payment." as const };
   }
-  const { data: owner } = await db
-    .from("vendors")
-    .select("claimed_by")
-    .eq("id", sellable.vendor_id)
-    .maybeSingle();
-  if (typeof owner?.claimed_by !== "string") {
+  const sellerId = await stallCheckoutOwner(db, sellable.vendor_id, sellable.stripe_account_id).catch(() => null);
+  if (!sellerId) {
     return { error: "This vendor cannot take a card yet." as const };
   }
 
@@ -1326,7 +1507,7 @@ export async function startStallCheckout(input: {
     .insert({
       buyer_id: buyerId,
       vendor_id: sellable.vendor_id,
-      seller_user_id: owner.claimed_by,
+      seller_user_id: sellerId,
       menu_item_id: sellable.id,
       item_name: sellable.name,
       unit_price_cents: sellable.price_cents,
@@ -1363,6 +1544,12 @@ export async function startStallCheckout(input: {
   const origin = await checkoutOrigin();
   const statementSuffix = cardStatementParts(sellable.vendor_name)?.suffix;
   try {
+    // Pickup lookup and order creation can take time. Recheck the binding at
+    // the Stripe boundary and expire this draft if selling changed meanwhile.
+    if (await stallCheckoutOwner(db, sellable.vendor_id, sellable.stripe_account_id) !== sellerId) {
+      await db.from("orders").update({ status: "expired" }).eq("id", orderId).eq("status", "pending");
+      return { error: "This vendor cannot take a card yet." as const };
+    }
     const session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
@@ -1644,8 +1831,10 @@ async function ensurePaymentIntent(order: OrderRow) {
   );
   const paymentIntent = intentId(session.payment_intent);
   if (!paymentIntent) return order;
-  await db.from("orders").update({ stripe_payment_intent_id: paymentIntent }).eq("id", order.id);
-  return (await loadOrder(order.id)) ?? { ...order, stripe_payment_intent_id: paymentIntent };
+  const { error } = await db.from("orders").update({ stripe_payment_intent_id: paymentIntent })
+    .eq("id", order.id).is("stripe_payment_intent_id", null);
+  if (error) throw new Error("refund payment intent could not be saved");
+  return (await loadOrder(order.id)) ?? order;
 }
 
 async function sendCancelledOrderMail(order: OrderRow, mail: "cancelled" | "declined" | "refunded" = "cancelled") {
@@ -1677,8 +1866,9 @@ export async function reconcileStallPayment(order: OrderRow) {
     );
     const charge = intent.latest_charge;
     if (!charge || typeof charge === "string") return (await loadOrder(order.id)) ?? order;
-    if (charge.amount_refunded > 0) {
-      await applyReturnedAmount(order, charge.amount_refunded, paymentIntentId);
+    if (!order.vendor_charge_id &&
+        (charge.amount_refunded > 0 || order.status === "refund_pending" || order.refund_fee_work_id)) {
+      await reconcileWebRefund({ order, charge, accountId });
     }
     const disputes = await stripe.disputes.list({ charge: charge.id, limit: 10 }, { stripeAccount: accountId });
     const open = disputes.data.find((dispute) => OPEN_DISPUTE.has(dispute.status));
@@ -1709,40 +1899,50 @@ export async function reconcileBuyerOrder(orderId: string, buyerId: string) {
   return reconcileStallPayment(order);
 }
 
-async function refundRecordedFee(order: OrderRow, returned: number) {
-  const stripe = getStripe();
-  const accountId = await chargeAccountId(order);
-  const paymentIntentId = order.stripe_payment_intent_id;
-  if (!stripe || !accountId || !paymentIntentId || returned <= 0) return;
-  const intent = await stripe.paymentIntents.retrieve(
-    paymentIntentId,
-    { expand: ["latest_charge"] },
-    { stripeAccount: accountId },
-  );
-  const charge = intent.latest_charge;
-  if (!charge || typeof charge === "string") return;
-  await refundApplicationFee(charge, accountId, order, returned);
-}
-
-async function claimShopperRefund(orderId: string, cause: "shopper" | "vendor" = "shopper") {
+/** The stored claim time, or null when this order was not claimed. */
+async function claimShopperRefund(
+  orderId: string,
+  cause: "shopper" | "vendor",
+  webOrder?: Pick<OrderRow, "confirmed_at" | "picked_up_at">,
+) {
   const db = service();
-  if (!db) return false;
-  const { data, error } = await db
+  if (!db) return null;
+  const stamp = new Date().toISOString();
+  const attempt = webOrder ? randomUUID() : null;
+  let claim = db
     .from("orders")
-    .update({ status: "refund_pending", refund_cause: cause })
+    .update({
+      status: "refund_pending",
+      refund_cause: cause,
+      refund_pending_at: stamp,
+      refund_attempt_id: attempt,
+    })
     .eq("id", orderId)
     .in("status", ["paid", "partially_refunded"])
-    .is("disputed_at", null)
-    .select("id");
+    .is("disputed_at", null);
+  if (webOrder) {
+    claim = webOrder.confirmed_at
+      ? claim.eq("confirmed_at", webOrder.confirmed_at)
+      : claim.is("confirmed_at", null);
+    claim = webOrder.picked_up_at
+      ? claim.eq("picked_up_at", webOrder.picked_up_at)
+      : claim.is("picked_up_at", null);
+  }
+  const { data, error } = await claim.select("refund_pending_at");
   if (error) throw new Error("vendor refund was not recorded");
-  return Boolean(data?.length);
+  const stored = data?.[0]?.refund_pending_at;
+  return data?.length ? { stamp: typeof stored === "string" ? stored : stamp, attempt } : null;
 }
 
 async function releaseShopperRefund(order: OrderRow) {
   const db = service();
   if (!db) return;
   const status = order.refunded_cents > 0 ? "partially_refunded" : "paid";
-  await db.from("orders").update({ status }).eq("id", order.id).eq("status", "refund_pending");
+  await db
+    .from("orders")
+    .update({ status, refund_pending_at: null })
+    .eq("id", order.id)
+    .eq("status", "refund_pending");
 }
 
 export async function cancelShopperOrder(orderId: string, buyerId: string) {
@@ -1806,7 +2006,7 @@ async function refundCartPaidOrder(
   try {
     const refund = await stripe.refunds.create(
       { payment_intent: target.paymentIntentId, amount: target.amount },
-      { stripeAccount: target.accountId, idempotencyKey: `stall-cart-refund-${order.id}` },
+      { stripeAccount: target.accountId, idempotencyKey: cartRefundIdempotencyKey(order.id, claimed.stamp) },
     );
     if (refund.status === "pending" || refund.status === "requires_action") {
       return { error: null, message: "The refund is on its way." as const };
@@ -1844,7 +2044,7 @@ async function refundHeldOrder(
   if (order.status === "refunded" || order.status === "cancelled") return { error: null };
   if (order.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
   if (order.status === "reserved") {
-    const { data, error } = await db
+    let cancel = db
       .from("orders")
       .update({
         status: "cancelled",
@@ -1853,8 +2053,9 @@ async function refundHeldOrder(
       })
       .eq("id", order.id)
       .eq("status", "reserved")
-      .is("disputed_at", null)
-      .select("id");
+      .is("disputed_at", null);
+    cancel = order.confirmed_at ? cancel.eq("confirmed_at", order.confirmed_at) : cancel.is("confirmed_at", null);
+    const { data, error } = await cancel.select("id");
     if (error || !data?.length) return { error: "That order can no longer be cancelled." as const };
     await sendCancelledOrderMail(order, mail);
     return { error: null };
@@ -1863,59 +2064,22 @@ async function refundHeldOrder(
   if (order.status !== "paid" && order.status !== "partially_refunded") {
     return { error: "That order cannot be refunded." as const };
   }
-  const claimed = await claimShopperRefund(order.id, cause);
+  const claimed = await claimShopperRefund(order.id, cause, order);
   if (!claimed) {
     const again = await loadOrder(order.id);
     if (again?.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
     return { error: "That order can no longer be refunded." as const };
   }
-  if (cause === "vendor") {
-    await db.from("orders").update({ declined_at: new Date().toISOString() }).eq("id", order.id);
-  }
-  const prepared = await ensurePaymentIntent(order);
-  const stripe = getStripe();
-  const accountId = await chargeAccountId(prepared);
-  const paymentIntentId = prepared.stripe_payment_intent_id;
-  if (!stripe || !accountId || !paymentIntentId) {
-    await releaseShopperRefund(order);
-    return { error: "That payment is not ready to refund." as const };
-  }
-  const pending = { ...prepared, status: "refund_pending", refund_cause: cause };
   try {
-    const refund = await createRemainingRefund(stripe, paymentIntentId, accountId, order.id);
-    if (refund.status === "pending" || refund.status === "requires_action") {
-      return { error: null, message: "The refund is on its way." as const };
-    }
-    if (refund.status !== "succeeded") {
-      await releaseShopperRefund(order);
-      return { error: "Could not refund that order." as const };
-    }
+    const outcome = await reconcilePendingRefund(order.id);
+    if (outcome === "failed") return { error: "Could not refund that order." as const };
+    if (outcome === "refunded") return { error: null };
   } catch (err) {
-    if (stripeErrorCode(err) === "charge_already_refunded") {
-      const intent = await stripe.paymentIntents.retrieve(
-        paymentIntentId,
-        { expand: ["latest_charge"] },
-        { stripeAccount: accountId },
-      );
-      const latestCharge = intent.latest_charge;
-      const returned = latestCharge && typeof latestCharge === "object" ? latestCharge.amount_refunded : 0;
-      if (returned > 0) {
-        await applyReturnedAmount(pending, returned, paymentIntentId);
-        const fresh = await loadOrder(order.id);
-        if (fresh) await refundRecordedFee(fresh, returned);
-        return { error: null };
-      }
-    }
-    await releaseShopperRefund(order);
-    console.error("vendor refund", err instanceof Error ? err.message : "stripe");
-    return { error: "Could not refund that order." as const };
+    // Stripe may have accepted the request. The sweep must inspect and replay
+    // the same attempt, never reopen the order on an ambiguous error.
+    console.error("vendor refund pending", order.id, stripeErrorCode(err) || "reconciliation");
   }
-  const returned = order.charge_cents + order.service_fee_cents;
-  await applyReturnedAmount(pending, returned, paymentIntentId);
-  const fresh = await loadOrder(order.id);
-  if (fresh) await refundRecordedFee(fresh, returned);
-  await sendCancelledOrderMail(order, mail);
-  return { error: null };
+  return { error: null, message: "The refund is on its way." as const };
 }
 
 export async function confirmStallOrder(vendorId: string, orderId: string, userId: string) {
@@ -1937,7 +2101,9 @@ export async function confirmStallOrder(vendorId: string, orderId: string, userI
     .from("orders")
     .update({ confirmed_at: now, ready_at: order.ready_at ?? now })
     .eq("id", order.id)
+    .in("status", ["paid", "partially_refunded", "reserved"])
     .is("confirmed_at", null)
+    .is("declined_at", null)
     .is("disputed_at", null)
     .select("id");
   if (error || !data?.length) return { error: "Could not confirm that order." as const };
@@ -1984,30 +2150,33 @@ const SWEEP_PAGE = 40;
 
 async function drainOrders(
   load: (after: string | null) => Promise<Array<{ id: string; cursor: string }> | null>,
-  visit: (id: string) => Promise<void>,
+  visit: (id: string) => Promise<unknown>,
 ) {
   const seen = new Set<string>();
   let after: string | null = null;
+  let failures = 0;
   for (;;) {
     const rows = await load(after);
-    if (!rows?.length) return;
+    if (!rows?.length) return failures;
     for (const row of rows) {
       if (seen.has(row.id)) continue;
       seen.add(row.id);
       try {
         await visit(row.id);
       } catch (err) {
-        console.error("order sweep", err instanceof Error ? err.message : "failed");
+        failures += 1;
+        console.error("order sweep item", row.id, stripeErrorCode(err) || "failed");
       }
     }
     const next = rows[rows.length - 1]?.cursor ?? null;
-    if (!next || next === after || rows.length < SWEEP_PAGE) return;
+    if (!next || next === after || rows.length < SWEEP_PAGE) return failures;
     after = next;
   }
 }
 
-function sweepRows(rows: Array<{ id?: string }> | null) {
-  return (rows ?? []).flatMap((row) =>
+function sweepRows(result: { data: Array<{ id?: string }> | null; error: { code?: string } | null }) {
+  if (result.error) throw new Error(`order sweep query failed (${result.error.code || "database"})`);
+  return (result.data ?? []).flatMap((row) =>
     typeof row.id === "string" ? [{ id: row.id, cursor: row.id }] : [],
   );
 }
@@ -2015,8 +2184,8 @@ function sweepRows(rows: Array<{ id?: string }> | null) {
 async function reconcileOpenCheckouts(vendorId?: string) {
   const stripe = getStripe();
   const db = service();
-  if (!stripe || !db) return;
-  await drainOrders(
+  if (!stripe || !db) return 0;
+  return drainOrders(
     async (after) => {
       const vendor = sweepVendorFilter(vendorId);
       let query = db
@@ -2028,8 +2197,7 @@ async function reconcileOpenCheckouts(vendorId?: string) {
         .limit(SWEEP_PAGE);
       if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
-      const { data } = await query;
-      return sweepRows(data);
+      return sweepRows(await query);
     },
     async (id) => {
       const order = await loadOrder(id);
@@ -2052,7 +2220,7 @@ async function remindUnconfirmedOrder(id: string, now: Date) {
   const order = await loadOrder(id);
   if (!order || order.disputed_at || order.declined_at || !AWAITING_CONFIRM.includes(order.status)) return;
   if (!confirmReminderDue(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
-  const { data } = await db
+  const { data, error } = await db
     .from("orders")
     .update({ confirm_reminded_at: now.toISOString() })
     .eq("id", order.id)
@@ -2061,17 +2229,160 @@ async function remindUnconfirmedOrder(id: string, now: Date) {
     .is("confirmed_at", null)
     .is("declined_at", null)
     .select("id");
+  if (error) throw new Error("order reminder could not be recorded");
   if (!data?.length) return;
   const context = await orderMailContext(order);
   if (context) await sendOrderMail({ kind: "reminder", order, ...context });
 }
 
+async function refundList(
+  stripe: NonNullable<ReturnType<typeof getStripe>>,
+  paymentIntentId: string,
+  accountId: string,
+) {
+  const listed = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 }, { stripeAccount: accountId });
+  return listed.data.map((refund) => ({
+    status: refund.status ?? "",
+    amount: refund.amount,
+  }));
+}
+
+async function reconcileCartPendingRefund(order: OrderRow) {
+  const stripe = getStripe();
+  const db = service();
+  if (!stripe || !db || !order.vendor_charge_id) return;
+  const { data: row } = await db
+    .from("vendor_charges")
+    .select("service_fee_cents, stripe_account_id, stripe_payment_intent_id")
+    .eq("id", order.vendor_charge_id)
+    .maybeSingle();
+  const accountId = typeof row?.stripe_account_id === "string" ? row.stripe_account_id : null;
+  const paymentIntent = typeof row?.stripe_payment_intent_id === "string" ? row.stripe_payment_intent_id : null;
+  if (!accountId || !paymentIntent) return;
+  const intent = await stripe.paymentIntents.retrieve(
+    paymentIntent,
+    { expand: ["latest_charge"] },
+    { stripeAccount: accountId },
+  );
+  const latest = intent.latest_charge;
+  if (!latest || typeof latest === "string") return;
+  const refunds = await refundList(stripe, paymentIntent, accountId);
+  if (latest.amount_refunded > 0) await applyCartChargeReturn(latest, latest.amount_refunded, accountId);
+  const fresh = (await loadOrder(order.id)) ?? order;
+  if (fresh.status !== "refund_pending") return;
+  const action = pendingLineRefundAction({
+    line: { chargeCents: fresh.charge_cents, refundedCents: fresh.refunded_cents },
+    serviceFeeCents: Number(row?.service_fee_cents ?? 0),
+    refunds,
+  });
+  if (action === "wait" || action === "record") return;
+  if (action === "release") {
+    await releaseFailedRefund(fresh);
+    return;
+  }
+  const target = await cartLineRefundCents(order.vendor_charge_id, order.id);
+  if (!target || target.amount <= 0) {
+    await releaseFailedRefund(fresh);
+    return;
+  }
+  const refund = await stripe.refunds.create(
+    { payment_intent: target.paymentIntentId, amount: target.amount },
+    { stripeAccount: target.accountId, idempotencyKey: cartRefundIdempotencyKey(order.id, fresh.refund_pending_at) },
+  );
+  if (refund.status === "succeeded") {
+    const again = await stripe.paymentIntents.retrieve(
+      target.paymentIntentId,
+      { expand: ["latest_charge"] },
+      { stripeAccount: target.accountId },
+    );
+    const charged = again.latest_charge;
+    if (charged && typeof charged === "object") {
+      await applyCartChargeReturn(charged, charged.amount_refunded, target.accountId);
+    }
+    return;
+  }
+  if (refund.status === "failed" || refund.status === "canceled") await releaseFailedRefund(fresh);
+}
+
+async function reconcilePendingRefund(id: string) {
+  const order = await loadOrder(id);
+  if (!order || order.status !== "refund_pending") return;
+  if (order.vendor_charge_id) {
+    await reconcileCartPendingRefund(order);
+    return;
+  }
+  const stripe = getStripe();
+  const prepared = await ensurePaymentIntent(order);
+  const accountId = await chargeAccountId(prepared);
+  const paymentIntent = prepared.stripe_payment_intent_id;
+  if (!stripe || !accountId || !paymentIntent) throw new Error("refund payment is missing");
+  const intent = await stripe.paymentIntents.retrieve(
+    paymentIntent,
+    { expand: ["latest_charge"] },
+    { stripeAccount: accountId },
+  );
+  const latest = intent.latest_charge;
+  if (!latest || typeof latest === "string") throw new Error("refund charge is missing");
+  return reconcileWebRefund({ order: prepared, charge: latest, accountId, create: true });
+}
+
+async function reconcilePendingRefundFee(id: string) {
+  const order = await loadOrder(id);
+  if (!order?.refund_fee_work_id || order.vendor_charge_id) return;
+  const stripe = getStripe();
+  const accountId = await chargeAccountId(order);
+  const paymentIntent = order.stripe_payment_intent_id;
+  if (!stripe || !accountId || !paymentIntent) throw new Error("application fee payment is missing");
+  const intent = await stripe.paymentIntents.retrieve(
+    paymentIntent, { expand: ["latest_charge"] }, { stripeAccount: accountId },
+  );
+  const charge = intent.latest_charge;
+  if (!charge || typeof charge === "string") throw new Error("application fee charge is missing");
+  await settleRecordedRefundFee(charge, accountId, order);
+}
+
+async function refreshInactiveStallAccounts() {
+  const db = service();
+  if (!db || !getStripe()) return 0;
+  return sweepInactiveStallAccounts(db, (row) => refreshStallCapabilities(row.vendor_id, row.stripe_account_id));
+}
+
 export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
   const db = service();
-  if (!db) return;
-  await reconcileOpenCheckouts(vendorId);
+  if (!db) throw new Error("order sweep database is unavailable");
+  let failures = await reconcileOpenCheckouts(vendorId);
+  const refundCutoff = new Date(now.getTime() - REFUND_PENDING_GRACE_MS).toISOString();
+  failures += await drainOrders(
+    async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
+      let query = db
+        .from("orders")
+        .select("id")
+        .eq("status", "refund_pending")
+        .or(`refund_pending_at.lt.${refundCutoff},and(refund_pending_at.is.null,created_at.lt.${refundCutoff})`)
+        .order("id")
+        .limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
+      if (after) query = query.gt("id", after);
+      return sweepRows(await query);
+    },
+    (id) => reconcilePendingRefund(id),
+  );
+  failures += await drainOrders(
+    async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
+      let query = db.from("orders").select("id")
+        .not("refund_fee_work_id", "is", null)
+        .in("status", ["paid", "partially_refunded", "refund_pending", "refunded"])
+        .order("id").limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
+      if (after) query = query.gt("id", after);
+      return sweepRows(await query);
+    },
+    reconcilePendingRefundFee,
+  );
   const remindCutoff = new Date(now.getTime() - CONFIRM_REMINDER_MS).toISOString();
-  await drainOrders(
+  failures += await drainOrders(
     async (after) => {
       const vendor = sweepVendorFilter(vendorId);
       let query = db
@@ -2086,13 +2397,12 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .limit(SWEEP_PAGE);
       if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
-      const { data } = await query;
-      return sweepRows(data);
+      return sweepRows(await query);
     },
     (id) => remindUnconfirmedOrder(id, now),
   );
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  await drainOrders(
+  failures += await drainOrders(
     async (after) => {
       const vendor = sweepVendorFilter(vendorId);
       let query = db
@@ -2106,8 +2416,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .limit(SWEEP_PAGE);
       if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
-      const { data } = await query;
-      return sweepRows(data);
+      return sweepRows(await query);
     },
     async (id) => {
       const order = await loadOrder(id);
@@ -2115,7 +2424,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
       await refundHeldOrder(order, "vendor");
     },
   );
-  await drainOrders(
+  failures += await drainOrders(
     async (after) => {
       const vendor = sweepVendorFilter(vendorId);
       let query = db
@@ -2128,8 +2437,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .limit(SWEEP_PAGE);
       if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
-      const { data } = await query;
-      return sweepRows(data);
+      return sweepRows(await query);
     },
     async (id) => {
       const order = await loadOrder(id);
@@ -2137,7 +2445,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
       await refundHeldOrder(order, "vendor");
     },
   );
-  await drainOrders(
+  failures += await drainOrders(
     async (after) => {
       const vendor = sweepVendorFilter(vendorId);
       let query = db
@@ -2152,8 +2460,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .limit(SWEEP_PAGE);
       if (vendor) query = query.eq(vendor.column, vendor.value);
       if (after) query = query.gt("id", after);
-      const { data } = await query;
-      return sweepRows(data);
+      return sweepRows(await query);
     },
     async (id) => {
       const order = await loadOrder(id);
@@ -2167,7 +2474,11 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
       ) {
         return;
       }
-      await db.from("orders").update({ picked_up_at: now.toISOString() }).eq("id", order.id).is("picked_up_at", null);
+      const { error } = await db.from("orders").update({ picked_up_at: now.toISOString() })
+        .eq("id", order.id).is("picked_up_at", null);
+      if (error) throw new Error("order pickup could not be recorded");
     },
   );
+  if (!vendorId) failures += await refreshInactiveStallAccounts();
+  if (failures) throw new Error(`order sweep had ${failures} failed items`);
 }

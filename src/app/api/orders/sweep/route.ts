@@ -15,7 +15,12 @@ export async function GET(request: Request) {
     console.error("stripe key", keyProblem);
     await sendStripeKeyAlert(keyProblem);
   }
-  await sweepOrderDeadlines();
+  try {
+    await sweepOrderDeadlines();
+  } catch (error) {
+    console.error("order deadline sweep", error instanceof Error ? error.message : "failed");
+    return NextResponse.json({ error: "Could not sweep orders." }, { status: 500 });
+  }
   if (keyProblem) return NextResponse.json({ error: "Stripe key problem." }, { status: 503 });
   return NextResponse.json({ ok: true });
 }

@@ -518,7 +518,7 @@ export const siteCopy = {
     signIn: "Sign in",
     how: "How this works",
     stepAccount: "Create an account using the email you use for the business.",
-    stepWait: "Wait for {brand}'s approval email.",
+    stepWait: "Wait for the approval email. Then add items, markets, and payments.",
     stepEdit: "Edit the vendor page. Keep the days, menu, and contact details current.",
     unavailable: "The vendor editor is not available yet. Try again in a minute.",
     ledeHasListings:
@@ -534,7 +534,7 @@ export const siteCopy = {
     unavailable: "The vendor editor is not available yet. Try again in a minute.",
     published: "Published.",
     viewPublic: "View the public page",
-    hiddenUntilHall: "Published. The public page is hidden until you add a hall.",
+    hiddenUntilHall: "Published. The public page is hidden until you add a market.",
     draft: "Draft. This listing is not on the public site yet.",
     selling: "Selling",
     profile: "Profile",

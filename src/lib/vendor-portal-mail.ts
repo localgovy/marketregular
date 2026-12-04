@@ -12,13 +12,37 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-export function vendorPortalLetter(password?: string) {
+function paymentsNext(vendorId?: string) {
+  if (!vendorId) return "";
+  return `Set up payments from the selling section. Stripe asks for your identity and a bank account so you can be paid. ${SITE_NAME} does not see the bank account number or the identity document. You can add items and markets before Stripe finishes.`;
+}
+
+export function vendorPortalLetter(password?: string, vendorId?: string) {
+  const selling = vendorId ? `${SITE_URL}/vendor/${vendorId}#selling` : null;
   const url = password
     ? `${SITE_URL}/login?next=${encodeURIComponent("/account/password")}`
-    : `${SITE_URL}/vendor`;
+    : (selling ?? `${SITE_URL}/vendor`);
+  const next = paymentsNext(vendorId);
   const text = password
-    ? `Your vendor is assigned. Sign in with this one-time password, then choose your own.\n\nPassword: ${password}\n\n${url}`
-    : `Your vendor is assigned. Sign in to update the name, menu, and the markets you sell at.\n\n${url}`;
+    ? [
+        "Your vendor is assigned. Sign in with this one-time password, then choose your own.",
+        `Password: ${password}`,
+        next,
+        selling ?? "",
+        url,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : ["Your vendor is assigned. Sign in to update the name, menu, and the markets you sell at.", next, url]
+        .filter(Boolean)
+        .join("\n\n");
+  const paymentsHtml = next
+    ? `<p style="margin:0 0 16px;font-size:16px;line-height:1.5">${escapeHtml(next)}</p>`
+    : "";
+  const sellingHtml =
+    selling && password
+      ? `<p style="margin:0 0 16px;font-size:16px;line-height:1.5"><a href="${escapeHtml(selling)}" style="color:#141414">${escapeHtml(selling)}</a></p>`
+      : "";
   const html = password
     ? `<!doctype html>
 <html><body style="margin:0;background:#F1EDE3;color:#141414;font-family:ui-sans-serif,system-ui,sans-serif">
@@ -27,6 +51,8 @@ export function vendorPortalLetter(password?: string) {
 <h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your vendor is ready to edit</h1>
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Your vendor is assigned. Sign in with this one-time password, then choose your own.</p>
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Password: ${escapeHtml(password)}</p>
+${paymentsHtml}
+${sellingHtml}
 <p style="margin:0"><a href="${escapeHtml(url)}" style="color:#141414">${escapeHtml(url)}</a></p>
 </div>
 </body></html>`
@@ -36,7 +62,8 @@ export function vendorPortalLetter(password?: string) {
 <p style="margin:0 0 8px;font-size:14px;color:#5e5a53">${SITE_NAME}</p>
 <h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your vendor is ready to edit</h1>
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Your vendor is assigned. Sign in to update the name, menu, and the markets you sell at.</p>
-<p style="margin:0"><a href="${url}" style="color:#141414">${url}</a></p>
+${paymentsHtml}
+<p style="margin:0"><a href="${escapeHtml(url)}" style="color:#141414">${escapeHtml(url)}</a></p>
 </div>
 </body></html>`;
   return {
@@ -103,11 +130,12 @@ export async function sendSellingReadyMail(email: string, vendorId: string): Pro
 export async function sendVendorPortalMail(
   email: string,
   password?: string,
+  vendorId?: string,
 ): Promise<{ sent: boolean }> {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.RESEND_FROM?.trim();
   if (!key || !from) return { sent: false };
-  const letter = vendorPortalLetter(password);
+  const letter = vendorPortalLetter(password, vendorId);
   try {
     const resend = new Resend(key);
     const { error } = await resend.emails.send({

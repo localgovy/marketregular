@@ -168,6 +168,9 @@ export async function PortalHome({
     ? pendingListing?.name || pending.organization_name || (stall ? "your vendor" : "your market")
     : legacyListing?.name || null;
   const waiting = Boolean(waitingLabel);
+  const afterAssign = stall
+    ? "Then you can add items, add markets, and set up payments."
+    : "Then you can edit the hours and the vendor list.";
   const askedOpen = asked && !owned.has(asked.id) ? asked : null;
   const replace =
     askedOpen && waiting && askedOpen.id !== pendingListing?.id && askedOpen.id !== legacyListing?.id
@@ -205,8 +208,8 @@ export async function PortalHome({
       ) : waiting ? (
         <p className="type-lede mt-2 text-muted-foreground">
           {pending?.organization_name && !pendingListing
-            ? `We'll email you when we assign ${waitingLabel}. You can sign in here any time to check.`
-            : `We'll email you when ${waitingLabel} is assigned to this account. You can sign in here any time to check.`}
+            ? `We'll email you when we assign ${waitingLabel}. ${afterAssign}`
+            : `We'll email you when ${waitingLabel} is assigned to this account. ${afterAssign}`}
         </p>
       ) : (
         <p className="type-lede mt-2 mb-8 text-muted-foreground">
@@ -223,8 +226,8 @@ export async function PortalHome({
       {portal.listings.length && waiting ? (
         <p className="mt-8 text-base text-muted-foreground">
           {pending?.organization_name && !pendingListing
-            ? `We'll email you when we assign ${waitingLabel}.`
-            : `We'll email you when ${waitingLabel} is assigned to this account.`}
+            ? `We'll email you when we assign ${waitingLabel}. ${afterAssign}`
+            : `We'll email you when ${waitingLabel} is assigned to this account. ${afterAssign}`}
         </p>
       ) : null}
 

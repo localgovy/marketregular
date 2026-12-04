@@ -51,6 +51,7 @@ export async function applyClaimDecision(
     email: string,
     password: string | undefined,
     kind: "market" | "vendor",
+    targetId: string,
   ) => Promise<{ sent: boolean }>,
 ): Promise<ClaimDecisionResult> {
   if (input.status !== "approved" && input.status !== "rejected") {
@@ -112,7 +113,7 @@ export async function applyClaimDecision(
   if (prepared.error !== null) {
     return { error: prepared.error, committed: true, paths, vendorId, marketId, mailFailed: null };
   }
-  const mailed = await sendMail(prepared.email, prepared.password ?? undefined, kind);
+  const mailed = await sendMail(prepared.email, prepared.password ?? undefined, kind, claim.target_id);
   if (!mailed.sent) {
     return {
       error: null,

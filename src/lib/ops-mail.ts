@@ -3,6 +3,33 @@ import "server-only";
 import { Resend } from "resend";
 import { CONTACT_EMAIL, SITE_NAME } from "@/lib/constants";
 
+/** A refund Stripe rejected, or one the sweep had to give up on. */
+export async function sendRefundFailedAlert(
+  order: { id: string; vendor_id: string },
+  refundId?: string,
+  needsReview = false,
+) {
+  const key = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM?.trim();
+  if (!key || !from) return;
+  const text = [
+    `A refund for order ${order.id} (vendor ${order.vendor_id}) ${needsReview ? "needs review" : "failed"}.`,
+    "Check the payment and refund history in Stripe before issuing another refund.",
+    "An unresolved refund stays in progress until Stripe confirms the outcome.",
+  ].join("\n\n");
+  try {
+    const { error } = await new Resend(key).emails.send({
+      from,
+      to: CONTACT_EMAIL,
+      subject: `${SITE_NAME} refund ${needsReview ? "needs review" : "did not go through"}`,
+      text,
+    }, refundId ? { idempotencyKey: `refund-${needsReview ? "review" : "failed"}-${order.id}-${refundId}` } : undefined);
+    if (error) console.error("refund failed alert", error.name ?? "send");
+  } catch (error) {
+    console.error("refund failed alert", order.id, error instanceof Error ? error.name : "send");
+  }
+}
+
 /** The hourly sweep sends this each run until Stripe accepts the key again. */
 export async function sendStripeKeyAlert(problem: "missing" | "rejected") {
   const key = process.env.RESEND_API_KEY?.trim();

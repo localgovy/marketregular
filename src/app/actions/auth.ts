@@ -17,7 +17,7 @@ import {
   signInPublicError,
   signUpPublicError,
 } from "@/lib/public-error";
-import { filePortalApplication } from "@/lib/file-portal-application";
+import { completePortalSignup, filePortalApplication } from "@/lib/file-portal-application";
 import {
   markChosenVendorPassword,
   saveChosenVendorPassword,
@@ -147,17 +147,6 @@ async function rememberPortalIntent(
       [PORTAL_SIGNUP_META]: portalSignupRecord(kind, requestId, organization),
     },
   });
-  if (error) console.error("auth.portalSignup", error.message);
-}
-
-async function clearPortalIntent(userId: string) {
-  const admin = createServiceClient();
-  if (!admin) return;
-  const { data: fresh } = await admin.auth.admin.getUserById(userId);
-  if (!fresh.user) return;
-  const meta = { ...(fresh.user.app_metadata ?? {}) } as Record<string, unknown>;
-  delete meta[PORTAL_SIGNUP_META];
-  const { error } = await admin.auth.admin.updateUserById(userId, { app_metadata: meta });
   if (error) console.error("auth.portalSignup", error.message);
 }
 
@@ -338,18 +327,7 @@ export async function verifyEmailOtp(formData: FormData) {
       const marked = await markChosenVendorPassword(admin, data.user);
       if (marked.error) console.error("auth.portalPassword", marked.error);
     }
-    const filed = await filePortalApplication({
-      supabase,
-      kind: intent.kind,
-      requestId: intent.requestId,
-      organizationName: intent.organizationName,
-    });
-    if (!filed.error) {
-      await clearPortalIntent(data.user.id);
-    } else if (intent.organizationName) {
-      const jar = await cookies();
-      jar.set(PORTAL_ORG_COOKIE, encodePortalOrgCookie(intent.organizationName), portalOrgCookieOptions());
-    }
+    await completePortalSignup(supabase, data.user);
     redirect(portalHomePath(intent.kind, intent.requestId));
   }
   redirect(next);

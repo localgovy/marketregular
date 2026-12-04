@@ -49,7 +49,12 @@ import {
   stallCardStatusCopy,
   torontoDateTimeLocal,
   futurePickupStart,
+  pendingLineRefundAction,
+  pendingRefundAction,
+  refundFailureTarget,
+  refundIdempotencyKey,
   shopperCancelAllowed,
+  succeededRefundCents,
   sameDayPickupStart,
   torontoInstant,
   VENDOR_SALES_OPEN,
@@ -546,6 +551,81 @@ test("checkout stays on this host and does not require the shopper profile", () 
   assert.equal(onboardingExemptPath("/vendors/river-fruit/orders/11111111-1111-4111-8111-111111111111"), true);
   assert.equal(isStallCheckoutPath("/account"), false);
   assert.equal(onboardingExemptPath("/account"), false);
+});
+
+test("a stuck refund is recorded, retried, or released", () => {
+  const owed = { expectedCents: 1000 };
+  assert.equal(pendingRefundAction({ refunds: [], amountRefunded: 0, ...owed }), "retry");
+  assert.equal(pendingRefundAction({ refunds: [{ status: "pending" }], amountRefunded: 0, ...owed }), "wait");
+  assert.equal(
+    pendingRefundAction({ refunds: [{ status: "requires_action" }], amountRefunded: 400, ...owed }),
+    "wait",
+  );
+  assert.equal(
+    pendingRefundAction({ refunds: [{ status: "succeeded" }], amountRefunded: 1000, ...owed }),
+    "record",
+  );
+  assert.equal(pendingRefundAction({ refunds: [], amountRefunded: 400, ...owed }), "retry");
+  assert.equal(
+    pendingRefundAction({ refunds: [{ status: "failed" }], amountRefunded: 400, ...owed }),
+    "release",
+  );
+  assert.equal(pendingRefundAction({ refunds: [{ status: "failed" }], amountRefunded: 0, ...owed }), "release");
+  assert.equal(pendingRefundAction({ refunds: [{ status: "canceled" }], amountRefunded: 0, ...owed }), "release");
+  assert.equal(pendingRefundAction({ refunds: [], amountRefunded: 1000, ...owed }), "record");
+  const jsStamp = "2026-12-03T18:23:00.123Z";
+  const postgresStamp = "2026-12-03T18:23:00.123+00:00";
+  const orderId = "11111111-1111-4111-8111-111111111111";
+  assert.equal(refundIdempotencyKey(orderId, 1050, jsStamp), refundIdempotencyKey(orderId, 1050, postgresStamp));
+  assert.notEqual(
+    refundIdempotencyKey(orderId, 1050, jsStamp),
+    refundIdempotencyKey(orderId, 1050, "2026-12-03T19:00:00.000Z"),
+  );
+  assert.equal(refundIdempotencyKey(orderId, 1050, null), `stall-refund-${orderId}-1050`);
+  assert.equal(succeededRefundCents({ amountRefunded: 0, refunds: [{ status: "succeeded", amount: 1050 }] }), 1050);
+  assert.equal(
+    succeededRefundCents({
+      amountRefunded: 400,
+      refunds: [
+        { status: "succeeded", amount: 400 },
+        { status: "failed", amount: 650 },
+      ],
+    }),
+    400,
+  );
+  const line = { id: "order-1", status: "refund_pending", chargeCents: 1000, refundedCents: 0 };
+  const other = { id: "order-2", status: "paid", chargeCents: 500, refundedCents: 0 };
+  assert.equal(refundFailureTarget({ refundAmount: 1099, serviceFeeCents: 99, lines: [line, other] }), "order-1");
+  const second = { id: "order-2", status: "refund_pending", chargeCents: 500, refundedCents: 0 };
+  assert.equal(
+    refundFailureTarget({ refundAmount: 500, serviceFeeCents: 99, lines: [line, second] }),
+    "order-2",
+  );
+  assert.equal(refundFailureTarget({ refundAmount: 200, serviceFeeCents: 99, lines: [line, second] }), null);
+  assert.equal(
+    pendingLineRefundAction({
+      line: { chargeCents: 1000, refundedCents: 0 },
+      serviceFeeCents: 50,
+      refunds: [{ status: "succeeded", amount: 400 }],
+    }),
+    "retry",
+  );
+  assert.equal(
+    pendingLineRefundAction({
+      line: { chargeCents: 1000, refundedCents: 0 },
+      serviceFeeCents: 50,
+      refunds: [{ status: "failed", amount: 1050 }],
+    }),
+    "release",
+  );
+  assert.equal(
+    pendingLineRefundAction({
+      line: { chargeCents: 1000, refundedCents: 0 },
+      serviceFeeCents: 50,
+      refunds: [{ status: "pending", amount: 1000 }],
+    }),
+    "wait",
+  );
 });
 
 test("checkout returns use the public site, not the request host", () => {

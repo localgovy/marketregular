@@ -13,10 +13,10 @@ const MARKET = "55555555-5555-4555-8555-555555555555";
 const CLAIM = "66666666-6666-4666-8666-666666666666";
 const CLAIM2 = "77777777-7777-4777-8777-777777777777";
 
-function extractFunction(relativePath: string, name: string) {
+function extractFunction(relativePath: string, name: string, functionSchema = "public") {
   const sql = readFileSync(join(root, relativePath), "utf8");
   const lowered = sql.toLowerCase();
-  const signature = `function public.${name.toLowerCase()}`;
+  const signature = `function ${functionSchema}.${name.toLowerCase()}`;
   const at = lowered.indexOf(signature);
   if (at < 0) throw new Error(`Missing ${name} in ${relativePath}`);
   const createAt = lowered.lastIndexOf("create or replace function", at);
@@ -38,11 +38,13 @@ function extractFunction(relativePath: string, name: string) {
 }
 
 const decideClaimSql = extractFunction(
-  "supabase/migrations/20261005211604_portal_account_editor_fixes.sql",
+  "supabase/migrations/20261203190000_selling_on_new_owner.sql",
   "decide_claim",
 );
+const atomicAssignment = "supabase/migrations/20261204001628_atomic_vendor_assignment.sql";
 const schema = `
 create schema if not exists auth;
+create schema private;
 create table auth.session (
   role text not null,
   uid uuid
@@ -60,6 +62,7 @@ stable
 as $$ select uid from auth.session $$;
 create table auth.users (
   id uuid primary key,
+  email text,
   raw_app_meta_data jsonb not null default '{}'::jsonb
 );
 
@@ -180,6 +183,15 @@ create table public.claim_requests (
   admin_note text,
   created_at timestamptz not null default now()
 );
+create table public.portal_applications (
+  id uuid primary key,
+  user_id uuid not null references public.profiles (id),
+  kind public.claim_target not null,
+  status public.claim_status not null default 'pending',
+  assigned_target_id uuid
+);
+create unique index portal_applications_one_pending_idx
+  on public.portal_applications (user_id, kind) where status = 'pending';
 
 ${extractFunction("supabase/migrations/20261002183516_vendor_portal.sql", "portal_tags")}
 ${extractFunction("supabase/migrations/20260825022654_public_release_security.sql", "owns_vendor")}
@@ -190,6 +202,9 @@ ${extractFunction("supabase/migrations/20261005215839_account_security_fixes.sql
 ${extractFunction("supabase/migrations/20260829235108_security_scan_lockdown.sql", "listing_href_ok")}
 ${extractFunction("supabase/migrations/20260829235108_security_scan_lockdown.sql", "guard_listing_hrefs")}
 ${decideClaimSql}
+${extractFunction("supabase/migrations/20261002190443_vendor_owner_onboarding.sql", "auth_user_id_for_email")}
+${extractFunction(atomicAssignment, "assign_vendor_listing", "private")}
+${extractFunction(atomicAssignment, "assign_vendor_owner")}
 ${extractFunction("supabase/migrations/20261002195358_stall_checkout.sql", "protect_vendor_privilege_columns")}
 ${extractFunction("supabase/migrations/20261005215839_account_security_fixes.sql", "my_vendor_portal")}
 
@@ -223,6 +238,10 @@ async function seedDirectory(db: PGlite, ownerRole: "user" | "admin" = "user") {
   await db.query(
     "insert into public.profiles (id, role) values ($1, $2::public.user_role), ($3, 'user')",
     [OWNER, ownerRole, OTHER],
+  );
+  await db.query(
+    "insert into auth.users (id, email) values ($1, 'owner@example.com'), ($2, 'other@example.com')",
+    [OWNER, OTHER],
   );
   await db.query(
     "insert into public.vendors (id, slug, name, status) values ($1, 'river-fruit', 'River Fruit', 'published')",
@@ -273,6 +292,7 @@ function portalRows(value: unknown) {
 
 test("the claim function loaded from the migration grants the stall", () => {
   assert.match(decideClaimSql, /claimed_by = claim\.user_id/);
+  assert.match(decideClaimSql, /selling_approved = true/);
   assert.match(decideClaimSql, /role is distinct from 'admin'/);
 });
 
@@ -301,6 +321,28 @@ test("vendor approval sets the owner and the vendor role", async () => {
   await db.query("select public.decide_claim($1, 'approved', null)", [CLAIM]);
   assert.equal(await vendorOwner(db), OWNER);
   assert.equal(await roleOf(db, OWNER), "vendor");
+  const approvedSelling = await db.query<{ selling_approved: boolean }>(
+    "select selling_approved from public.vendors where id = $1",
+    [VENDOR],
+  );
+  assert.equal(approvedSelling.rows[0]?.selling_approved, true);
+  await db.query("update public.vendors set selling_approved = false where id = $1", [VENDOR]);
+  await seedVendorClaim(db, CLAIM2, OWNER);
+  await db.query("select public.decide_claim($1, 'approved', null)", [CLAIM2]);
+  const keptOff = await db.query<{ selling_approved: boolean; claimed_by: string }>(
+    "select selling_approved, claimed_by::text as claimed_by from public.vendors where id = $1",
+    [VENDOR],
+  );
+  assert.equal(keptOff.rows[0]?.claimed_by, OWNER);
+  assert.equal(keptOff.rows[0]?.selling_approved, false);
+  await db.query("update public.vendors set claimed_by = $1 where id = $2", [OTHER, VENDOR]);
+  const resetSelling = await db.query<{ selling_approved: boolean; claimed_by: string }>(
+    "select selling_approved, claimed_by::text as claimed_by from public.vendors where id = $1",
+    [VENDOR],
+  );
+  assert.equal(resetSelling.rows[0]?.claimed_by, OTHER);
+  assert.equal(resetSelling.rows[0]?.selling_approved, false);
+  await db.query("update public.vendors set claimed_by = $1 where id = $2", [OWNER, VENDOR]);
   const claim = await db.query<{ status: string }>(
     "select status::text as status from public.claim_requests where id = $1",
     [CLAIM],
@@ -316,6 +358,78 @@ test("an admin claimant keeps the admin role and still owns the stall", async ()
   await db.query("select public.decide_claim($1, 'approved', null)", [CLAIM]);
   assert.equal(await vendorOwner(db), OWNER);
   assert.equal(await roleOf(db, OWNER), "admin");
+});
+
+test("direct assignment grants editing, selling, and pending vendor approval together", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await seedDirectory(db);
+  await db.query(
+    "insert into public.portal_applications (id, user_id, kind) values ($1, $3, 'vendor'), ($2, $3, 'market')",
+    [CLAIM, CLAIM2, OWNER],
+  );
+  const assign = (email: string, vendorId = VENDOR) =>
+    db.query<{ slug: string }>("select public.assign_vendor_owner($1, $2) as slug", [vendorId, email]);
+  await setAuth(db, "authenticated", OWNER);
+  assert.equal((await expectRaise(() => assign("owner@example.com"))).code, "42501");
+  await setAuth(db, "service_role", null);
+  assert.match((await expectRaise(() => assign("unknown@example.com"))).message, /No account uses/);
+  assert.match((await expectRaise(() => assign("owner@example.com", MARKET))).message, /vendor is missing/);
+  await db.query("delete from public.profiles where id = $1", [OTHER]);
+  assert.match((await expectRaise(() => assign("other@example.com"))).message, /account profile is missing/);
+  assert.equal(await vendorOwner(db), null);
+  assert.equal((await ownedProfile(db))?.selling_approved, false);
+  await db.query("insert into public.profiles (id) values ($1)", [OTHER]);
+  assert.equal((await assign(" OWNER@EXAMPLE.COM ")).rows[0]?.slug, "river-fruit");
+  assert.equal((await ownedProfile(db))?.selling_approved, true);
+  assert.equal(await vendorOwner(db), OWNER);
+  assert.equal(await roleOf(db, OWNER), "vendor");
+  assert.deepEqual(
+    (await db.query("select kind, status, assigned_target_id from public.portal_applications order by id")).rows,
+    [
+      { kind: "vendor", status: "approved", assigned_target_id: VENDOR },
+      { kind: "market", status: "pending", assigned_target_id: null },
+    ],
+  );
+  await db.query("update public.vendors set selling_approved = false where id = $1", [VENDOR]);
+  await assign("owner@example.com");
+  assert.equal((await ownedProfile(db))?.selling_approved, false);
+  assert.match((await expectRaise(() => assign("other@example.com"))).message, /already runs/);
+  assert.equal(await vendorOwner(db), OWNER);
+  assert.equal(await roleOf(db, OTHER), "user");
+});
+
+test("direct vendor assignment preserves an admin's role", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await seedDirectory(db, "admin");
+  await setAuth(db, "service_role", null);
+  await db.query("select public.assign_vendor_owner($1, 'owner@example.com')", [VENDOR]);
+  assert.equal(await roleOf(db, OWNER), "admin");
+  assert.equal(await vendorOwner(db), OWNER);
+  assert.equal((await ownedProfile(db))?.selling_approved, true);
+});
+
+test("direct assignment rolls back if the approval update affects zero rows", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await seedDirectory(db);
+  await db.query("insert into public.portal_applications (id, user_id, kind) values ($1, $2, 'vendor')", [CLAIM, OWNER]);
+  await db.exec(`
+    create function public.ignore_approval() returns trigger language plpgsql as $$ begin return null; end; $$;
+    create trigger ignore_approval before update on public.portal_applications
+      for each row execute function public.ignore_approval();
+  `);
+  await setAuth(db, "service_role", null);
+  const raised = await expectRaise(() => db.query("select public.assign_vendor_owner($1, 'owner@example.com')", [VENDOR]));
+  assert.match(raised.message, /Could not approve/);
+  assert.equal(await vendorOwner(db), null);
+  assert.equal(await roleOf(db, OWNER), "user");
+  assert.equal((await ownedProfile(db))?.selling_approved, false);
+  assert.deepEqual(
+    (await db.query("select status, assigned_target_id from public.portal_applications")).rows,
+    [{ status: "pending", assigned_target_id: null }],
+  );
 });
 
 test("a second person cannot take a stall that was just approved", async () => {
@@ -427,7 +541,7 @@ test("only the approved owner can see and edit the stall", async () => {
   assert.equal(row?.slug, "river-fruit");
   assert.equal(row?.status, "published");
   assert.equal(row?.claimed_by, OWNER);
-  assert.equal(row?.selling_approved, false);
+  assert.equal(row?.selling_approved, true);
 
   await db.query(
     `select public.save_owned_vendor($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[])`,
@@ -556,7 +670,7 @@ test("an owner can trim the profile and clear it without touching the address", 
   assert.equal(saved?.slug, "river-fruit");
   assert.equal(saved?.status, "published");
   assert.equal(saved?.claimed_by, OWNER);
-  assert.equal(saved?.selling_approved, false);
+  assert.equal(saved?.selling_approved, true);
 
   await saveProfile(db, {
     name: "River Fruit Co",
@@ -626,7 +740,7 @@ test("a bad profile write does not change the stall", async () => {
   assert.equal(row?.slug, "river-fruit");
   assert.equal(row?.status, "published");
   assert.equal(row?.claimed_by, OWNER);
-  assert.equal(row?.selling_approved, false);
+  assert.equal(row?.selling_approved, true);
 
   await saveProfile(db, { name: "River Fruit Co", tags: Array.from({ length: 24 }, (_, index) => `tag${index}`) });
   assert.equal((await ownedProfile(db))?.tags.length, 24);

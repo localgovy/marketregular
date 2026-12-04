@@ -7,6 +7,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = "supabase/migrations/20261005192933_portal_applications.sql";
+const atomicAssignment = "supabase/migrations/20261204001628_atomic_vendor_assignment.sql";
 const fixes = "supabase/migrations/20261005211604_portal_account_editor_fixes.sql";
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -33,9 +34,13 @@ function extractFunction(name: string, relativePath = migration) {
   return sql.slice(createAt, end + 1);
 }
 
-const assignSql = extractFunction("assign_portal_application");
 const schema = `
+create role anon;
+create role authenticated;
+create role service_role;
 create schema if not exists auth;
+create schema private;
+revoke all on schema private from public, anon, authenticated, service_role;
 create table auth.users (
   id uuid primary key,
   email text
@@ -65,11 +70,13 @@ create table public.markets (
   claimed_by uuid references public.profiles (id)
 );
 create table public.vendors (
-  id uuid primary key,
-  slug text not null,
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
   name text not null,
+  tags text[] not null default '{}',
   status public.listing_status not null default 'draft',
-  claimed_by uuid references public.profiles (id)
+  claimed_by uuid references public.profiles (id),
+  selling_approved boolean not null default false
 );
 create table public.claim_requests (
   id uuid primary key,
@@ -106,7 +113,27 @@ create unique index portal_applications_one_pending_idx
   where status = 'pending';
 
 ${extractFunction("guard_portal_application", fixes)}
-${assignSql}
+${extractFunction("portal_vendor_slug", fixes)}
+${extractFunction("auth_user_id_for_email", "supabase/migrations/20261002190443_vendor_owner_onboarding.sql")}
+${readFileSync(join(root, atomicAssignment), "utf8")}
+
+create or replace function public.release_stall_commercial_state()
+returns trigger
+language plpgsql
+as $fn$
+begin
+  if new.claimed_by is not distinct from old.claimed_by then
+    return new;
+  end if;
+  new.selling_approved := false;
+  return new;
+end;
+$fn$;
+
+create trigger release_stall_commercial_state
+  before update of claimed_by on public.vendors
+  for each row
+  execute function public.release_stall_commercial_state();
 ${extractFunction("reject_portal_application")}
 ${extractFunction("awaiting_vendor_portal")}
 ${extractFunction("awaiting_market_portal")}
@@ -171,9 +198,36 @@ async function application(db: PGlite, id: string) {
 }
 
 test("assignment does not mention a password", () => {
-  assert.doesNotMatch(assignSql, /password/i);
+  assert.doesNotMatch(extractFunction("assign_portal_application", atomicAssignment), /password/i);
   assert.match(extractFunction("awaiting_vendor_portal"), /portal_applications/);
   assert.match(extractFunction("awaiting_market_portal"), /portal_applications/);
+});
+
+test("only service_role has execute grants on the assignment RPCs", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  for (const signature of [
+    "public.assign_vendor_owner(uuid, text)",
+    "public.assign_portal_application(uuid, uuid)",
+    "public.create_and_assign_vendor_application(uuid)",
+  ]) {
+    const result = await db.query(
+      `select has_function_privilege('anon', $1::text, 'execute') as anon,
+              has_function_privilege('authenticated', $1::text, 'execute') as authenticated,
+              has_function_privilege('service_role', $1::text, 'execute') as service_role`,
+      [signature],
+    );
+    assert.deepEqual(result.rows, [{ anon: false, authenticated: false, service_role: true }], signature);
+  }
+  const helper = await db.query(
+    `select has_function_privilege('service_role', 'private.assign_vendor_listing(uuid, uuid)', 'execute') as allowed`,
+  );
+  assert.deepEqual(helper.rows, [{ allowed: false }]);
+  await setAuth(db, "service_role", null);
+  await db.exec("set role authenticated");
+  assert.equal((await expectRaise(() =>
+    db.query("select public.create_and_assign_vendor_application($1)", [APP]),
+  )).code, "42501");
 });
 
 test("a signed-in person cannot approve their own request", async () => {
@@ -205,6 +259,69 @@ test("a signed-in person cannot approve their own request", async () => {
     [VENDOR],
   );
   assert.equal(owner.rows[0]?.claimed_by ?? null, null);
+});
+
+test("creating and assigning a published vendor uses the saved application and can happen only once", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await seed(db, "admin");
+  await setAuth(db, "authenticated", OWNER);
+  await db.query(
+    "insert into public.portal_applications (id, kind, organization_name) values ($1, 'vendor', '  River Fruit  ')",
+    [APP],
+  );
+  const create = (id: string) =>
+    db.query<{ id: string; slug: string }>("select * from public.create_and_assign_vendor_application($1)", [id]);
+  assert.equal((await expectRaise(() => create(APP))).code, "42501");
+  await setAuth(db, "service_role", null);
+  assert.match((await expectRaise(() => create(APP2))).message, /request is missing/);
+  await db.exec("set role service_role");
+  const created = (await create(APP)).rows[0];
+  await db.exec("reset role");
+  assert.ok(created?.id);
+  assert.equal(created.slug, "river-fruit-2");
+  assert.deepEqual(
+    (await db.query("select name, slug, status, claimed_by, selling_approved from public.vendors where id = $1", [created.id])).rows,
+    [{ name: "River Fruit", slug: "river-fruit-2", status: "published", claimed_by: OWNER, selling_approved: true }],
+  );
+  assert.equal((await application(db, APP))?.status, "approved");
+  assert.equal((await application(db, APP))?.assigned_target_id, created.id);
+  assert.deepEqual((await db.query("select role from public.profiles where id = $1", [OWNER])).rows, [{ role: "admin" }]);
+  await db.query("update public.vendors set selling_approved = false where id = $1", [created.id]);
+  assert.match((await expectRaise(() => create(APP))).message, /already decided/);
+  assert.deepEqual(
+    (await db.query("select id, selling_approved from public.vendors where slug like 'river-fruit-%'")).rows,
+    [{ id: created.id, selling_approved: false }],
+  );
+});
+
+test("a zero-row selling update rolls back the published vendor, role, and application", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await seed(db);
+  await setAuth(db, "authenticated", OWNER);
+  await db.query(
+    "insert into public.portal_applications (id, kind, organization_name) values ($1, 'vendor', 'Orchard Farm')",
+    [APP],
+  );
+  await db.exec(`
+    create function public.ignore_selling_approval() returns trigger language plpgsql as $$ begin return null; end; $$;
+    create trigger ignore_selling_approval before update of selling_approved on public.vendors
+      for each row execute function public.ignore_selling_approval();
+  `);
+  await setAuth(db, "service_role", null);
+  const raised = await expectRaise(() => db.query("select * from public.create_and_assign_vendor_application($1)", [APP]));
+  assert.equal(raised.code, "P0001");
+  assert.match(raised.message, /Could not turn on selling/);
+  assert.deepEqual((await db.query("select id from public.vendors where slug = 'orchard-farm'")).rows, []);
+  assert.deepEqual((await db.query("select role from public.profiles where id = $1", [OWNER])).rows, [{ role: "user" }]);
+  assert.equal((await application(db, APP))?.status, "pending");
+  assert.equal((await application(db, APP))?.assigned_target_id, null);
+
+  await db.exec("drop trigger ignore_selling_approval on public.vendors");
+  const retry = await db.query<{ id: string; slug: string }>("select * from public.create_and_assign_vendor_application($1)", [APP]);
+  assert.equal(retry.rows[0]?.slug, "orchard-farm");
+  assert.equal((await application(db, APP))?.assigned_target_id, retry.rows[0]?.id);
 });
 
 test("a listing request has to be published, and an organization name stands alone", async () => {
@@ -258,6 +375,11 @@ test("assigning a stall sets the owner only while it is free", async () => {
   );
   assert.equal(owner.rows[0]?.claimed_by, OWNER);
   assert.equal(owner.rows[0]?.role, "vendor");
+  const sellingOn = await db.query<{ selling_approved: boolean }>(
+    "select selling_approved from public.vendors where id = $1",
+    [VENDOR],
+  );
+  assert.equal(sellingOn.rows[0]?.selling_approved, true);
   assert.equal((await application(db, APP))?.status, "approved");
   assert.equal((await application(db, APP))?.assigned_target_id, VENDOR);
 
@@ -276,6 +398,34 @@ test("assigning a stall sets the owner only while it is free", async () => {
   );
   assert.equal(still.rows[0]?.claimed_by, OWNER);
   assert.equal((await application(db, APP2))?.status, "pending");
+});
+
+test("assigning the same owner again leaves selling off", async () => {
+  const db = await database();
+  await seed(db);
+  await setAuth(db, "authenticated", OWNER);
+  await db.query(
+    "insert into public.portal_applications (id, kind, requested_target_id) values ($1, 'vendor', $2)",
+    [APP, VENDOR],
+  );
+  await setAuth(db, "service_role", null);
+  await db.query("select public.assign_portal_application($1, $2)", [APP, VENDOR]);
+  await db.query("update public.vendors set selling_approved = false where id = $1", [VENDOR]);
+  const again = "88888888-8888-4888-8888-888888888888";
+  await setAuth(db, "authenticated", OWNER);
+  await db.query(
+    "insert into public.portal_applications (id, kind, requested_target_id) values ($1, 'vendor', $2)",
+    [again, VENDOR],
+  );
+  await setAuth(db, "service_role", null);
+  await db.query("select public.assign_portal_application($1, $2)", [again, VENDOR]);
+  const sellingOff = await db.query<{ selling_approved: boolean; claimed_by: string }>(
+    "select selling_approved, claimed_by::text as claimed_by from public.vendors where id = $1",
+    [VENDOR],
+  );
+  assert.equal(sellingOff.rows[0]?.claimed_by, OWNER);
+  assert.equal(sellingOff.rows[0]?.selling_approved, false);
+  assert.equal((await application(db, again))?.status, "approved");
 });
 
 test("an admin keeps the admin role, and a market assignment leaves the role alone", async () => {
