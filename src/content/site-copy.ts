@@ -29,7 +29,7 @@ export const siteCopy = {
   "every page": {
     tagline: "Toronto farmers' markets, all in one place",
     /** Browser tab on the home page, and the default title for the site. */
-    documentTitle: "{brand} - {tagline}",
+    documentTitle: "{brand} — Find Toronto Farmers’ Market Vendors",
     searchPlaceholder: "Search anything {brand}",
     searchPlaceholderShort: "Search MR",
     searchLabel: "Search markets and vendors",
@@ -84,8 +84,8 @@ export const siteCopy = {
   },
 
   "/": {
-    /** The main heading cycles these after the city name. */
-    titlePhrases: ["farmers' markets", "vendors", "local products"],
+    heading: "{brand}: Toronto farmers’ market vendors",
+    description: "Find vendors and products at Toronto farmers’ markets with {brand}. See what vendors sell, where to find them and when markets are open.",
     ledeBefore:
       "Find everything from the products you enjoy every weekend to the markets and vendors that sell them,",
     ledeEmphasis: "all in one place",
@@ -320,6 +320,12 @@ export const siteCopy = {
     titleAtMarket: "{stall} at {market}",
     titleNoMarket: "{stall} — {city} farmers' markets",
     titleManyMarkets: "{stall} — {count} {city} farmers' markets",
+    searchDescriptions: {
+      "chocosol-traders":
+        "Find ChocoSol’s stone-ground chocolate and coffee at Toronto-area farmers’ markets. See its menu, market locations and hours.",
+      "carousel-bakery":
+        "Find Carousel Bakery at Toronto’s St. Lawrence Market. Browse its peameal bacon sandwiches, butter tarts and other menu items, and check market hours.",
+    },
     stallLine: "Toronto market vendor",
     marketLocation: "Market location",
     marketLocations: "Market locations",

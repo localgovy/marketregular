@@ -120,13 +120,16 @@ export function selectChunkedListingReviews<T extends ReviewPick>(
   return picked.sort(compareNewest).slice(0, cap);
 }
 
-export type FindMenuPick = {
+type FindMenuKey = {
   id?: string;
+  product_slug?: string | null;
+  vendor_id: string;
+};
+
+export type FindMenuPick = FindMenuKey & {
   name: string;
   product_category?: string | null;
-  product_slug?: string | null;
   price_cents: number | null;
-  vendor_id: string;
   image_url?: string | null;
 };
 
@@ -146,61 +149,62 @@ export type FindMenuLimits = {
  * `page * pages` rows ordered by id. Classifier rows are the same cap,
  * ordered by menu id, then the menus those ids point at.
  */
-export function filterFindMenus<T extends FindMenuPick>(
+export function indexFindMenus<T extends FindMenuKey>(
   menus: readonly T[],
   assignments: readonly FindAssignmentPick[],
-  slugs: readonly string[],
-  classifiers: readonly string[],
-  limits: FindMenuLimits = {},
-): T[] {
-  const sliceSize = limits.slice ?? FIND_SLUG_SLICE;
-  const page = limits.page ?? FIND_MENU_PAGE;
-  const pages = limits.pages ?? FIND_MENU_PAGE_CAP;
-  const cap = page * pages;
-  const rows: T[] = [];
+) {
   const bySlug = new Map<string, T[]>();
+  const byId = new Map<string, T>();
+  const byClassifier = new Map<string, FindAssignmentPick[]>();
   for (const menu of menus) {
+    if (menu.id) byId.set(menu.id, menu);
     if (!menu.product_slug) continue;
     const list = bySlug.get(menu.product_slug);
     if (list) list.push(menu);
     else bySlug.set(menu.product_slug, [menu]);
   }
-  for (const list of bySlug.values()) {
-    list.sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
+  for (const assignment of assignments) {
+    const list = byClassifier.get(assignment.classifier_slug);
+    if (list) list.push(assignment);
+    else byClassifier.set(assignment.classifier_slug, [assignment]);
   }
 
-  for (let index = 0; index < slugs.length; index += sliceSize) {
-    const slice = slugs.slice(index, index + sliceSize);
-    const matched: T[] = [];
-    for (const slug of slice) {
-      const list = bySlug.get(slug);
-      if (list) matched.push(...list);
+  return function matchingMenus(
+    slugs: readonly string[],
+    classifiers: readonly string[],
+    limits: FindMenuLimits = {},
+  ): T[] {
+    const sliceSize = limits.slice ?? FIND_SLUG_SLICE;
+    const cap = (limits.page ?? FIND_MENU_PAGE) * (limits.pages ?? FIND_MENU_PAGE_CAP);
+    const rows: T[] = [];
+    for (let index = 0; index < slugs.length; index += sliceSize) {
+      const matched = slugs.slice(index, index + sliceSize).flatMap((slug) => bySlug.get(slug) ?? []);
+      matched.sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
+      rows.push(...matched.slice(0, cap));
     }
-    matched.sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
-    for (const row of matched.slice(0, cap)) {
-      if (row.product_slug) rows.push(row);
-    }
-  }
 
-  if (!classifiers.length) return rows;
-  const wanted = new Set(classifiers);
-  const matchedAssignments = assignments
-    .filter((row) => wanted.has(row.classifier_slug))
-    .sort(
+    const matchedAssignments = [...new Set(classifiers)].flatMap((slug) => byClassifier.get(slug) ?? []);
+    matchedAssignments.sort(
       (a, b) =>
         a.menu_id.localeCompare(b.menu_id) || a.classifier_slug.localeCompare(b.classifier_slug),
-    )
-    .slice(0, cap);
-  const byId = new Map<string, T>();
-  for (const menu of menus) {
-    if (menu.id) byId.set(menu.id, menu);
-  }
-  const seen = new Set<string>();
-  for (const row of matchedAssignments) {
-    if (!row.menu_id || seen.has(row.menu_id)) continue;
-    seen.add(row.menu_id);
-    const menu = byId.get(row.menu_id);
-    if (menu) rows.push(menu);
-  }
-  return rows;
+    );
+    const seen = new Set<string>();
+    for (const row of matchedAssignments.slice(0, cap)) {
+      if (!row.menu_id || seen.has(row.menu_id)) continue;
+      seen.add(row.menu_id);
+      const menu = byId.get(row.menu_id);
+      if (menu) rows.push(menu);
+    }
+    return rows;
+  };
+}
+
+export function filterFindMenus<T extends FindMenuKey>(
+  menus: readonly T[],
+  assignments: readonly FindAssignmentPick[],
+  slugs: readonly string[],
+  classifiers: readonly string[],
+  limits?: FindMenuLimits,
+): T[] {
+  return indexFindMenus(menus, assignments)(slugs, classifiers, limits);
 }

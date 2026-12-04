@@ -50,6 +50,7 @@ export async function generateMetadata({
   return pageMeta({
     title: vendorPageTitle(vendor.name, marketNames),
     description: vendorPageDescription({
+      slug: vendor.slug,
       name: vendor.name,
       about: vendor.about,
       marketNames,

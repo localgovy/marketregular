@@ -81,9 +81,14 @@ export function localVendors(): Vendor[] {
 }
 
 export function localSitemapVendors(): Vendor[] {
-  return localVendors().filter((vendor) =>
-    vendorHasSubstance({ ...vendor, hasMenu: menusFor(vendor.id).length > 0 }),
-  );
+  const contacts = new Map(seedVendors.map((vendor) => [vendor.id, vendor]));
+  return localVendors().filter((vendor) => {
+    const seed = contacts.get(vendor.id);
+    return vendorHasSubstance(
+      { ...vendor, hasMenu: menusFor(vendor.id).length > 0 },
+      seed ? { phone: seed.phone ?? null, email: seed.email ?? null } : null,
+    );
+  });
 }
 
 export function localMenuVendorIds() {

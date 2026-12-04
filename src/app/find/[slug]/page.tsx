@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/json-ld";
 import { findPageBySlug, listedFindPages } from "@/data/find-pages";
 import { findSlugRedirectsToProducts } from "@/data/find-redirects";
 import { findTitle, listFindVendors } from "@/lib/data/product-search";
+import { findGuideIsIndexable } from "@/lib/find-indexing";
 import { LAUNCH_CITY } from "@/lib/launch";
 import { loadFindProductAtlasData } from "@/lib/products-atlas-data";
 import { itemListJsonLd, pageMeta } from "@/lib/seo";
@@ -34,7 +35,8 @@ export async function generateMetadata({
     title,
     description: `${title}. Vendors that list it, the markets they sell at, and the days they are there.`,
     path: `/find/${page.slug}`,
-    index: vendors.length >= 5,
+    index: findGuideIsIndexable(vendors.length),
+    follow: true,
   });
 }
 

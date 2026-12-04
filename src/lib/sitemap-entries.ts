@@ -43,10 +43,12 @@ function listingStamp(row: SitemapListing) {
 export function publicSitemapEntries({
   markets,
   vendors,
+  findSlugs,
   posts,
 }: {
   markets: SitemapListing[];
   vendors: SitemapListing[];
+  findSlugs: readonly string[];
   posts: SitemapPost[];
 }): SitemapEntry[] {
   const newestMarket = markets
@@ -54,6 +56,7 @@ export function publicSitemapEntries({
     .filter((stamp): stamp is string => Boolean(stamp))
     .sort()
     .at(-1);
+  const indexableFindSlugs = new Set(findSlugs);
 
   const entries: SitemapEntry[] = [
     { path: "/", changeFrequency: "daily", priority: 1 },
@@ -72,12 +75,12 @@ export function publicSitemapEntries({
       priority: 0.7,
     })),
     ...listedFindPages()
-      .filter((page) => !findSlugRedirectsToProducts(page.slug))
+      .filter(({ slug }) => indexableFindSlugs.has(slug) && !findSlugRedirectsToProducts(slug))
       .map((page) => ({
-      path: `/find/${page.slug}`,
-      changeFrequency: "weekly" as const,
-      priority: 0.6,
-    })),
+        path: `/find/${page.slug}`,
+        changeFrequency: "weekly" as const,
+        priority: 0.6,
+      })),
     { path: "/events", changeFrequency: "daily", priority: 0.6 },
     { path: "/feed", changeFrequency: "daily", priority: 0.5 },
     { path: "/about", changeFrequency: "yearly", priority: 0.3 },

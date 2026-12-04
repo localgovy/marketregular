@@ -48,7 +48,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_CA",
     siteName: SITE_NAME,
-    title: SITE_TITLE,
+    // Let Next inherit the route's resolved document title for its share card.
     images: [
       {
         url: SITE_OG,

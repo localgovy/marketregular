@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIND_PAGES } from "../src/data/find-pages.ts";
-import { findSlugRedirectsToProducts } from "../src/data/find-redirects.ts";
+import { findPageBySlug } from "../src/data/find-pages.ts";
+import { copyText, SITE_TITLE, siteCopy } from "../src/content/site-copy.ts";
+import { findMatchKeys, hasIndexableFindVendors } from "../src/lib/find-indexing.ts";
+import { indexFindMenus } from "../src/lib/data/snapshot-select.ts";
 import { CATEGORIES, DAY_SLUGS } from "../src/lib/landing.ts";
+import { vendorPageDescription } from "../src/lib/listing-copy.ts";
+import { listingContactHasSubstance, vendorHasSubstance } from "../src/lib/listing-substance.ts";
 import {
   isRobotsDisallowed,
   ROBOTS_DISALLOW,
   robotsRuleMatches,
 } from "../src/lib/robots-policy.ts";
 import { publicSitemapEntries } from "../src/lib/sitemap-entries.ts";
+import { pageMeta, SITE_DESCRIPTION, websiteJsonLd } from "../src/lib/seo.ts";
 
 const publicPaths = [
   "/",
@@ -98,6 +103,7 @@ test("sitemap listings are public paths robots allows", () => {
   const entries = publicSitemapEntries({
     markets: [{ slug: "wychwood-barns", updated_at: "2026-10-01T00:00:00.000Z" }],
     vendors: [{ slug: "hooked", updated_at: "2026-09-01T00:00:00.000Z" }],
+    findSlugs: ["sourdough-toronto", "parsnips-toronto", "unknown-toronto", "sourdough-toronto"],
     posts: [{ slug: "in-season", date: "2026-09-15" }],
   });
   const paths = entries.map((entry) => entry.path);
@@ -113,10 +119,7 @@ test("sitemap listings are public paths robots allows", () => {
   for (const path of paths) {
     assert.equal(isRobotsDisallowed(path), false, path);
   }
-  for (const page of FIND_PAGES) {
-    const listed = !findSlugRedirectsToProducts(page.slug);
-    assert.equal(paths.includes(`/find/${page.slug}`), listed, page.slug);
-  }
+  assert.deepEqual(paths.filter((path) => path.startsWith("/find/")), ["/find/sourdough-toronto"]);
   for (const day of DAY_SLUGS) {
     assert.ok(paths.includes(`/markets/day/${day}`), day);
   }
@@ -129,10 +132,65 @@ test("a blocked path never survives sitemap filtering", () => {
   const entries = publicSitemapEntries({
     markets: [{ slug: "wychwood-barns" }, { slug: "" }],
     vendors: [{ slug: "hooked" }, { slug: "" }],
+    findSlugs: [],
     posts: [],
   });
   assert.equal(
     entries.some((entry) => isRobotsDisallowed(entry.path)),
     false,
   );
+});
+
+test("sitemap guide eligibility counts distinct vendors with eligible menus and market stalls", () => {
+  const guide = findPageBySlug("ethiopian-food-toronto")!;
+  const { slugs, classifiers } = findMatchKeys(guide);
+  const rawMenus = ["a", "a", "b", "c", "d", "e", "off-roster", "pet-food", "not-classified"]
+    .map((vendor_id, index) => ({
+      id: `${index}`,
+      vendor_id,
+      product_category: vendor_id === "pet-food" ? "pet-food" : "prepared-foods",
+    }));
+  const assignments = rawMenus.slice(0, -1).map(({ id }) => ({
+    menu_id: id,
+    classifier_slug: classifiers[0]!,
+  }));
+  const matching = indexFindMenus(rawMenus, assignments)(slugs, classifiers);
+  const eligible = new Set(["a", "b", "c", "d", "pet-food", "not-classified"]);
+  assert.equal(hasIndexableFindVendors(guide, matching, eligible), false);
+  eligible.add("e");
+  assert.equal(hasIndexableFindVendors(guide, matching, eligible), true);
+});
+
+test("sitemap recognizes the same contact-only and empty vendor listings as vendor metadata", () => {
+  const vendor = { about: null, website: null, instagram: null, tiktok: null, facebook: null, review_count: 0 };
+  for (const contact of [
+    { phone: "416-555-0110", email: null },
+    { phone: null, email: "vendor@example.com" },
+    { phone: " ", email: null },
+    { phone: null, email: null },
+  ]) {
+    assert.equal(listingContactHasSubstance(contact), vendorHasSubstance(vendor, contact));
+  }
+  assert.equal(vendorHasSubstance(vendor, { phone: "416-555-0110", email: null }), true);
+  assert.equal(vendorHasSubstance(vendor), false);
+});
+
+test("the homepage keeps the approved brand title and one consistent site name", () => {
+  const metadata = pageMeta({ title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/" });
+  assert.deepEqual(metadata.title, { absolute: "MarketRegular — Find Toronto Farmers’ Market Vendors" });
+  assert.equal(metadata.description, "Find vendors and products at Toronto farmers’ markets with MarketRegular. See what vendors sell, where to find them and when markets are open.");
+  assert.equal(copyText(siteCopy["/"].heading), "MarketRegular: Toronto farmers’ market vendors");
+  const website = websiteJsonLd()["@graph"].find((node) => node["@type"] === "WebSite");
+  assert.equal(website?.name, "MarketRegular");
+  assert.equal(website && "alternateName" in website, false);
+});
+
+test("vendor snippet overrides affect only the reviewed listings", () => {
+  const listing = { name: "Ordinary Bakery", about: null, marketNames: ["Test Market"], tags: ["bakery"] };
+  assert.equal(vendorPageDescription({ ...listing, slug: "carousel-bakery" }),
+    "Find Carousel Bakery at Toronto’s St. Lawrence Market. Browse its peameal bacon sandwiches, butter tarts and other menu items, and check market hours.");
+  assert.equal(vendorPageDescription({ ...listing, slug: "chocosol-traders" }),
+    "Find ChocoSol’s stone-ground chocolate and coffee at Toronto-area farmers’ markets. See its menu, market locations and hours.");
+  assert.equal(vendorPageDescription({ ...listing, slug: "ordinary-bakery" }),
+    "Ordinary Bakery sells bakery at Test Market.");
 });

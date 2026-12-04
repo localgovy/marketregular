@@ -47,7 +47,6 @@ import {
   localMenuVendorIds,
   localSchedules,
   localSearch,
-  localSitemapVendors,
   localStalls,
   localTablePeek,
   localVendorBySlug,
@@ -73,7 +72,7 @@ import { foldSearchText } from "@/lib/search-text";
 import { isMarketOpen, isOpenOnWeekday } from "@/lib/schedule";
 import { mergeReviews, reviewFromPost, reviewFromReview } from "@/lib/floor-note";
 import { withListingStats } from "@/lib/listing-score";
-import { vendorHasSubstance, type ListingContactFields } from "@/lib/listing-substance";
+import type { ListingContactFields } from "@/lib/listing-substance";
 import { loadMyProfile } from "@/lib/my-profile";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createPublicSupabaseClient } from "@/lib/supabase/public";
@@ -803,16 +802,6 @@ export const listVendors = cache(async function listVendors(): Promise<Vendor[]>
     .map(hydrateVendor)
     .filter((vendor) => listed.has(vendor.id) || UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug));
 });
-
-/** Same bar the stall page uses to decide `index`, so the sitemap never advertises a noindex URL. */
-export async function listSitemapVendors(): Promise<Vendor[]> {
-  const supabase = publicDb();
-  if (!supabase) return localSitemapVendors();
-  const [vendors, menuVendorIds] = await Promise.all([listVendors(), listMenuVendorIds()]);
-  return vendors.filter((vendor) =>
-    vendorHasSubstance({ ...vendor, hasMenu: menuVendorIds.has(vendor.id) }),
-  );
-}
 
 export const listMenuVendorIds = cache(async function listMenuVendorIds(): Promise<Set<string>> {
   if (!publicDb()) return localMenuVendorIds();

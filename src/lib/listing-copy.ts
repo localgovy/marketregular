@@ -114,23 +114,33 @@ export function vendorPageTitle(name: string, marketNames: string[]) {
   return copyText(titles.titleManyMarkets, { stall: name, count: halls.length });
 }
 
+const vendorSearchDescriptions: Readonly<Partial<Record<string, string>>> =
+  siteCopy["/vendors/[slug]"].searchDescriptions;
+
 /**
  * Where and when first: someone searching a stall by name wants to know which market to
  * go to. The shop's own words are the tail, not the whole snippet.
  */
 export function vendorPageDescription({
+  slug,
   name,
   about,
   marketNames,
   days = [],
   tags = [],
 }: {
+  slug: string;
   name: string;
   about: string | null;
   marketNames: string[];
   days?: number[];
   tags?: string[];
 }) {
+  const editorial = Object.hasOwn(vendorSearchDescriptions, slug)
+    ? vendorSearchDescriptions[slug]
+    : undefined;
+  if (editorial) return editorial;
+
   const halls = marketNames.filter((market) => market.trim());
   const sells = sellsLine(tags, 2);
   const head = sells ? `${name} sells ${sells}` : name;
