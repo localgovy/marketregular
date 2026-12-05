@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
+import { REFUND_PENDING_GRACE_MS } from "@/lib/selling";
 
-type Refund = Pick<Stripe.Refund, "id" | "status" | "amount" | "metadata">;
+type Refund = Pick<Stripe.Refund, "id" | "status" | "amount" | "metadata" | "created">;
 
 export async function readWebRefunds(stripe: Stripe, paymentIntent: string, accountId: string) {
   const refunds: Refund[] = [];
@@ -43,6 +44,20 @@ export function webRefundDecision(input: {
     return { settled, action: "review" } as const;
   }
   return { settled, action: "create" } as const;
+}
+
+/** A pending or newly succeeded card refund can still fail. Do not return the platform fee yet. */
+export function chargeRefundFeeReady(
+  refunds: readonly { status: string; created?: number }[],
+  now = Date.now(),
+) {
+  if (refunds.some((refund) => refund.status !== "succeeded" && refund.status !== "failed" && refund.status !== "canceled")) {
+    return false;
+  }
+  const succeeded = refunds.filter((refund) => refund.status === "succeeded");
+  if (!succeeded.length) return true;
+  const newest = Math.max(...succeeded.map((refund) => refund.created ?? Number.POSITIVE_INFINITY));
+  return Number.isFinite(newest) && now - newest * 1000 >= REFUND_PENDING_GRACE_MS;
 }
 
 // Stripe may prune an idempotency key after 24 hours. Do not retry an

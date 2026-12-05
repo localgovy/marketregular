@@ -359,7 +359,7 @@ class Fixture {
         assert.ok(charge.amount);
         this.refundsByIntent.set(params.payment_intent, [...refunds, {
           id: `re_${params.payment_intent}_${refunds.length}`, amount: charge.amount - charge.amount_refunded,
-          status: this.refundStatus, metadata: params.metadata,
+          status: this.refundStatus, metadata: params.metadata, created: Math.floor(Date.now() / 1000),
         } as Stripe.Refund]);
       },
     },
@@ -629,6 +629,9 @@ for (const cause of ["shopper", "vendor"] as const) {
     assert.equal(order.refunded_cents, 100);
     assert.equal(order.service_fee_refunded, true);
     assert.equal(db.refundsByIntent.get(paymentIntent)?.[0]?.amount, 150);
+    assert.equal(db.feeRefunded, 0);
+    t.mock.timers.setTime(Date.parse(NOW) + 16 * 60_000);
+    await handlers.sweepOrderDeadlines(new Date(), VENDOR);
     assert.equal(db.feeRefunded, cause === "vendor" ? 79 : 50);
     assert.equal(db.ledger.size, 1);
     const fee = db.ledger.get(String(order.id));
@@ -667,9 +670,13 @@ test("a failed refund after the order was marked refunded reopens it and keeps t
   assert.equal(order.refunded_cents, 0);
   assert.equal(order.service_fee_refunded, false);
   assert.equal(order.refund_cause, null);
+  assert.equal(db.feeRefunded, 0);
   const fee = db.ledger.get(String(order.id));
   assert.ok(fee);
-  assert.equal(fee.p_voided ? 0 : fee.p_percent_cents + fee.p_flat_cents + fee.p_service_fee_cents, db.actualFeeCents - db.feeRefunded);
+  assert.equal(fee.p_voided ? 0 : fee.p_percent_cents + fee.p_flat_cents + fee.p_service_fee_cents, 79);
+  t.mock.timers.setTime(Date.parse(NOW) + 16 * 60_000);
+  await handlers.sweepOrderDeadlines(new Date(), VENDOR);
+  assert.equal(db.feeRefunded, 0);
   assert.equal(db.refundAlerts, 1);
 });
 
@@ -704,6 +711,9 @@ test("a missed payment delivery discovered at pickup close is refunded, never co
   assert.equal(order.confirmed_at, null);
   assert.equal(order.picked_up_at, null);
   assert.equal(db.refundRequestKeys.size, 1);
+  assert.equal(db.feeRefunded, 0);
+  t.mock.timers.setTime(Date.parse(CLOSES) + 16 * 60_000);
+  await handlers.sweepOrderDeadlines(new Date(), VENDOR);
   assert.equal(db.feeRefunded, db.actualFeeCents);
   assert.deepEqual(db.mail.map((mail) => mail.kind), ["declined"]);
 });

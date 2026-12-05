@@ -30,7 +30,11 @@ export const DEFAULT_FLAT_CENTS = 25;
 export const CONFIRM_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** One reminder to the vendor, six hours before an unconfirmed order is cancelled. */
 export const CONFIRM_REMINDER_MS = 18 * 60 * 60 * 1000;
-/** Leave a refund alone this long, so the sweep does not race the request that started it. */
+/**
+ * Leave a refund alone this long, so the sweep does not race the request that started it.
+ * A card refund can report succeeded and then fail. The platform fee stays put until a
+ * succeeded refund is at least this old.
+ */
 export const REFUND_PENDING_GRACE_MS = 15 * 60 * 1000;
 export const SERVICE_FEE_THRESHOLD_CENTS = 1500;
 export const SERVICE_FEE_UNDER_CENTS = 50;

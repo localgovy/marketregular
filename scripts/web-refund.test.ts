@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type Stripe from "stripe";
 import { webRefundProgress } from "../src/lib/selling.ts";
 import {
-  readWebRefunds, requestWebRefund, settleWebRefundFee, webRefundDecision, type FeeRefundAttempt,
+  chargeRefundFeeReady, readWebRefunds, requestWebRefund, settleWebRefundFee, webRefundDecision, type FeeRefundAttempt,
 } from "../src/lib/web-refund.ts";
 
 type Refund = Awaited<ReturnType<typeof readWebRefunds>>[number];
@@ -14,8 +14,19 @@ const attemptId = "attempt-a";
 const context = { accountId: "acct_fixture", paymentIntent: "pi_fixture", orderId, attemptId };
 
 function refund(id: string, status: Stripe.Refund["status"], amount: number, attempt = attemptId): Refund {
-  return { id, status, amount, metadata: { order_id: orderId, mr_refund_attempt: attempt } };
+  return { id, status, amount, created: 0, metadata: { order_id: orderId, mr_refund_attempt: attempt } };
 }
+
+test("a platform fee waits until a succeeded card refund can no longer reverse", () => {
+  const now = 1_800_000_000_000;
+  const young = Math.floor(now / 1000) - 60;
+  const settled = Math.floor((now - 16 * 60_000) / 1000);
+  assert.equal(chargeRefundFeeReady([{ status: "succeeded", created: young }], now), false);
+  assert.equal(chargeRefundFeeReady([{ status: "succeeded", created: settled }], now), true);
+  assert.equal(chargeRefundFeeReady([{ status: "pending", created: settled }], now), false);
+  assert.equal(chargeRefundFeeReady([{ status: "failed", created: young }], now), true);
+  assert.equal(chargeRefundFeeReady([{ status: "succeeded", created: undefined }], now), false);
+});
 
 function decide(refunds: Refund[], chargeRefunded: number, age = 0, attempt: string | null = attemptId) {
   const now = Date.now();

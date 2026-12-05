@@ -69,6 +69,7 @@ import { reservesAtStall } from "@/lib/product-hits";
 import { portalListingHref } from "@/lib/vendor-portal";
 import { applyCartChargeReturn, cartLineRefundCents, clearCartDispute, markCartDispute } from "@/lib/app-cart-payments";
 import {
+  chargeRefundFeeReady,
   readWebRefunds,
   refundReplayWindow,
   requestWebRefund,
@@ -996,6 +997,12 @@ async function settleRecordedRefundFee(
     }
     await syncFee(order, 0);
     return;
+  }
+  if (order.stripe_payment_intent_id) {
+    const refunds = await readWebRefunds(stripe, order.stripe_payment_intent_id, stripeAccount);
+    // Stripe can report a card refund as succeeded and reverse it minutes later.
+    // Returning the application fee first cannot be undone.
+    if (!chargeRefundFeeReady(refunds)) return;
   }
   const done = await settleWebRefundFee({
     attempt: order.refund_fee_attempt,
