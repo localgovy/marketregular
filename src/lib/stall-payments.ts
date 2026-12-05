@@ -893,7 +893,7 @@ async function applyReturnedAmount(
     failedCurrentAttempt: terminal === "release",
     matchVerifiedReturn: matchVerified,
   });
-  const reopen = matchVerified && refunded === 0 && !feeReturned;
+  const reopen = (matchVerified || release) && refunded === 0 && !feeReturned;
   if (!amountsChanged && status === order.status && !reopen) return null;
   let write = db.from("orders").update({
     refunded_cents: refunded,
@@ -1090,12 +1090,21 @@ async function reconcileWebRefund(input: {
     const current = await loadOrder(order.id);
     if (current?.status !== "refund_pending" || current.disputed_at ||
         current.refund_attempt_id !== order.refund_attempt_id) return;
+    let priorRefundFailed = false;
     try {
       await requestWebRefund(stripe, { accountId, paymentIntent, orderId: order.id, attemptId: order.refund_attempt_id });
     } catch (error) {
-      if (stripeErrorCode(error) !== "charge_already_refunded") ambiguous = { error };
+      // Stripe refuses another refund after one attempt to that card failed.
+      // Reopen the order so later sweeps can finish.
+      const message = error instanceof Error ? error.message : "";
+      if (/previous attempt to refund/i.test(message)) {
+        priorRefundFailed = true;
+        decision = { settled: decision.settled, action: "release", refundId: "prior-failure" };
+      } else if (stripeErrorCode(error) !== "charge_already_refunded") {
+        ambiguous = { error };
+      }
     }
-    if (!ambiguous) {
+    if (!ambiguous && !priorRefundFailed) {
       try {
         const freshCharge = await stripe.charges.retrieve(charge.id, {}, { stripeAccount: accountId });
         decision = await decide(freshCharge.amount_refunded);
@@ -2385,7 +2394,7 @@ async function drainOrders(
         await visit(row.id);
       } catch (err) {
         failures += 1;
-        console.error("order sweep item", row.id, stripeErrorCode(err) || "failed");
+        console.error("order sweep item", row.id, err instanceof Error ? err.message : "failed");
       }
     }
     const next = rows[rows.length - 1]?.cursor ?? null;

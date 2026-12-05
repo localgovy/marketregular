@@ -172,6 +172,7 @@ class Fixture {
   feeRefundRequestKeys = new Set<string>();
   refundsByIntent = new Map<string, Stripe.Refund[]>();
   refundStatus = "succeeded";
+  refundCreateError = "";
   refundAlerts = 0;
   payWhileExpiring = "";
   insertConflicts = 0;
@@ -351,6 +352,7 @@ class Fixture {
         assert.ok(params.payment_intent && options.idempotencyKey);
         assert.equal(options.stripeAccount, ACCOUNT);
         const refunds = this.refundsByIntent.get(params.payment_intent) ?? [];
+        if (this.refundCreateError) throw new Error(this.refundCreateError);
         if (this.refundRequestKeys.has(options.idempotencyKey)) return;
         this.refundRequestKeys.add(options.idempotencyKey);
         const charge = this.charge(params.payment_intent);
@@ -669,6 +671,26 @@ test("a failed refund after the order was marked refunded reopens it and keeps t
   assert.ok(fee);
   assert.equal(fee.p_voided ? 0 : fee.p_percent_cents + fee.p_flat_cents + fee.p_service_fee_cents, db.actualFeeCents - db.feeRefunded);
   assert.equal(db.refundAlerts, 1);
+});
+
+test("a card that can never be refunded reopens the order and lets the sweep finish", async (t) => {
+  const db = setup(t);
+  db.actualFeeCents = 79;
+  db.feeOverride.intro_bps = 400;
+  const input = checkoutInput();
+  input.sellable.price_cents = 100;
+  input.details.quantity = 1;
+  await openCheckout(input);
+  const order = onlyOrder(db);
+  await handlers.recordStallCheckout(db.pay("cs_fixture_1"), ACCOUNT);
+  assert.equal((await handlers.confirmStallOrder(VENDOR, String(order.id), OWNER)).error, null);
+  db.refundCreateError = "A previous attempt to refund charge ch_fixture to card card_fixture failed";
+  assert.match((await handlers.refundConfirmedStallOrder(VENDOR, String(order.id), OWNER, "shopper")).error ?? "", /could not refund/i);
+  assert.equal(order.status, "paid");
+  await handlers.sweepOrderDeadlines(new Date(Date.now() + 16 * 60 * 1000), VENDOR);
+  assert.equal(order.status, "paid");
+  assert.equal(order.refunded_cents, 0);
+  assert.equal(order.refund_cause, null);
 });
 
 test("a missed payment delivery discovered at pickup close is refunded, never confirmed or marked picked up", async (t) => {
