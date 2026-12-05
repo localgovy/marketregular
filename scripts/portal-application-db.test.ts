@@ -8,6 +8,7 @@ import { PGlite } from "@electric-sql/pglite";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = "supabase/migrations/20261005192933_portal_applications.sql";
 const atomicAssignment = "supabase/migrations/20261204001628_atomic_vendor_assignment.sql";
+const sellingOptIn = readFileSync(join(root, "supabase/migrations/20261205154756_vendor_selling_requires_admin_opt_in.sql"), "utf8");
 const fixes = "supabase/migrations/20261005211604_portal_account_editor_fixes.sql";
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -78,6 +79,9 @@ create table public.vendors (
   claimed_by uuid references public.profiles (id),
   selling_approved boolean not null default false
 );
+create table public.vendor_stripe_accounts (
+  vendor_id uuid primary key references public.vendors (id)
+);
 create table public.claim_requests (
   id uuid primary key,
   user_id uuid not null references public.profiles (id),
@@ -116,19 +120,7 @@ ${extractFunction("guard_portal_application", fixes)}
 ${extractFunction("portal_vendor_slug", fixes)}
 ${extractFunction("auth_user_id_for_email", "supabase/migrations/20261002190443_vendor_owner_onboarding.sql")}
 ${readFileSync(join(root, atomicAssignment), "utf8")}
-
-create or replace function public.release_stall_commercial_state()
-returns trigger
-language plpgsql
-as $fn$
-begin
-  if new.claimed_by is not distinct from old.claimed_by then
-    return new;
-  end if;
-  new.selling_approved := false;
-  return new;
-end;
-$fn$;
+${extractFunction("release_stall_commercial_state", "supabase/migrations/20261005215839_account_security_fixes.sql")}
 
 create trigger release_stall_commercial_state
   before update of claimed_by on public.vendors
@@ -143,9 +135,10 @@ create trigger guard_portal_application
   for each row execute function public.guard_portal_application();
 `;
 
-async function database() {
+async function database(upgrade = true) {
   const db = new PGlite();
   await db.exec(schema);
+  if (upgrade) await db.exec(sellingOptIn);
   return db;
 }
 
@@ -282,12 +275,11 @@ test("creating and assigning a published vendor uses the saved application and c
   assert.equal(created.slug, "river-fruit-2");
   assert.deepEqual(
     (await db.query("select name, slug, status, claimed_by, selling_approved from public.vendors where id = $1", [created.id])).rows,
-    [{ name: "River Fruit", slug: "river-fruit-2", status: "published", claimed_by: OWNER, selling_approved: true }],
+    [{ name: "River Fruit", slug: "river-fruit-2", status: "published", claimed_by: OWNER, selling_approved: false }],
   );
   assert.equal((await application(db, APP))?.status, "approved");
   assert.equal((await application(db, APP))?.assigned_target_id, created.id);
   assert.deepEqual((await db.query("select role from public.profiles where id = $1", [OWNER])).rows, [{ role: "admin" }]);
-  await db.query("update public.vendors set selling_approved = false where id = $1", [created.id]);
   assert.match((await expectRaise(() => create(APP))).message, /already decided/);
   assert.deepEqual(
     (await db.query("select id, selling_approved from public.vendors where slug like 'river-fruit-%'")).rows,
@@ -295,7 +287,7 @@ test("creating and assigning a published vendor uses the saved application and c
   );
 });
 
-test("a zero-row selling update rolls back the published vendor, role, and application", async (t) => {
+test("a zero-row ownership update rolls back the published vendor, role, and application", async (t) => {
   const db = await database();
   t.after(() => db.close());
   await seed(db);
@@ -305,20 +297,20 @@ test("a zero-row selling update rolls back the published vendor, role, and appli
     [APP],
   );
   await db.exec(`
-    create function public.ignore_selling_approval() returns trigger language plpgsql as $$ begin return null; end; $$;
-    create trigger ignore_selling_approval before update of selling_approved on public.vendors
-      for each row execute function public.ignore_selling_approval();
+    create function public.ignore_ownership_assignment() returns trigger language plpgsql as $$ begin return null; end; $$;
+    create trigger ignore_ownership_assignment before update of claimed_by on public.vendors
+      for each row execute function public.ignore_ownership_assignment();
   `);
   await setAuth(db, "service_role", null);
   const raised = await expectRaise(() => db.query("select * from public.create_and_assign_vendor_application($1)", [APP]));
   assert.equal(raised.code, "P0001");
-  assert.match(raised.message, /Could not turn on selling/);
+  assert.match(raised.message, /Could not assign that vendor/);
   assert.deepEqual((await db.query("select id from public.vendors where slug = 'orchard-farm'")).rows, []);
   assert.deepEqual((await db.query("select role from public.profiles where id = $1", [OWNER])).rows, [{ role: "user" }]);
   assert.equal((await application(db, APP))?.status, "pending");
   assert.equal((await application(db, APP))?.assigned_target_id, null);
 
-  await db.exec("drop trigger ignore_selling_approval on public.vendors");
+  await db.exec("drop trigger ignore_ownership_assignment on public.vendors");
   const retry = await db.query<{ id: string; slug: string }>("select * from public.create_and_assign_vendor_application($1)", [APP]);
   assert.equal(retry.rows[0]?.slug, "orchard-farm");
   assert.equal((await application(db, APP))?.assigned_target_id, retry.rows[0]?.id);
@@ -357,9 +349,23 @@ test("a listing request has to be published, and an organization name stands alo
   assert.equal(kind.rows[0]?.requested_target_id, MARKET);
 });
 
-test("assigning a stall sets the owner only while it is free", async () => {
-  const db = await database();
+test("assignment requires an available stall and the upgrade preserves existing selling choices", async (t) => {
+  const db = await database(false);
+  t.after(() => db.close());
   await seed(db);
+  const legacy = "49494949-4949-4949-8949-494949494949";
+  await db.query(
+    `insert into public.vendors (id, slug, name, status, claimed_by, selling_approved)
+     values ($1, 'legacy-stall', 'Legacy Stall', 'published', $2, true)`,
+    [legacy, OWNER],
+  );
+  await db.exec(sellingOptIn);
+  const readSelling = async (id: string) => (await db.query<{ selling_approved: boolean }>(
+    "select selling_approved from public.vendors where id = $1", [id],
+  )).rows[0]?.selling_approved;
+  assert.equal(await readSelling(legacy), true);
+  assert.equal(await readSelling(DRAFT), false);
+
   await setAuth(db, "authenticated", OWNER);
   await db.query(
     "insert into public.portal_applications (id, kind, requested_target_id) values ($1, 'vendor', $2)",
@@ -375,11 +381,11 @@ test("assigning a stall sets the owner only while it is free", async () => {
   );
   assert.equal(owner.rows[0]?.claimed_by, OWNER);
   assert.equal(owner.rows[0]?.role, "vendor");
-  const sellingOn = await db.query<{ selling_approved: boolean }>(
+  const sellingOff = await db.query<{ selling_approved: boolean }>(
     "select selling_approved from public.vendors where id = $1",
     [VENDOR],
   );
-  assert.equal(sellingOn.rows[0]?.selling_approved, true);
+  assert.equal(sellingOff.rows[0]?.selling_approved, false);
   assert.equal((await application(db, APP))?.status, "approved");
   assert.equal((await application(db, APP))?.assigned_target_id, VENDOR);
 
@@ -398,33 +404,19 @@ test("assigning a stall sets the owner only while it is free", async () => {
   );
   assert.equal(still.rows[0]?.claimed_by, OWNER);
   assert.equal((await application(db, APP2))?.status, "pending");
-});
+  await db.query("select public.assign_vendor_owner($1, 'owner@example.com')", [legacy]);
+  assert.equal(await readSelling(legacy), true);
 
-test("assigning the same owner again leaves selling off", async () => {
-  const db = await database();
-  await seed(db);
-  await setAuth(db, "authenticated", OWNER);
-  await db.query(
-    "insert into public.portal_applications (id, kind, requested_target_id) values ($1, 'vendor', $2)",
-    [APP, VENDOR],
-  );
-  await setAuth(db, "service_role", null);
-  await db.query("select public.assign_portal_application($1, $2)", [APP, VENDOR]);
-  await db.query("update public.vendors set selling_approved = false where id = $1", [VENDOR]);
+  await db.query("update public.vendors set selling_approved = false where id = $1", [legacy]);
   const again = "88888888-8888-4888-8888-888888888888";
   await setAuth(db, "authenticated", OWNER);
   await db.query(
     "insert into public.portal_applications (id, kind, requested_target_id) values ($1, 'vendor', $2)",
-    [again, VENDOR],
+    [again, legacy],
   );
   await setAuth(db, "service_role", null);
-  await db.query("select public.assign_portal_application($1, $2)", [again, VENDOR]);
-  const sellingOff = await db.query<{ selling_approved: boolean; claimed_by: string }>(
-    "select selling_approved, claimed_by::text as claimed_by from public.vendors where id = $1",
-    [VENDOR],
-  );
-  assert.equal(sellingOff.rows[0]?.claimed_by, OWNER);
-  assert.equal(sellingOff.rows[0]?.selling_approved, false);
+  await db.query("select public.assign_portal_application($1, $2)", [again, legacy]);
+  assert.equal(await readSelling(legacy), false);
   assert.equal((await application(db, again))?.status, "approved");
 });
 

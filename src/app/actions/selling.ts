@@ -10,15 +10,15 @@ import {
   createStallAccount,
   createStallDashboardLink,
   declineStallOrder,
+  loadSellable,
   loadStallMarkets,
   markOrderReady,
+  pauseStallCheckouts,
   refundConfirmedStallOrder,
   reportVendorNoShow,
   setOrderPickupStart,
   startFeeCheckout,
   startStallCheckout as openStallCheckout,
-  loadSellable,
-  sweepOrderDeadlines,
 } from "@/lib/stall-payments";
 import { stripeChargesConfigured, stripeCheckoutRedirect, stripeConnectConfigured } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -69,11 +69,21 @@ export async function setVendorSelling(formData: FormData) {
     if (email) await sendSellingReadyMail(email, id);
   }
   revalidatePublishedDirectory([`/vendors/${data.slug}`, `/admin/vendors/${id}`, `/vendor/${id}`]);
+  if (!approved) {
+    try {
+      await pauseStallCheckouts(id);
+    } catch (err) {
+      console.error("vendor checkout pause", id, err instanceof Error ? err.message : "failed");
+      return {
+        error: "Selling is off, but we couldn’t verify that all open checkout sessions were closed. The order sweep will retry.",
+      };
+    }
+  }
   return {
     error: null,
     message: approved
       ? "Saved. This vendor can sell once card payments are on."
-      : "Saved. Selling stays off.",
+      : "Saved. Selling is off.",
   };
 }
 
@@ -165,10 +175,14 @@ export async function refundStallOrderAction(formData: FormData) {
   const gate = await ownedListing(vendorId);
   if (!gate.user) return { error: gate.error ?? "That vendor is not yours." };
   if (!isUuid(orderId)) return { error: "That order is missing." };
-  const saved = await refundConfirmedStallOrder(vendorId, orderId, gate.user.id);
+  const [cause, ...extraCauses] = formData.getAll("refund_cause");
+  if ((cause !== "shopper" && cause !== "vendor") || extraCauses.length) {
+    return { error: "Choose who requested the cancellation." };
+  }
+  const saved = await refundConfirmedStallOrder(vendorId, orderId, gate.user.id, cause);
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
-  return { error: null, message: "Refunded. The 4% and $0.25 stay on this order." };
+  return { error: null, message: saved.message ?? (cause === "vendor" ? "Order cancelled." : "Refund requested.") };
 }
 
 export async function markStallOrderReady(formData: FormData) {
@@ -240,6 +254,10 @@ export async function placeStallOrder(formData: FormData): Promise<{ error: stri
   const slug = String(formData.get("vendor_slug") ?? "");
   const itemId = String(formData.get("item_id") ?? "");
   if (!isUuid(itemId) || !/^[a-z0-9-]+$/.test(slug)) return { error: "That item is missing." };
+  const attemptId = formData.get("attempt_id");
+  if (typeof attemptId !== "string" || !isUuid(attemptId)) {
+    return { error: "Refresh this page to start checkout." };
+  }
   const sellable = await loadSellable(slug, itemId);
   if (!sellable) return { error: "That item is not for sale." };
   const shownPrice = String(formData.get("unit_price_cents") ?? "");
@@ -263,10 +281,25 @@ export async function placeStallOrder(formData: FormData): Promise<{ error: stri
     },
   });
   if (parsed.error != null) return { error: parsed.error };
-  const market = chosenMarket(await loadStallMarkets(sellable.vendor_id), String(formData.get("market_id") ?? ""));
+  const requestedMarketId = String(formData.get("market_id") ?? "").trim();
+  const markets = await loadStallMarkets(sellable.vendor_id);
+  if (!markets.length) return { error: "This vendor has no market available for this order." };
+  if (!markets.some((market) => market.id === requestedMarketId)) {
+    return { error: requestedMarketId ? "That market is no longer available. Refresh and try again." : "Pick a market." };
+  }
+  const market = chosenMarket(markets, requestedMarketId);
   if (market.error !== null) return { error: market.error };
   parsed.details.marketId = market.id;
   parsed.details.marketName = market.name;
+  const shownPickupStartsAt = formData.get("shown_pickup_starts_at");
+  const shownPickupEndsAt = formData.get("shown_pickup_ends_at");
+  if (
+    parsed.details.fulfillment === "pickup" &&
+    (!market.id || typeof shownPickupStartsAt !== "string" || !Number.isFinite(Date.parse(shownPickupStartsAt)) ||
+     typeof shownPickupEndsAt !== "string" || !Number.isFinite(Date.parse(shownPickupEndsAt)))
+  ) {
+    return { error: "A pickup window is required. Refresh to see the latest pickup options." };
+  }
   const ready = saleReady({
     forSale: true,
     priceCents: sellable.price_cents,
@@ -283,11 +316,17 @@ export async function placeStallOrder(formData: FormData): Promise<{ error: stri
     buyerId: user.id,
     email: user.email ?? null,
     details: parsed.details,
+    attemptId,
+    shownPickupStartsAt: parsed.details.fulfillment === "pickup" && typeof shownPickupStartsAt === "string"
+      ? shownPickupStartsAt : null,
+    shownPickupEndsAt: parsed.details.fulfillment === "pickup" && typeof shownPickupEndsAt === "string"
+      ? shownPickupEndsAt
+      : null,
   });
   if (opened.error || !("url" in opened) || !opened.url) {
     return { error: opened.error ?? "Could not start that payment." };
   }
-  if ("reserved" in opened && opened.reserved) redirect(opened.url);
+  if (("reserved" in opened && opened.reserved) || ("local" in opened && opened.local)) redirect(opened.url);
   const checkout = stripeCheckoutRedirect(opened.url);
   if (!checkout) return { error: "Could not start that payment." };
   redirect(checkout);

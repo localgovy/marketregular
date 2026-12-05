@@ -382,6 +382,8 @@ function LogoForm({ listing }: { listing: PortalListing }) {
 function StallOrderControls({
   vendorId,
   orderId,
+  fulfillment,
+  reserved,
   confirmedAt,
   pickedUpAt,
   disputedAt,
@@ -389,6 +391,8 @@ function StallOrderControls({
 }: {
   vendorId: string;
   orderId: string;
+  fulfillment: string;
+  reserved: boolean;
   confirmedAt: string | null;
   pickedUpAt: string | null;
   disputedAt: string | null;
@@ -415,6 +419,7 @@ function StallOrderControls({
   usePortalRefresh(refundState);
   usePortalRefresh(timeState);
   const pickupStamp = pickupStartsAt ? formatTorontoStamp(pickupStartsAt) : null;
+  const needsPickupBeforeConfirm = fulfillment === "preorder" && !pickupStartsAt;
   return (
     <div className="mt-2 flex flex-wrap items-end gap-3">
       {disputedAt ? (
@@ -427,7 +432,7 @@ function StallOrderControls({
           <form action={confirm}>
             <input type="hidden" name="vendor_id" value={vendorId} />
             <input type="hidden" name="order_id" value={orderId} />
-            <Button type="submit" variant="outline" disabled={confirmPending}>
+            <Button type="submit" variant="outline" disabled={confirmPending || needsPickupBeforeConfirm || timePending}>
               {confirmPending ? "Saving…" : "Confirm"}
             </Button>
           </form>
@@ -444,13 +449,38 @@ function StallOrderControls({
         </>
       ) : null}
       {confirmedAt && !pickedUpAt && !disputedAt ? (
-        <form action={refund}>
+        <form action={refund} className="grid basis-full gap-2">
           <input type="hidden" name="vendor_id" value={vendorId} />
           <input type="hidden" name="order_id" value={orderId} />
-          <Button type="submit" variant="outline" disabled={refundPending}>
-            {refundPending ? "Saving…" : "Refund the shopper"}
+          {reserved ? (
+            <input type="hidden" name="refund_cause" value="vendor" />
+          ) : (
+            <fieldset className="grid gap-2" disabled={refundPending}>
+              <legend className="text-sm font-medium">Why is this order being refunded?</legend>
+              <label className="flex items-baseline gap-2 text-sm">
+                <input type="radio" name="refund_cause" value="shopper" className="accent-primary" required />
+                <span>
+                  Refund at shopper’s request
+                  <span className="block text-muted-foreground">
+                    Your {SITE_NAME} commission and flat fee stay on the order.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-baseline gap-2 text-sm">
+                <input type="radio" name="refund_cause" value="vendor" className="accent-primary" required />
+                <span>
+                  Cancel as vendor
+                  <span className="block text-muted-foreground">
+                    Your {SITE_NAME} commission and flat fee are returned.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+          )}
+          <Button type="submit" variant="outline" disabled={refundPending} className="w-fit">
+            {refundPending ? "Saving…" : reserved ? "Cancel reservation" : "Submit refund"}
           </Button>
-          {refundState?.error ? <p className="text-sm text-destructive">{refundState.error}</p> : null}
+          {refundState?.error ? <p role="alert" className="text-sm text-destructive">{refundState.error}</p> : null}
           {refundState?.message ? <p className="text-sm text-muted-foreground">{refundState.message}</p> : null}
         </form>
       ) : null}
@@ -466,10 +496,16 @@ function StallOrderControls({
             id={`${orderId}-pickup`}
             name="pickup_starts"
             type="datetime-local"
+            aria-describedby={needsPickupBeforeConfirm && !confirmedAt ? `${orderId}-pickup-help` : undefined}
             required
             key={pickupStartsAt ?? "open"}
             defaultValue={pickupStartsAt ? torontoDateTimeLocal(pickupStartsAt) : undefined}
           />
+          {needsPickupBeforeConfirm && !confirmedAt ? (
+            <p id={`${orderId}-pickup-help`} className="text-sm text-muted-foreground">
+              Save a pickup time during this market’s hours before confirming the preorder.
+            </p>
+          ) : null}
         </div>
         <Button type="submit" variant="outline" disabled={timePending}>
           {timePending ? "Saving…" : "Save time"}
@@ -987,6 +1023,8 @@ export function VendorPortalEditor({
                   <StallOrderControls
                     vendorId={listing.id}
                     orderId={order.id}
+                    fulfillment={order.fulfillment}
+                    reserved={order.status === "reserved"}
                     confirmedAt={order.confirmed_at}
                     pickedUpAt={order.picked_up_at}
                     pickupStartsAt={order.pickup_starts_at}

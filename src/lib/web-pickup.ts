@@ -1,0 +1,59 @@
+import { createHash } from "node:crypto";
+import { inSeason } from "@/lib/schedule";
+import { torontoDate, torontoInstant, torontoWeekday } from "@/lib/selling";
+
+const TORONTO = "America/Toronto";
+const MIN_CHECKOUT_MS = 30 * 60_000;
+const CHECKOUT_BUFFER_MS = 5 * 60_000;
+const CHECKOUT_DURATION_MS = 2 * 60 * 60_000;
+
+export type MarketPickupSession = {
+  weekday: number;
+  opensAt: string;
+  closesAt: string;
+  seasonStart: string | null;
+  seasonEnd: string | null;
+};
+
+export type PickupWindow = { startsAt: string; endsAt: string };
+
+/** Match one actual session, including markets with a break between sessions. */
+export function marketPickupWindow(now: Date, sessions: MarketPickupSession[], bookedTime?: string) {
+  const day = torontoDate(now);
+  const weekday = torontoWeekday(now);
+  const booked = bookedTime ? torontoInstant(day, bookedTime) : null;
+  if (bookedTime && !booked) return null;
+  const instant = booked ? Date.parse(booked) : now.getTime();
+  return sessions.flatMap((session): PickupWindow[] => {
+    if (session.weekday !== weekday || !inSeason(now, session.seasonStart, session.seasonEnd, TORONTO)) return [];
+    const opens = torontoInstant(day, session.opensAt);
+    const ends = torontoInstant(day, session.closesAt);
+    if (!opens || !ends || opens >= ends || Date.parse(ends) <= instant || (booked && booked < opens)) return [];
+    return [{ startsAt: booked ?? opens, endsAt: ends }];
+  }).sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.endsAt.localeCompare(b.endsAt))[0] ?? null;
+}
+
+export function checkoutExpiresAt(now: Date, pickup: PickupWindow | null) {
+  const expiry = Math.floor(Math.min(now.getTime() + CHECKOUT_DURATION_MS,
+    pickup ? Date.parse(pickup.endsAt) : Infinity) / 1000) * 1000;
+  if (!(expiry - now.getTime() >= MIN_CHECKOUT_MS + CHECKOUT_BUFFER_MS)) return null;
+  return new Date(expiry).toISOString();
+}
+
+export function checkoutCanStillOpen(expiresAt: string, now = new Date()) {
+  return Date.parse(expiresAt) - now.getTime() > MIN_CHECKOUT_MS;
+}
+
+export function pickupWindowOpen(pickup: PickupWindow | null, now: Date) {
+  return !!pickup && Date.parse(pickup.startsAt) < Date.parse(pickup.endsAt) &&
+    now.getTime() < Date.parse(pickup.endsAt);
+}
+
+export function webConfirmationCause(fulfillment: string, pickup: PickupWindow | null, now: Date) {
+  if (!pickup && fulfillment === "preorder") return "schedule";
+  return pickupWindowOpen(pickup, now) ? null : "closed";
+}
+
+export function checkoutRequestHash<T extends object>(request: T) {
+  return createHash("sha256").update(JSON.stringify(request)).digest("hex");
+}

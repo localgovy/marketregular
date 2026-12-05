@@ -141,20 +141,21 @@ export default function TermsPage() {
           {LEGAL_ENTITY} keeps 4% of the item subtotal plus $0.25 on each paid order. Both come out of
           the vendor&apos;s charge. The shopper also pays a service fee of $0.50 CAD when that subtotal
           is under $15, or $0.99 CAD when it is $15 or more, once per checkout. The service fee is its
-          own line. The 4% is not charged on the service fee. The menu price is the full amount charged.
+          own line. The 4% is not charged on the service fee. The shopper pays the menu price plus the service fee.
           Any GST or HST the vendor has to collect is included in that price. The vendor pays
           Stripe&apos;s card processing fee. Stripe usually keeps that processing fee on a refund, and
           that cost stays with the vendor.
         </p>
         <p className={body}>
-          The vendor confirms or declines within 24 hours. If the vendor does not confirm in that time,
+          The vendor confirms or declines within 24 hours, or before the pickup window closes if sooner.
+          If the vendor does not confirm in that time,
           the order is cancelled and the shopper is refunded in full, including the service fee, and the
           4% and $0.25 come back. A shopper can cancel until the vendor confirms and is refunded the item
           price and the service fee. The 4% and $0.25 stay with {LEGAL_ENTITY}. After the vendor confirms,
           a further refund is up to the vendor. If the vendor cancels, or the shopper reports before the
-          market closes that the vendor was not there, the shopper is refunded in full, including the
+          pickup window closes that the vendor was not there, the shopper is refunded in full, including the
           service fee, and the 4% and $0.25 come back. An order the shopper does not collect is treated as
-          picked up when the market closes. There is no refund, and the vendor keeps the payment. A
+          picked up when the pickup window closes. There is no refund, and the vendor keeps the payment. A
           quality problem goes to the vendor first. If it is not resolved, write {CONTACT_EMAIL}.
         </p>
       </section>

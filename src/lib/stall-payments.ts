@@ -40,6 +40,7 @@ import {
   stallMailTo,
   stallOrderOwnedBy,
   stallProductDescription,
+  stripeProfileUrl,
   sweepVendorFilter,
   torontoDate,
   VENDOR_SALES_OPEN,
@@ -47,7 +48,17 @@ import {
   type FeeOverride,
   type FeeSchedule,
 } from "@/lib/selling";
-import { capabilityFlags, CONNECT_PREVIEW_API_VERSION, getStripe, integrationIdentifier } from "@/lib/stripe";
+import { capabilityFlags, CONNECT_PREVIEW_API_VERSION, getStripe } from "@/lib/stripe";
+import {
+  checkoutCanStillOpen,
+  checkoutExpiresAt,
+  checkoutRequestHash,
+  marketPickupWindow,
+  pickupWindowOpen,
+  webConfirmationCause,
+  type MarketPickupSession,
+  type PickupWindow,
+} from "@/lib/web-pickup";
 import { sweepInactiveStallAccounts } from "@/lib/stall-capability-sweep";
 import { stallCheckoutOwner } from "@/lib/stall-checkout-binding";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -111,6 +122,11 @@ type OrderRow = {
   stripe_account_id: string | null;
   seller_user_id: string | null;
   vendor_charge_id: string | null;
+  market_id: string | null;
+  web_checkout_request_hash: string | null;
+  web_checkout_expires_at: string | null;
+  web_fee_pending: boolean;
+  web_payment_application_fee_cents: number | null;
 };
 
 function checkoutOrigin() {
@@ -353,26 +369,38 @@ async function prefillStallProfile(
   if (!stripe) return;
   const site = input.website ? portalListingHref(input.website) : null;
   const listing = input.slug ? `${SITE_URL}/vendors/${input.slug}` : null;
-  const businessUrl = [site, listing].find(
-    (href): href is string => typeof href === "string" && href.startsWith("https://"),
+  const businessUrl = stripeProfileUrl(
+    [site, listing].find((href): href is string => typeof href === "string" && href.startsWith("https://")),
   );
   const name = input.displayName.trim().slice(0, 100);
+  const description = stallProductDescription(name, input.categories ?? []);
+  const profile = {
+    ...(businessUrl ? { business_url: businessUrl } : {}),
+    ...(name ? { doing_business_as: name } : {}),
+    product_description: description,
+  };
   try {
     await stripe.v2.core.accounts.update(
       accountId,
-      {
-        defaults: {
-          profile: {
-            ...(businessUrl ? { business_url: businessUrl } : {}),
-            ...(name ? { doing_business_as: name } : {}),
-            product_description: stallProductDescription(name, input.categories ?? []),
-          },
-        },
-      },
+      { defaults: { profile } },
       { apiVersion: CONNECT_PREVIEW_API_VERSION },
     );
   } catch (err) {
-    console.error("vendor account profile", err instanceof Error ? err.message : "stripe");
+    if (!businessUrl || stripeErrorCode(err) !== "url_invalid") {
+      console.error("vendor account profile", err instanceof Error ? err.message : "stripe");
+      return;
+    }
+    try {
+      const withoutUrl = { ...profile };
+      delete withoutUrl.business_url;
+      await stripe.v2.core.accounts.update(
+        accountId,
+        { defaults: { profile: withoutUrl } },
+        { apiVersion: CONNECT_PREVIEW_API_VERSION },
+      );
+    } catch (retryErr) {
+      console.error("vendor account profile", retryErr instanceof Error ? retryErr.message : "stripe");
+    }
   }
 }
 
@@ -389,39 +417,48 @@ async function prefillStallAccount(
   if (!stripe) return;
   const phone = canadianPhone(input.phone);
   const site = input.website ? portalListingHref(input.website) : null;
-  const url = typeof site === "string" && site.startsWith("https://") ? site : null;
+  const url = stripeProfileUrl(typeof site === "string" && site.startsWith("https://") ? site : null);
   const statement = cardStatementParts(input.displayName);
   const publishedSupport = input.supportEmail?.trim() ?? "";
   const supportEmail = publishedSupport.includes("@") ? publishedSupport : null;
   const displayName = input.displayName.trim().slice(0, 200);
   if (!phone && !url && !statement && !supportEmail && !displayName) return;
-  try {
-    await stripe.v2.core.accounts.update(
-      accountId,
-      {
-        ...(displayName ? { display_name: displayName } : {}),
-        ...(phone ? { contact_phone: phone } : {}),
-        configuration: {
-          merchant: {
-            ...(statement
-              ? { statement_descriptor: { descriptor: statement.descriptor, prefix: statement.prefix } }
-              : {}),
-            ...(supportEmail || phone || url
-              ? {
-                  support: {
-                    ...(supportEmail ? { email: supportEmail } : {}),
-                    ...(phone ? { phone } : {}),
-                    ...(url ? { url } : {}),
-                  },
-                }
-              : {}),
-          },
+  const write = (supportUrl: string | null) => stripe.v2.core.accounts.update(
+    accountId,
+    {
+      ...(displayName ? { display_name: displayName } : {}),
+      ...(phone ? { contact_phone: phone } : {}),
+      configuration: {
+        merchant: {
+          ...(statement
+            ? { statement_descriptor: { descriptor: statement.descriptor, prefix: statement.prefix } }
+            : {}),
+          ...(supportEmail || phone || supportUrl
+            ? {
+                support: {
+                  ...(supportEmail ? { email: supportEmail } : {}),
+                  ...(phone ? { phone } : {}),
+                  ...(supportUrl ? { url: supportUrl } : {}),
+                },
+              }
+            : {}),
         },
       },
-      { apiVersion: CONNECT_PREVIEW_API_VERSION },
-    );
+    },
+    { apiVersion: CONNECT_PREVIEW_API_VERSION },
+  );
+  try {
+    await write(url);
   } catch (err) {
-    console.error("vendor account prefill", err instanceof Error ? err.message : "stripe");
+    if (!url || stripeErrorCode(err) !== "url_invalid") {
+      console.error("vendor account prefill", err instanceof Error ? err.message : "stripe");
+      return;
+    }
+    try {
+      await write(null);
+    } catch (retryErr) {
+      console.error("vendor account prefill", retryErr instanceof Error ? retryErr.message : "stripe");
+    }
   }
 }
 
@@ -576,7 +613,7 @@ async function syncFee(order: OrderRow, actualApplicationFeeCents?: number | nul
   ) {
     console.error("vendor application fee mismatch", order.id, expectedFee, actualApplicationFeeCents);
   }
-  const { error } = await db.rpc("record_web_order_fee", {
+  const { data: accepted, error } = await db.rpc("record_web_order_fee", {
     p_order_id: order.id,
     p_work_id: order.refund_fee_work_id,
     p_refunded_cents: order.refunded_cents,
@@ -586,9 +623,23 @@ async function syncFee(order: OrderRow, actualApplicationFeeCents?: number | nul
     p_flat_cents: recorded.flatCents,
     p_service_fee_cents: recorded.serviceFeeCents,
     p_voided: recorded.voided,
-    p_earned_on: torontoDate(),
+    p_earned_on: torontoDate(order.paid_at ? new Date(order.paid_at) : new Date()),
   });
   if (error) throw new Error("vendor fee was not recorded");
+  if (accepted !== true) {
+    const current = await loadOrder(order.id);
+    // A concurrent refund can supersede this snapshot. Leave its work to the
+    // reconciliation path; never acknowledge an unchanged, unrecorded write.
+    if (current && !current.web_fee_pending && !current.refund_fee_work_id &&
+        (order.web_fee_pending || order.refund_fee_work_id)) return;
+    throw new Error("vendor fee snapshot changed before it was recorded");
+  }
+}
+
+function storedPickup(order: OrderRow): PickupWindow | null {
+  return order.pickup_starts_at && order.pickup_ends_at
+    ? { startsAt: order.pickup_starts_at, endsAt: order.pickup_ends_at }
+    : null;
 }
 
 export async function recordStallCheckout(
@@ -615,7 +666,6 @@ export async function recordStallCheckout(
   ) {
     throw new Error("vendor checkout amount mismatch");
   }
-  const actualFee = await applicationFeeOnCharge(session, stripeAccount);
   const vendorAccount = order.stripe_account_id ?? (await stallAccountId(order.vendor_id));
   if (
     !stallCheckoutBinds({
@@ -630,6 +680,8 @@ export async function recordStallCheckout(
   const db = service();
   if (!db) throw new Error("vendor checkout was not recorded");
   const buyerEmail = order.buyer_email ?? checkoutEmail(session);
+  const payment = await checkoutPayment(session, stripeAccount);
+  const paidAt = order.paid_at ?? payment.paidAt;
   const next = order.refunded_cents >= order.charge_cents && order.service_fee_cents > 0 && !order.service_fee_refunded
     ? "partially_refunded" : paidStatus(order.charge_cents, order.refunded_cents);
   const wasUnpaid = order.status === "pending" || order.status === "expired";
@@ -638,9 +690,10 @@ export async function recordStallCheckout(
       .from("orders")
       .update({
         status: next,
-        paid_at: order.paid_at ?? new Date().toISOString(),
+        paid_at: paidAt,
         stripe_checkout_session_id: session.id,
         stripe_payment_intent_id: intentId(session.payment_intent) ?? order.stripe_payment_intent_id,
+        ...(wasUnpaid ? { web_fee_pending: true, web_payment_application_fee_cents: payment.fee } : {}),
         ...(buyerEmail && !order.buyer_email ? { buyer_email: buyerEmail } : {}),
       })
       .eq("id", order.id)
@@ -648,11 +701,17 @@ export async function recordStallCheckout(
       .select("id");
     if (error) throw new Error("vendor checkout was not recorded");
     if (wasUnpaid && updated?.length) {
-      const paid = await loadOrder(order.id);
+      let paid = await loadOrder(order.id);
       if (!paid) throw new Error("vendor checkout was not recorded");
-      await sendPaidOrderMail(paid);
-      if (paid.refund_fee_work_id) await reconcilePendingRefundFee(paid.id);
-      else if (!paid.refunded_cents && !paid.service_fee_refunded) await syncFee(paid, actualFee);
+      if (paid.web_checkout_expires_at && paid.fulfillment === "pickup" &&
+          !pickupWindowOpen(storedPickup(paid), new Date())) {
+        const refund = await refundHeldOrder(paid, "vendor");
+        if (refund.error) throw new Error("closed pickup could not be refunded");
+        paid = (await loadOrder(order.id)) ?? paid;
+      } else {
+        await sendPaidOrderMail(paid);
+      }
+      await syncCheckoutFee(paid, payment.fee);
       await stampIntroWindow(paid);
       const slug = await vendorSlug(order.vendor_id);
       refreshDirectoryLater([slug ? `/vendors/${slug}` : ""]);
@@ -661,12 +720,25 @@ export async function recordStallCheckout(
   }
   const fresh = await loadOrder(order.id);
   if (fresh?.paid_at) {
-    if (fresh.refund_fee_work_id) await reconcilePendingRefundFee(fresh.id);
-    else if (!fresh.refunded_cents && !fresh.service_fee_refunded) await syncFee(fresh, actualFee);
+    await syncCheckoutFee(fresh, payment.fee);
     await stampIntroWindow(fresh);
   }
   const slug = await vendorSlug(order.vendor_id);
   refreshDirectoryLater([slug ? `/vendors/${slug}` : ""]);
+}
+
+async function syncCheckoutFee(order: OrderRow, fee: number | null) {
+  if (order.refund_fee_work_id) return reconcilePendingRefundFee(order.id);
+  if (order.refunded_cents || order.service_fee_refunded) return;
+  if (order.web_fee_pending && order.web_payment_application_fee_cents === null) {
+    if (fee === null) throw new Error("Stripe application fee is not available yet");
+    const db = service();
+    if (!db) throw new Error("vendor fee database is unavailable");
+    const { error } = await db.from("orders").update({ web_payment_application_fee_cents: fee })
+      .eq("id", order.id).eq("web_fee_pending", true).is("web_payment_application_fee_cents", null);
+    if (error) throw new Error("Stripe application fee could not be saved");
+  }
+  await syncFee(order, order.web_payment_application_fee_cents ?? fee);
 }
 
 export async function recordPlatformFee(
@@ -772,25 +844,29 @@ async function findOrderForCharge(charge: Stripe.Charge, stripeAccount: string |
 }
 
 /** What Stripe kept, which can be less than requested when the charge nets less than the fee. */
-async function applicationFeeOnCharge(session: Stripe.Checkout.Session, stripeAccount: string | null) {
+async function checkoutPayment(session: Stripe.Checkout.Session, stripeAccount: string | null) {
   const stripe = getStripe();
   const paymentIntent = intentId(session.payment_intent);
-  if (!stripe || !paymentIntent) return null;
+  if (!stripe || !paymentIntent) throw new Error("vendor checkout payment is missing");
   const intent = await stripe.paymentIntents.retrieve(
     paymentIntent,
     { expand: ["latest_charge"] },
     stripeAccount ? { stripeAccount } : {},
   );
-  const requested = typeof intent.application_fee_amount === "number" ? intent.application_fee_amount : null;
   const charge = intent.latest_charge && typeof intent.latest_charge === "object" ? intent.latest_charge : null;
-  const feeId = charge ? applicationFeeId(charge) : null;
-  if (!feeId) return requested;
-  try {
-    const fee = await stripe.applicationFees.retrieve(feeId);
-    return fee.amount;
-  } catch {
-    return requested;
+  if (!charge || !charge.paid) throw new Error("vendor checkout charge is missing");
+  const feeId = applicationFeeId(charge);
+  // Fees on direct charges can become visible after the charge itself. Keep
+  // the paid order and retry the ledger; don't replace facts with the request.
+  let fee: number | null = intent.application_fee_amount === 0 ? 0 : null;
+  if (feeId) {
+    try {
+      fee = (await stripe.applicationFees.retrieve(feeId)).amount;
+    } catch (error) {
+      console.error("checkout application fee lookup", stripeErrorCode(error) || "failed");
+    }
   }
+  return { fee, paidAt: new Date(charge.created * 1000).toISOString() };
 }
 
 async function applyReturnedAmount(
@@ -798,6 +874,7 @@ async function applyReturnedAmount(
   returned: number,
   paymentIntent: string,
   terminal: "none" | "release",
+  charge: Stripe.Charge,
 ): Promise<OrderRow | null> {
   const db = service();
   if (!db) throw new Error("vendor refund was not recorded");
@@ -820,6 +897,10 @@ async function applyReturnedAmount(
     service_fee_refunded: feeReturned,
     status,
     stripe_payment_intent_id: paymentIntent,
+    // A refund notification may arrive ahead of Checkout completion. The
+    // verified charge still proves when the order was paid.
+    ...(!order.paid_at && charge.paid && returned > 0
+      ? { paid_at: new Date(charge.created * 1000).toISOString() } : {}),
     ...(release ? { refund_pending_at: null, refund_attempt_id: null } : {}),
     ...(release && full && order.refund_cause === "vendor" && !order.confirmed_at
       ? { declined_at: order.declined_at ?? new Date().toISOString() } : {}),
@@ -1023,10 +1104,10 @@ async function reconcileWebRefund(input: {
   // refunds, not charge.amount_refunded, as the refund side of this sum.
   const returned = Math.min(expected, decision.settled + lostDisputeCents);
   const terminal = decision.action === "release";
-  const updated = await applyReturnedAmount(order, returned, paymentIntent, terminal ? "release" : "none");
+  const updated = await applyReturnedAmount(order, returned, paymentIntent, terminal ? "release" : "none", charge);
   if (updated && order.status === "refund_pending" && updated.status !== "refund_pending") {
     if (returned >= expected && !lostDisputeCents) {
-      await sendCancelledOrderMail(updated, updated.refund_cause === "vendor" ? "declined" : updated.confirmed_at ? "refunded" : "cancelled");
+      await sendCancelledOrderMail(updated, updated.confirmed_at ? "refunded" : updated.refund_cause === "vendor" ? "declined" : "cancelled");
     } else if (terminal && decision.action === "release") {
       await sendRefundFailedAlert(updated, decision.refundId);
     }
@@ -1302,25 +1383,29 @@ export async function loadStallMarkets(vendorId: string) {
     .sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
 
-async function marketSessions(vendorId: string, marketId: string | null) {
+async function marketSessions(vendorId: string, marketId: string | null, rosterOnly = false): Promise<MarketPickupSession[]> {
   if (!marketId) return [];
   const db = service();
   if (!db) return [];
-  const { data: linked } = await db
+  const { data: linked, error: rosterError } = await db
     .from("market_vendors")
-    .select("market_id")
+    .select("market_id, days")
     .eq("vendor_id", vendorId)
     .eq("market_id", marketId)
     .maybeSingle();
+  if (rosterError) throw new Error("vendor pickup roster could not be read");
   if (!linked) return [];
-  const { data: sessions } = await db
+  const { data: sessions, error } = await db
     .from("market_schedules")
     .select("weekday, opens_at, closes_at, season_start, season_end")
     .eq("market_id", marketId);
+  if (error) throw new Error("market hours could not be read");
+  const days = new Set<number>(Array.isArray(linked.days) ? linked.days : []);
   return (sessions ?? []).flatMap((row) => {
     if (typeof row.weekday !== "number" || typeof row.opens_at !== "string" || typeof row.closes_at !== "string") {
       return [];
     }
+    if (rosterOnly && !days.has(row.weekday)) return [];
     return [
       {
         weekday: row.weekday,
@@ -1331,6 +1416,14 @@ async function marketSessions(vendorId: string, marketId: string | null) {
       },
     ];
   });
+}
+
+export async function loadStallPickupOptions(vendorId: string) {
+  const now = new Date();
+  return Promise.all((await loadStallMarkets(vendorId)).map(async (market) => {
+    const window = marketPickupWindow(now, await marketSessions(vendorId, market.id, true));
+    return { ...market, pickup: window && checkoutExpiresAt(now, window) ? window : null };
+  }));
 }
 
 export async function pickupStartFor(vendorId: string, fulfillment: string, marketId: string | null) {
@@ -1363,12 +1456,15 @@ async function orderMailContext(order: OrderRow) {
     .maybeSingle();
   if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return null;
   const listed = typeof vendor.email === "string" ? vendor.email : null;
+  const confirmBy = order.confirmed_at ? null : confirmationDeadline(order.paid_at ?? order.created_at);
   return {
     vendorId: order.vendor_id,
     vendorName: vendor.name,
     vendorSlug: vendor.slug,
     stallEmails: stallMailTo(await ownerEmail(vendor.claimed_by), listed),
-    confirmBy: order.confirmed_at ? null : confirmationDeadline(order.paid_at ?? order.created_at),
+    confirmBy: confirmBy && order.web_checkout_request_hash &&
+      order.pickup_ends_at && Date.parse(order.pickup_ends_at) < Date.parse(confirmBy)
+      ? order.pickup_ends_at : confirmBy,
   };
 }
 
@@ -1478,17 +1574,48 @@ export async function startStallCheckout(input: {
   buyerId: string;
   email: string | null;
   details: CheckoutDetails;
+  attemptId: string;
+  shownPickupStartsAt?: string | null;
+  shownPickupEndsAt?: string | null;
 }) {
   const stripe = getStripe();
   const db = service();
   if (!db) return { error: "Payments are not available yet." as const };
-  if (input.sellable.reserve) return startReservation(input);
-  if (!stripe) return { error: "Payments are not available yet." as const };
-  const flags = await refreshStallCapabilities(input.sellable.vendor_id, input.sellable.stripe_account_id);
-  if (!flags?.cardPaymentsActive) return { error: "This vendor cannot take a card yet." as const };
-
   const { details, sellable, buyerId } = input;
   if (details.fulfillment === "delivery") return { error: "Delivery is not available." as const };
+  if (!details.marketId) return { error: "Choose a market for pickup." as const };
+  const { data: existing, error: existingError } = await db.from("orders").select("*")
+    .eq("buyer_id", buyerId).eq("vendor_id", sellable.vendor_id)
+    .eq("menu_item_id", sellable.id).eq("web_checkout_attempt_id", input.attemptId).maybeSingle();
+  if (existingError) throw new Error("checkout attempt could not be read");
+  const hash = checkoutRequestHash({
+    price: sellable.price_cents, reserve: sellable.reserve, details,
+    pickupStartsAt: input.shownPickupStartsAt ?? null,
+    pickupEndsAt: input.shownPickupEndsAt ?? null,
+  });
+  const now = new Date();
+  let pickup: PickupWindow | null = null;
+  if (!existing) {
+    const sessions = await marketSessions(sellable.vendor_id, details.marketId, true);
+    if (details.fulfillment === "pickup") {
+      pickup = marketPickupWindow(now, sessions);
+      if (!pickup || pickup.endsAt !== input.shownPickupEndsAt ||
+          (input.shownPickupStartsAt && pickup.startsAt !== input.shownPickupStartsAt) ||
+          !checkoutExpiresAt(now, pickup)) {
+        return { error: "That pickup window changed or is closing. Refresh to see available times." as const };
+      }
+    } else if (!sessions.length) {
+      return { error: "This vendor has no scheduled pickup hours at that market." as const };
+    }
+  }
+  if (existing && existing.web_checkout_request_hash !== hash) {
+    return { error: "This checkout already started with different details. Refresh to start a new order." as const };
+  }
+  if (sellable.reserve) return startReservation({ ...input, pickup, hash, existing: existing as OrderRow | null });
+  if (!stripe) return { error: "Payments are not available yet." as const };
+  const flags = await refreshStallCapabilities(sellable.vendor_id, sellable.stripe_account_id);
+  if (!flags?.cardPaymentsActive) return { error: "This vendor cannot take a card yet." as const };
+
   const chargeCents = sellable.price_cents * details.quantity;
   const schedule = await feeScheduleFor(sellable.vendor_id);
   const serviceCents = serviceFeeCents(chargeCents);
@@ -1502,59 +1629,90 @@ export async function startStallCheckout(input: {
     return { error: "This vendor cannot take a card yet." as const };
   }
 
-  const { data: inserted, error } = await db
-    .from("orders")
-    .insert({
-      buyer_id: buyerId,
-      vendor_id: sellable.vendor_id,
-      seller_user_id: sellerId,
-      menu_item_id: sellable.id,
-      item_name: sellable.name,
-      unit_price_cents: sellable.price_cents,
-      quantity: details.quantity,
-      charge_cents: chargeCents,
-      fulfillment: details.fulfillment,
-      fulfillment_note: details.note,
-      pickup_name: details.pickupName,
-      market_name: details.marketName,
-      delivery_name: details.delivery?.name ?? null,
-      delivery_line1: details.delivery?.line1 ?? null,
-      delivery_city: details.delivery?.city ?? null,
-      delivery_region: details.delivery?.region ?? null,
-      delivery_postal: details.delivery?.postal ?? null,
-      terms_snapshot: sellable.offer_terms,
-      buyer_email: input.email,
-      status: "pending",
-      service_fee_cents: serviceCents,
-      commission_cents: percentCents + schedule.flatCents,
-      commission_bps: schedule.commissionBps,
-      flat_fee_cents: schedule.flatCents,
-      pickup_starts_at: await pickupStartFor(sellable.vendor_id, details.fulfillment, details.marketId),
-      pickup_ends_at:
-        details.fulfillment === "preorder"
-          ? null
-          : await pickupEndFor(sellable.vendor_id, details.marketId),
-      stripe_account_id: sellable.stripe_account_id,
-    })
-    .select("id")
-    .single();
-  if (error || !inserted) return { error: "Could not start that order." as const };
+  const expiresAt = existing?.web_checkout_expires_at ?? checkoutExpiresAt(now, pickup);
+  if (!expiresAt) return { error: "That pickup window is closing." as const };
+  let order = existing as OrderRow | null;
+  if (!order) {
+    const { data: inserted, error } = await db
+      .from("orders")
+      .insert({
+        buyer_id: buyerId,
+        vendor_id: sellable.vendor_id,
+        seller_user_id: sellerId,
+        menu_item_id: sellable.id,
+        item_name: sellable.name,
+        unit_price_cents: sellable.price_cents,
+        quantity: details.quantity,
+        charge_cents: chargeCents,
+        fulfillment: details.fulfillment,
+        fulfillment_note: details.note,
+        pickup_name: details.pickupName,
+        market_id: details.marketId,
+        market_name: details.marketName,
+        terms_snapshot: sellable.offer_terms,
+        buyer_email: input.email,
+        status: "pending",
+        service_fee_cents: serviceCents,
+        commission_cents: percentCents + schedule.flatCents,
+        commission_bps: schedule.commissionBps,
+        flat_fee_cents: schedule.flatCents,
+        pickup_starts_at: pickup?.startsAt,
+        pickup_ends_at: pickup?.endsAt,
+        stripe_account_id: sellable.stripe_account_id,
+        web_checkout_attempt_id: input.attemptId,
+        web_checkout_request_hash: hash,
+        web_checkout_expires_at: expiresAt,
+      })
+      .select("*")
+      .single();
+    if (error?.code === "23505") {
+      const { data, error: raceError } = await db.from("orders").select("*")
+        .eq("buyer_id", buyerId).eq("vendor_id", sellable.vendor_id)
+        .eq("menu_item_id", sellable.id).eq("web_checkout_attempt_id", input.attemptId).maybeSingle();
+      if (raceError) throw new Error("checkout retry could not be read");
+      order = data as OrderRow | null;
+    } else if (!error) {
+      order = inserted as OrderRow;
+    }
+  }
 
-  const orderId = inserted.id as string;
+  if (!order) return { error: "Could not start that order." as const };
+  if (order.web_checkout_request_hash !== hash || order.stripe_account_id !== sellable.stripe_account_id ||
+      order.seller_user_id !== sellerId || !order.web_checkout_expires_at) {
+    return { error: "This checkout changed. Refresh to start a new order." as const };
+  }
+  const orderId = order.id;
   const origin = await checkoutOrigin();
-  const statementSuffix = cardStatementParts(sellable.vendor_name)?.suffix;
+  const receipt = `${origin}/vendors/${sellable.vendor_slug}/orders/${orderId}`;
+  if (order.paid_at) return { error: null, url: receipt, local: true as const };
+  if (order.status !== "pending") return { error: "This checkout closed. Refresh to start a new order." as const };
+  const stripeAccount = sellable.stripe_account_id;
   try {
-    // Pickup lookup and order creation can take time. Recheck the binding at
-    // the Stripe boundary and expire this draft if selling changed meanwhile.
-    if (await stallCheckoutOwner(db, sellable.vendor_id, sellable.stripe_account_id) !== sellerId) {
-      await db.from("orders").update({ status: "expired" }).eq("id", orderId).eq("status", "pending");
+    if (await stallCheckoutOwner(db, sellable.vendor_id, stripeAccount) !== sellerId) {
       return { error: "This vendor cannot take a card yet." as const };
     }
-    const session = await stripe.checkout.sessions.create(
+    if (order.stripe_checkout_session_id) {
+      const session = await stripe.checkout.sessions.retrieve(order.stripe_checkout_session_id, {}, { stripeAccount });
+      if (session.payment_status === "paid") {
+        await recordStallCheckout(session, stripeAccount);
+        return { error: null, url: receipt, local: true as const };
+      }
+      if (session.status === "open" && session.url &&
+          await stallCheckoutOwner(db, sellable.vendor_id, stripeAccount) === sellerId) {
+        return { error: null, url: session.url };
+      }
+      return { error: "This checkout is no longer open. Check your orders before starting again." as const };
+    }
+    if (!checkoutCanStillOpen(order.web_checkout_expires_at)) {
+      return { error: "This checkout window is closing. Refresh to see available times." as const };
+    }
+    let session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
-        integration_identifier: integrationIdentifier("stall_checkout"),
-        customer_email: input.email ?? undefined,
+        // Request parameters must be stable for repeated delivery of this form.
+        integration_identifier: `marketregular_stall_checkout_${orderId.slice(0, 8).replace(/\d/g, (digit) => String.fromCharCode(103 + Number(digit)))}`,
+        expires_at: Math.floor(Date.parse(order.web_checkout_expires_at) / 1000),
+        customer_email: order.buyer_email ?? undefined,
         client_reference_id: orderId,
         // The order, fee, and refund are recorded in CAD. A converted charge would not match.
         adaptive_pricing: { enabled: false },
@@ -1568,7 +1726,7 @@ export async function startStallCheckout(input: {
         ],
         automatic_tax: { enabled: false },
         custom_text: {
-          submit: { message: `This pays ${sellable.vendor_name.slice(0, 80)}.` },
+          submit: { message: "This pays the vendor." },
         },
         metadata: {
           kind: "stall_order",
@@ -1577,13 +1735,12 @@ export async function startStallCheckout(input: {
         },
         line_items: [
           {
-            quantity: details.quantity,
+            quantity: order.quantity,
             price_data: {
               currency: "cad",
-              unit_amount: sellable.price_cents,
+              unit_amount: order.unit_price_cents,
               product_data: {
-                name: sellable.name.slice(0, 120),
-                description: sellable.vendor_name.slice(0, 200),
+                name: order.item_name.slice(0, 120),
               },
             },
           },
@@ -1591,7 +1748,7 @@ export async function startStallCheckout(input: {
             quantity: 1,
             price_data: {
               currency: "cad",
-              unit_amount: serviceCents,
+              unit_amount: order.service_fee_cents,
               product_data: {
                 name: "Service fee",
                 description: SITE_NAME,
@@ -1600,36 +1757,44 @@ export async function startStallCheckout(input: {
           },
         ],
         payment_intent_data: {
-          application_fee_amount: feeCents,
-          ...(statementSuffix ? { statement_descriptor_suffix: statementSuffix } : {}),
+          application_fee_amount: order.commission_cents + order.service_fee_cents,
         },
-        success_url: `${origin}/vendors/${sellable.vendor_slug}/orders/${orderId}?session_id={CHECKOUT_SESSION_ID}`,
+        success_url: `${receipt}?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/vendors/${sellable.vendor_slug}/buy/${sellable.id}?cancelled=1`,
       },
       {
-        stripeAccount: sellable.stripe_account_id,
+        stripeAccount,
         idempotencyKey: `stall-order-${orderId}`,
       },
     );
-    if (!session.url) {
-      await db.from("orders").update({ status: "expired" }).eq("id", orderId).eq("status", "pending");
-      return { error: "Could not start that payment." as const };
-    }
     const saved = await db
       .from("orders")
       .update({ stripe_checkout_session_id: session.id })
       .eq("id", orderId)
       .eq("status", "pending")
+      .is("stripe_checkout_session_id", null)
       .select("id");
-    if (saved.error || !saved.data?.length) {
-      await db.from("orders").update({ status: "expired" }).eq("id", orderId).eq("status", "pending");
-      return { error: "Could not start that payment." as const };
+    if (saved.error) throw new Error("checkout session could not be linked");
+    if (!saved.data?.length) {
+      const current = await loadOrder(orderId);
+      if (current?.stripe_checkout_session_id !== session.id) throw new Error("checkout session changed");
+      session = await stripe.checkout.sessions.retrieve(session.id, {}, { stripeAccount });
+    }
+    if (await stallCheckoutOwner(db, sellable.vendor_id, stripeAccount) !== sellerId) {
+      await settleOpenWebCheckout(session.id, stripeAccount, true);
+      return { error: "This vendor cannot take a card yet." as const };
+    }
+    if (session.payment_status === "paid") {
+      await recordStallCheckout(session, stripeAccount);
+      return { error: null, url: receipt, local: true as const };
+    }
+    if (session.status !== "open" || !session.url) {
+      return { error: "This checkout is no longer open. Check your orders before starting again." as const };
     }
     return { error: null, url: session.url };
   } catch (err) {
-    console.error("vendor checkout", err instanceof Error ? err.message : "stripe");
-    await db.from("orders").update({ status: "expired" }).eq("id", orderId).eq("status", "pending");
-    return { error: "Could not start that payment." as const };
+    console.error("vendor checkout", stripeErrorCode(err) || "checkout could not be opened");
+    return { error: "Could not open that payment. Try again on this page to reuse the checkout." as const };
   }
 }
 
@@ -1684,6 +1849,10 @@ async function startReservation(input: {
   buyerId: string;
   email: string | null;
   details: CheckoutDetails;
+  attemptId: string;
+  pickup: PickupWindow | null;
+  hash: string;
+  existing: OrderRow | null;
 }) {
   const db = service();
   if (!db) return { error: "Payments are not available yet." as const };
@@ -1693,10 +1862,20 @@ async function startReservation(input: {
     .from("vendors")
     .select("claimed_by")
     .eq("id", sellable.vendor_id)
+    .eq("status", "published")
+    .eq("selling_approved", true)
     .maybeSingle();
   if (typeof owner?.claimed_by !== "string") {
     return { error: "This vendor cannot take a reservation yet." as const };
   }
+  const origin = checkoutOrigin();
+  const result = (id: string) => ({
+    error: null,
+    url: `${origin}/vendors/${sellable.vendor_slug}/orders/${id}`,
+    reserved: true as const,
+  });
+  if (input.existing?.seller_user_id === owner.claimed_by) return result(input.existing.id);
+  if (input.existing) return { error: "This reservation changed. Refresh to try again." as const };
   const { data: inserted, error } = await db
     .from("orders")
     .insert({
@@ -1711,6 +1890,7 @@ async function startReservation(input: {
       fulfillment: details.fulfillment,
       fulfillment_note: details.note,
       pickup_name: details.pickupName,
+      market_id: details.marketId,
       market_name: details.marketName,
       terms_snapshot: sellable.offer_terms,
       buyer_email: input.email,
@@ -1720,24 +1900,26 @@ async function startReservation(input: {
       commission_cents: 0,
       commission_bps: 0,
       flat_fee_cents: 0,
-      pickup_starts_at: await pickupStartFor(sellable.vendor_id, details.fulfillment, details.marketId),
-      pickup_ends_at:
-        details.fulfillment === "preorder"
-          ? null
-          : await pickupEndFor(sellable.vendor_id, details.marketId),
+      pickup_starts_at: input.pickup?.startsAt,
+      pickup_ends_at: input.pickup?.endsAt,
       stripe_account_id: sellable.stripe_account_id || null,
+      web_checkout_attempt_id: input.attemptId,
+      web_checkout_request_hash: input.hash,
     })
     .select("id")
     .single();
+  if (error?.code === "23505") {
+    const { data } = await db.from("orders").select("id, web_checkout_request_hash, seller_user_id")
+      .eq("buyer_id", buyerId).eq("vendor_id", sellable.vendor_id).eq("menu_item_id", sellable.id)
+      .eq("web_checkout_attempt_id", input.attemptId).maybeSingle();
+    if (data?.web_checkout_request_hash === input.hash && data.seller_user_id === owner.claimed_by) {
+      return result(data.id);
+    }
+  }
   if (error || !inserted) return { error: "Could not save that reservation." as const };
   const order = await loadOrder(inserted.id as string);
   if (order) await sendReservedOrderMail(order);
-  const origin = await checkoutOrigin();
-  return {
-    error: null,
-    url: `${origin}/vendors/${sellable.vendor_slug}/orders/${inserted.id}`,
-    reserved: true as const,
-  };
+  return result(inserted.id);
 }
 
 async function ownedOrder(vendorId: string, orderId: string, userId: string) {
@@ -1798,17 +1980,27 @@ export async function setOrderPickupStart(
   const next = futurePickupStart(raw, new Date(), order.pickup_starts_at);
   if (next.error || !next.starts) return { error: next.error ?? "That pickup time is not allowed." };
   const starts = next.starts;
-  if (order.pickup_starts_at && Date.parse(order.pickup_starts_at) === Date.parse(starts)) {
+  if (order.pickup_starts_at && order.pickup_ends_at &&
+      Date.parse(order.pickup_starts_at) === Date.parse(starts) &&
+      pickupWindowOpen(storedPickup(order), new Date())) {
     return { error: null };
   }
   const markets = await loadStallMarkets(vendorId);
-  const marketId = markets.find((market) => market.name === order.market_name)?.id ?? null;
-  const ends = await pickupEndFor(vendorId, marketId, torontoDate(new Date(starts)));
-  const { error } = await db
+  const marketId = order.market_id ?? markets.find((market) => market.name === order.market_name)?.id ?? null;
+  const window = order.vendor_charge_id ? null : marketPickupWindow(
+    new Date(starts), await marketSessions(vendorId, marketId, true), raw.trim().slice(11, 16),
+  );
+  if (!order.vendor_charge_id && (!window || window.startsAt !== starts)) {
+    return { error: "Choose a pickup time during this stall’s market hours." as const };
+  }
+  const ends = window?.endsAt ?? await pickupEndFor(vendorId, marketId, torontoDate(new Date(starts)));
+  if (!ends || Date.parse(ends) <= Date.parse(starts)) return { error: "That pickup ends before it starts." as const };
+  const { error, data } = await db
     .from("orders")
     .update({ pickup_starts_at: starts, pickup_ends_at: ends })
-    .eq("id", order.id);
-  if (error) return { error: "Could not save the pickup time." as const };
+    .eq("id", order.id).in("status", ["paid", "partially_refunded", "reserved"])
+    .is("picked_up_at", null).is("disputed_at", null).select("id");
+  if (error || !data?.length) return { error: "Could not save the pickup time." as const };
   const fresh = await loadOrder(order.id);
   if (fresh?.buyer_email) {
     const context = await orderMailContext(fresh);
@@ -2092,20 +2284,36 @@ export async function confirmStallOrder(vendorId: string, orderId: string, userI
     return { error: "That order cannot be confirmed." as const };
   }
   const anchor = order.paid_at ?? order.created_at;
+  const clock = new Date();
+  const requiresWindow = !order.vendor_charge_id &&
+    (order.fulfillment === "preorder" || !!order.web_checkout_request_hash);
+  if (requiresWindow) {
+    const problem = webConfirmationCause(order.fulfillment, storedPickup(order), clock);
+    if (problem === "schedule") return { error: "Save a pickup time before confirming this preorder." as const };
+    if (problem === "closed") {
+      const refund = await refundHeldOrder(order, "vendor");
+      if (refund.error) return refund;
+      return { error: "The pickup window closed. This order has been cancelled." as const };
+    }
+  }
   if (confirmationExpired(anchor, null)) {
     await refundHeldOrder(order, "vendor");
     return { error: "That order was open for 24 hours, so it was cancelled." as const };
   }
-  const now = new Date().toISOString();
-  const { data, error } = await db
+  const now = clock.toISOString();
+  let write = db
     .from("orders")
     .update({ confirmed_at: now, ready_at: order.ready_at ?? now })
     .eq("id", order.id)
     .in("status", ["paid", "partially_refunded", "reserved"])
     .is("confirmed_at", null)
     .is("declined_at", null)
-    .is("disputed_at", null)
-    .select("id");
+    .is("disputed_at", null);
+  if (requiresWindow && order.pickup_ends_at && order.pickup_starts_at) {
+    write = write.eq("pickup_starts_at", order.pickup_starts_at)
+      .eq("pickup_ends_at", order.pickup_ends_at).gt("pickup_ends_at", now);
+  }
+  const { data, error } = await write.select("id");
   if (error || !data?.length) return { error: "Could not confirm that order." as const };
   const fresh = await loadOrder(order.id);
   if (fresh) {
@@ -2122,11 +2330,13 @@ export async function declineStallOrder(vendorId: string, orderId: string, userI
   return refundHeldOrder(order, "vendor");
 }
 
-export async function refundConfirmedStallOrder(vendorId: string, orderId: string, userId: string) {
+export async function refundConfirmedStallOrder(
+  vendorId: string, orderId: string, userId: string, cause: "shopper" | "vendor",
+) {
   const order = await ownedOrder(vendorId, orderId, userId);
   if (!order) return { error: "That order is not yours." as const };
   if (!order.confirmed_at) return { error: "Confirm or decline this order first." as const };
-  return refundHeldOrder(order, "shopper", "refunded");
+  return refundHeldOrder(order, cause, "refunded");
 }
 
 export async function reportVendorNoShow(orderId: string, buyerId: string) {
@@ -2137,6 +2347,7 @@ export async function reportVendorNoShow(orderId: string, buyerId: string) {
       status: order.status,
       confirmedAt: order.confirmed_at,
       pickedUpAt: order.picked_up_at,
+      pickupStartsAt: order.pickup_starts_at,
       pickupEndsAt: order.pickup_ends_at,
       disputedAt: order.disputed_at,
     })
@@ -2181,10 +2392,38 @@ function sweepRows(result: { data: Array<{ id?: string }> | null; error: { code?
   );
 }
 
-async function reconcileOpenCheckouts(vendorId?: string) {
+async function settleOpenWebCheckout(sessionId: string, account: string, pause: boolean) {
+  const stripe = getStripe();
+  if (!stripe) throw new Error("vendor checkout reconciliation needs Stripe");
+  const options = { stripeAccount: account };
+  let session = await stripe.checkout.sessions.retrieve(sessionId, {}, options);
+  if (pause && session.status === "open") {
+    try {
+      session = await stripe.checkout.sessions.expire(sessionId, {}, options);
+    } catch (error) {
+      // Payment or expiry can win while the operator is pausing the vendor.
+      session = await stripe.checkout.sessions.retrieve(sessionId, {}, options);
+      if (session.status === "open") throw error;
+    }
+  }
+  if (session.payment_status === "paid") await recordStallCheckout(session, account);
+  else if (session.status === "expired") await expireStallCheckout(session);
+}
+
+export async function pauseStallCheckouts(vendorId: string) {
+  const failures = await reconcileOpenCheckouts(vendorId, true);
+  if (failures) throw new Error("some vendor checkouts still need reconciliation");
+}
+
+async function reconcileOpenCheckouts(vendorId?: string, forcePause = false) {
   const stripe = getStripe();
   const db = service();
-  if (!stripe || !db) return 0;
+  if (!db) throw new Error("checkout reconciliation database is unavailable");
+  const drafts = db.from("orders").update({ status: "expired" })
+    .eq("status", "pending").is("stripe_checkout_session_id", null)
+    .lte("web_checkout_expires_at", new Date().toISOString());
+  const { error: draftError } = await (vendorId ? drafts.eq("vendor_id", vendorId) : drafts);
+  if (draftError) throw new Error("expired checkout drafts could not be closed");
   return drainOrders(
     async (after) => {
       const vendor = sweepVendorFilter(vendorId);
@@ -2204,10 +2443,10 @@ async function reconcileOpenCheckouts(vendorId?: string) {
       const sessionId = order?.stripe_checkout_session_id;
       if (!order || order.status !== "pending" || !sessionId) return;
       const account = order.stripe_account_id ?? (await stallAccountId(order.vendor_id));
-      if (!account) return;
-      const session = await stripe.checkout.sessions.retrieve(sessionId, {}, { stripeAccount: account });
-      if (session.payment_status === "paid") await recordStallCheckout(session, account);
-      else if (session.status === "expired") await expireStallCheckout(session);
+      if (!stripe || !account) throw new Error("checkout account is unavailable");
+      const currentSeller = forcePause ? null : await stallCheckoutOwner(db, order.vendor_id, account);
+      await settleOpenWebCheckout(sessionId, account, forcePause || !currentSeller ||
+        (!!order.seller_user_id && currentSeller !== order.seller_user_id));
     },
   );
 }
@@ -2380,6 +2619,41 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
       return sweepRows(await query);
     },
     reconcilePendingRefundFee,
+  );
+  failures += await drainOrders(
+    async (after) => {
+      const vendor = sweepVendorFilter(vendorId);
+      let query = db.from("orders").select("id").eq("web_fee_pending", true)
+        .is("refund_fee_work_id", null).order("id").limit(SWEEP_PAGE);
+      if (vendor) query = query.eq(vendor.column, vendor.value);
+      if (after) query = query.gt("id", after);
+      return sweepRows(await query);
+    },
+    async (id) => {
+      const order = await loadOrder(id);
+      if (!order?.web_fee_pending || order.refund_fee_work_id) return;
+      const account = await chargeAccountId(order);
+      if (!account || !order.stripe_checkout_session_id) throw new Error("fee reconciliation payment is missing");
+      await settleOpenWebCheckout(order.stripe_checkout_session_id, account, false);
+    },
+  );
+  failures += await drainOrders(
+    async (after) => {
+      let query = db.from("orders").select("id")
+        .is("vendor_charge_id", null).not("web_checkout_request_hash", "is", null)
+        .in("fulfillment", ["pickup", "preorder"]).in("status", AWAITING_CONFIRM)
+        .is("confirmed_at", null).is("declined_at", null).is("disputed_at", null)
+        .lte("pickup_ends_at", now.toISOString()).order("id").limit(SWEEP_PAGE);
+      if (vendorId) query = query.eq("vendor_id", vendorId);
+      if (after) query = query.gt("id", after);
+      return sweepRows(await query);
+    },
+    async (id) => {
+      const order = await loadOrder(id);
+      if (!order || order.confirmed_at || pickupWindowOpen(storedPickup(order), now)) return;
+      const refund = await refundHeldOrder(order, "vendor");
+      if (refund.error) throw new Error("closed pickup could not be refunded");
+    },
   );
   const remindCutoff = new Date(now.getTime() - CONFIRM_REMINDER_MS).toISOString();
   failures += await drainOrders(

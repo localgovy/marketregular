@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { BackButton } from "@/components/back-button";
@@ -6,7 +7,7 @@ import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { formatPrice } from "@/lib/format";
 import { menuItemPhotoUrl } from "@/lib/menu-item-photo-url";
 import { VENDOR_SALES_OPEN } from "@/lib/selling";
-import { loadSellable, loadStallMarkets } from "@/lib/stall-payments";
+import { loadSellable, loadStallPickupOptions } from "@/lib/stall-payments";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { pageMeta } from "@/lib/seo";
 import { createAuthedServerClient } from "@/lib/supabase/server";
@@ -20,6 +21,12 @@ export const metadata: Metadata = pageMeta({
   path: "/vendors",
   description: copyText(siteCopy["/vendors/[slug]/buy/[itemId]"].description),
   index: false,
+});
+
+const pickupTime = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Toronto",
+  dateStyle: "medium",
+  timeStyle: "short",
 });
 
 export default async function BuyItemPage({
@@ -37,7 +44,15 @@ export default async function BuyItemPage({
   const item = await loadSellable(slug, itemId);
   if (!item) notFound();
   if (!item.reserve && !stripeChargesConfigured()) notFound();
-  const markets = await loadStallMarkets(item.vendor_id);
+  const markets = (await loadStallPickupOptions(item.vendor_id)).map((market) => ({
+    ...market,
+    // Send the rendered label once; Chrome and Node can format the same range differently.
+    pickup: market.pickup ? {
+      ...market.pickup,
+      label: pickupTime.formatRange(new Date(market.pickup.startsAt), new Date(market.pickup.endsAt)),
+    } : null,
+  }));
+  const cancelled = query.cancelled === "1";
   const price = formatPrice(item.price_cents);
 
   const photo = menuItemPhotoUrl(item.image_url, item.id);
@@ -70,16 +85,17 @@ export default async function BuyItemPage({
         </>
       )}
       <BuyForm
+        key={`${item.id}:${cancelled}`}
         vendorSlug={slug}
         itemId={item.id}
+        initialAttemptId={randomUUID()}
         priceCents={item.price_cents}
         offers={{
-          delivery: false,
           pickup: item.offer_pickup,
           preorder: item.offer_preorder,
         }}
         terms={item.offer_terms}
-        cancelled={query.cancelled === "1"}
+        cancelled={cancelled}
         markets={markets}
         reserve={item.reserve}
       />

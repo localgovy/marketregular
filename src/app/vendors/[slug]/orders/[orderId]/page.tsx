@@ -105,6 +105,7 @@ export default async function StallOrderPage({
     status,
     confirmedAt,
     pickedUpAt,
+    pickupStartsAt: pickupStarts,
     pickupEndsAt: pickupEnds,
     disputedAt,
   });
@@ -112,6 +113,7 @@ export default async function StallOrderPage({
     status,
     confirmedAt,
     pickedUpAt,
+    pickupStartsAt: pickupStarts,
     pickupEndsAt: pickupEnds,
     disputedAt,
   });

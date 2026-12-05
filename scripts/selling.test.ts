@@ -32,6 +32,7 @@ import {
   serviceFeeRefunded,
   applicationFeeRefundCents,
   canadianPhone,
+  stripeProfileUrl,
   cardStatementDescriptor,
   cardStatementParts,
   chosenMarket,
@@ -60,8 +61,57 @@ import {
   VENDOR_SALES_OPEN,
   SERVICE_FEE_FALLBACK_CENTS,
 } from "../src/lib/selling.ts";
+import {
+  checkoutExpiresAt,
+  checkoutRequestHash,
+  marketPickupWindow,
+  pickupWindowOpen,
+  webConfirmationCause,
+} from "../src/lib/web-pickup.ts";
 
 const VENDOR_ID = "22222222-2222-4222-8222-222222222222";
+
+test("website pickup uses an actual rostered Toronto session, never a midnight fallback", () => {
+  const sessions = [
+    { weekday: 6, opensAt: "08:00", closesAt: "10:00", seasonStart: "12-01", seasonEnd: "03-31" },
+    { weekday: 6, opensAt: "11:00", closesAt: "14:00", seasonStart: null, seasonEnd: null },
+  ];
+  assert.deepEqual(marketPickupWindow(new Date("2026-12-05T15:15:00Z"), sessions), {
+    startsAt: "2026-12-05T16:00:00.000Z", endsAt: "2026-12-05T19:00:00.000Z",
+  });
+  assert.equal(marketPickupWindow(new Date("2026-12-05T19:00:00Z"), sessions), null);
+  assert.equal(marketPickupWindow(new Date("2026-12-06T14:00:00Z"), sessions), null);
+  assert.equal(marketPickupWindow(new Date("2026-07-04T13:00:00Z"), sessions)?.startsAt, "2026-07-04T15:00:00.000Z");
+  assert.equal(marketPickupWindow(new Date("2026-12-05T16:00:00Z"), []), null);
+  assert.equal(marketPickupWindow(new Date("2026-12-05T20:00:00Z"), sessions, "15:00"), null);
+});
+
+test("website Checkout expiry fits within pickup and leaves room for Stripe's minimum", () => {
+  const now = new Date("2026-12-05T18:20:00Z");
+  const window = { startsAt: "2026-12-05T16:00:00Z", endsAt: "2026-12-05T19:00:00Z" };
+  assert.equal(checkoutExpiresAt(now, window), "2026-12-05T19:00:00.000Z");
+  assert.equal(checkoutExpiresAt(new Date("2026-12-05T18:26:00Z"), window), null);
+  assert.equal(pickupWindowOpen(window, new Date(window.endsAt)), false);
+  assert.equal(webConfirmationCause("preorder", null, now), "schedule");
+  assert.equal(webConfirmationCause("pickup", window, new Date(window.endsAt)), "closed");
+  assert.equal(webConfirmationCause("preorder", window, now), null);
+});
+
+test("web attempt fingerprint is stable for the same purchase and changes with the promised window", () => {
+  const purchase = { quantity: 1, marketId: VENDOR_ID, pickupEndsAt: "2026-12-05T19:00:00Z" };
+  assert.equal(checkoutRequestHash(purchase), checkoutRequestHash({ ...purchase }));
+  assert.notEqual(checkoutRequestHash(purchase), checkoutRequestHash({ ...purchase, quantity: 2 }));
+  assert.notEqual(checkoutRequestHash(purchase), checkoutRequestHash({ ...purchase, pickupEndsAt: null }));
+});
+
+test("Stripe profile updates skip placeholder and local URLs", () => {
+  assert.equal(
+    stripeProfileUrl("https://www.marketregular.com/vendors/river-fruit"),
+    "https://www.marketregular.com/vendors/river-fruit",
+  );
+  assert.equal(stripeProfileUrl("https://example.com"), null);
+  assert.equal(stripeProfileUrl("http://127.0.0.1:3418/vendors/river-fruit"), null);
+});
 
 test("listing an item for sale is open", () => {
   assert.equal(VENDOR_SALES_OPEN, true);
@@ -161,6 +211,20 @@ test("the Stripe product description lists what the vendor sells", () => {
   assert.match(stallProductDescription("River Fruit", ["eggs", "honey"]), /sells eggs and honey at/);
   assert.match(stallProductDescription("River Fruit", []), /sells local food and goods at/);
   assert.doesNotMatch(text, /\b(tables?|circuits?|aisles?|walk(s|ing)?)\b/i);
+});
+
+test("a confirmed preorder can report a vendor no-show only during its pickup window", () => {
+  const order = {
+    status: "paid",
+    confirmedAt: "2026-11-12T15:00:00.000Z",
+    pickupStartsAt: "2026-11-14T16:00:00.000Z",
+    pickupEndsAt: "2026-11-14T21:00:00.000Z",
+  };
+  const before = new Date("2026-11-14T15:59:59.999Z");
+  assert.equal(shopperNoShowAllowed({ ...order, now: before }), false);
+  assert.match(shopperRefundWindowCopy({ ...order, now: before }) ?? "", /during your pickup window/);
+  assert.equal(shopperNoShowAllowed({ ...order, now: new Date(order.pickupStartsAt) }), true);
+  assert.equal(shopperNoShowAllowed({ ...order, now: new Date(order.pickupEndsAt) }), false);
 });
 
 test("a vendor has 24 hours to confirm, and an unclaimed order ends at market close", () => {

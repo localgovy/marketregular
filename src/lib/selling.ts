@@ -13,7 +13,8 @@ import { inSeason } from "@/lib/schedule";
  * A shopper cancel, or a refund with no recorded cause, leaves them in place.
  *
  * Public Buy also needs published_menus.can_buy, selling turned on, and an active
- * card account. Assigning the vendor turns selling on. Alcohol reservations do not charge a card.
+ * card account. Selling is approved separately from assigning an owner.
+ * Alcohol reservations do not charge a card.
  */
 export const VENDOR_SALES_OPEN = true;
 /**
@@ -167,6 +168,26 @@ export function canadianPhone(raw: string | null | undefined) {
   const local = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
   if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(local)) return null;
   return `+1${local}`;
+}
+
+/** Stripe rejects these hosts and cancels the rest of the profile update with them. */
+export function stripeProfileUrl(raw: string | null | undefined) {
+  if (!raw || !raw.startsWith("https://")) return null;
+  try {
+    const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+    if (
+      host === "example.com" ||
+      host === "example.org" ||
+      host === "example.net" ||
+      host === "localhost" ||
+      host === "127.0.0.1"
+    ) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return raw;
 }
 
 export function cardStatementDescriptor(name: string) {
@@ -910,11 +931,12 @@ export function shopperCancelAllowed(input: {
   return input.status === "paid" || input.status === "partially_refunded" || input.status === "reserved";
 }
 
-/** The shopper can report a missed pickup until the market close that was snapshotted. */
+/** Report a vendor no-show during the pickup window. Legacy orders may only have a closing time. */
 export function shopperNoShowAllowed(input: {
   status: string;
   confirmedAt?: string | null;
   pickedUpAt?: string | null;
+  pickupStartsAt?: string | null;
   pickupEndsAt?: string | null;
   disputedAt?: string | null;
   now?: Date;
@@ -923,7 +945,9 @@ export function shopperNoShowAllowed(input: {
   if (input.status !== "paid" && input.status !== "partially_refunded" && input.status !== "reserved") return false;
   const ends = input.pickupEndsAt ? Date.parse(input.pickupEndsAt) : Number.NaN;
   if (!Number.isFinite(ends)) return false;
-  return (input.now ?? new Date()).getTime() < ends;
+  const starts = input.pickupStartsAt == null ? -Infinity : Date.parse(input.pickupStartsAt);
+  const now = (input.now ?? new Date()).getTime();
+  return starts <= now && now < ends;
 }
 
 /** One sentence for the buyer. */
@@ -931,6 +955,7 @@ export function shopperRefundWindowCopy(input: {
   status: string;
   confirmedAt?: string | null;
   pickedUpAt?: string | null;
+  pickupStartsAt?: string | null;
   pickupEndsAt?: string | null;
   disputedAt?: string | null;
   now?: Date;
@@ -942,8 +967,10 @@ export function shopperRefundWindowCopy(input: {
   if (shopperCancelAllowed(input)) {
     return "You can cancel for a refund of the item and the service fee until the vendor confirms.";
   }
-  if (shopperNoShowAllowed(input)) {
-    return "If the vendor is not there, you can report that before the market closes for a full refund.";
+  const starts = input.pickupStartsAt ? Date.parse(input.pickupStartsAt) : -Infinity;
+  const nextReportTime = new Date(Math.max((input.now ?? new Date()).getTime(), starts));
+  if (shopperNoShowAllowed({ ...input, now: nextReportTime })) {
+    return "If the vendor is not there during your pickup window, you can report that for a full refund.";
   }
   if (input.confirmedAt) return "After the vendor confirms, a refund is up to the vendor.";
   return null;

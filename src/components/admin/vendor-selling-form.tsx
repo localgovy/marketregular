@@ -30,14 +30,14 @@ export function VendorSellingForm({
         <span>This vendor can sell to signed-in buyers</span>
       </label>
       <p className="text-sm text-muted-foreground">
-        Assigning a vendor turns this on. Turn it off for repeated no-shows or complaints. Card payments
-        still wait until Stripe approves them. Alcohol is reserved without a card.
+        Turning selling off closes pending checkouts. Card payments still wait until Stripe approves
+        them. Alcohol is reserved without a card.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save selling"}
         </Button>
-        {state?.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
+        {state?.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
         {state?.message ? <p className="text-sm text-primary">{state.message}</p> : null}
       </div>
     </form>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
 import { supabaseApiKeyHeaders } from "../src/lib/supabase/api-key-headers.ts";
 import {
   DATA_API_GATE_HEADER,
@@ -36,6 +37,46 @@ test("signed-in market editors can save which sections they keep", () => {
   assert.match(sql, /'save_owned_maintenance_opt_outs'/);
   assert.match(sql, /maintenance_opt_outs/);
   assert.doesNotMatch(sql, /if auth\.role\(\) = 'service_role' then\s+return;/);
+});
+
+test("the portal signup RPC passes the Data API gate only as an authenticated user", async () => {
+  const db = new PGlite();
+  try {
+    const previous = readFileSync(
+      new URL("../supabase/migrations/20261124175227_market_portal_opt_outs.sql", import.meta.url),
+      "utf8",
+    );
+    const upgrade = readFileSync(
+      new URL("../supabase/migrations/20261205154758_allow_portal_signup_rpc.sql", import.meta.url),
+      "utf8",
+    );
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create role service_role;
+      create schema auth;
+      create schema private;
+      create schema extensions;
+      create table private.data_api_gate (id boolean, token_hash text);
+      create function auth.role() returns text language sql
+        as $$ select current_setting('request.jwt.claim.role', true); $$;
+      ${previous.slice(previous.indexOf("create or replace function public.reject_postgis_data_api()"))}
+    `);
+    async function check(role: string, rpc: string) {
+      await db.query("select set_config('request.jwt.claim.role', $1, false), set_config('request.path', $2, false)", [role, `/rpc/${rpc}`]);
+      return db.query("select public.reject_postgis_data_api()");
+    }
+
+    await assert.rejects(() => check("authenticated", "insert_portal_application"), { code: "42501" });
+    await db.exec(upgrade);
+    await db.exec(upgrade);
+    await check("authenticated", "insert_portal_application");
+    await check("authenticated", "stamp_onboarded_at");
+    await assert.rejects(() => check("anon", "insert_portal_application"), { code: "42501" });
+    await assert.rejects(() => check("authenticated", "assign_vendor_listing"), { code: "42501" });
+  } finally {
+    await db.close();
+  }
 });
 
 test("service role no longer skips the data api allowlist", () => {
