@@ -48,7 +48,7 @@ export function webRefundDecision(input: {
 
 /** A pending or newly succeeded card refund can still fail. Do not return the platform fee yet. */
 export function chargeRefundFeeReady(
-  refunds: readonly { status: string; created?: number }[],
+  refunds: readonly Pick<Refund, "status" | "created">[],
   now = Date.now(),
 ) {
   if (refunds.some((refund) => refund.status !== "succeeded" && refund.status !== "failed" && refund.status !== "canceled")) {

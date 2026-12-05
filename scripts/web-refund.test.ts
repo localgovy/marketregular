@@ -25,6 +25,7 @@ test("a platform fee waits until a succeeded card refund can no longer reverse",
   assert.equal(chargeRefundFeeReady([{ status: "succeeded", created: settled }], now), true);
   assert.equal(chargeRefundFeeReady([{ status: "pending", created: settled }], now), false);
   assert.equal(chargeRefundFeeReady([{ status: "failed", created: young }], now), true);
+  assert.equal(chargeRefundFeeReady([{ status: null, created: settled }], now), false);
   assert.equal(chargeRefundFeeReady([{ status: "succeeded", created: undefined }], now), false);
 });
 
