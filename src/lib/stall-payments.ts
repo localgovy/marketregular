@@ -875,6 +875,7 @@ async function applyReturnedAmount(
   paymentIntent: string,
   terminal: "none" | "release",
   charge: Stripe.Charge,
+  matchVerified = false,
 ): Promise<OrderRow | null> {
   const db = service();
   if (!db) throw new Error("vendor refund was not recorded");
@@ -890,12 +891,15 @@ async function applyReturnedAmount(
     serviceFeeReturned: order.service_fee_refunded,
     verifiedReturn: returned,
     failedCurrentAttempt: terminal === "release",
+    matchVerifiedReturn: matchVerified,
   });
-  if (!amountsChanged && status === order.status) return null;
+  const reopen = matchVerified && refunded === 0 && !feeReturned;
+  if (!amountsChanged && status === order.status && !reopen) return null;
   let write = db.from("orders").update({
     refunded_cents: refunded,
     service_fee_refunded: feeReturned,
     status,
+    ...(reopen ? { refund_cause: null, refund_pending_at: null, refund_attempt_id: null } : {}),
     stripe_payment_intent_id: paymentIntent,
     // A refund notification may arrive ahead of Checkout completion. The
     // verified charge still proves when the order was paid.
@@ -1104,7 +1108,12 @@ async function reconcileWebRefund(input: {
   // refunds, not charge.amount_refunded, as the refund side of this sum.
   const returned = Math.min(expected, decision.settled + lostDisputeCents);
   const terminal = decision.action === "release";
-  const updated = await applyReturnedAmount(order, returned, paymentIntent, terminal ? "release" : "none", charge);
+  const recordedReturn = Number(order.refunded_cents) +
+    (order.service_fee_refunded ? Number(order.service_fee_cents) : 0);
+  const matchVerified = Boolean(input.failedEventId) && returned < recordedReturn;
+  const updated = await applyReturnedAmount(
+    order, returned, paymentIntent, terminal ? "release" : "none", charge, matchVerified,
+  );
   if (updated && order.status === "refund_pending" && updated.status !== "refund_pending") {
     if (returned >= expected && !lostDisputeCents) {
       await sendCancelledOrderMail(updated, updated.confirmed_at ? "refunded" : updated.refund_cause === "vendor" ? "declined" : "cancelled");

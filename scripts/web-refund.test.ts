@@ -82,6 +82,11 @@ test("a fee-only remainder advances an already fully returned item and duplicate
   assert.deepEqual(webRefundProgress({ ...initial, status: "refunded", refunded: 100, serviceFeeReturned: true, verifiedReturn: 150 }), {
     refunded: 100, feeReturned: true, full: true, release: false, status: "refunded", amountsChanged: false,
   });
+  assert.deepEqual(webRefundProgress({
+    ...initial, status: "refunded", refunded: 100, serviceFeeReturned: true, verifiedReturn: 0, matchVerifiedReturn: true,
+  }), {
+    refunded: 0, feeReturned: false, full: false, release: false, status: "paid", amountsChanged: true,
+  });
 });
 
 test("a lost Stripe fee response and then a failed ledger write leave recoverable work", async () => {

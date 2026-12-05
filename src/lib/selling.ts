@@ -339,10 +339,18 @@ export function webRefundProgress(input: {
   serviceFeeReturned: boolean;
   verifiedReturn: number;
   failedCurrentAttempt: boolean;
+  /** A failed refund can be smaller than the amount already recorded. */
+  matchVerifiedReturn?: boolean;
 }) {
   const { status, subtotal, serviceFee, verifiedReturn } = input;
-  const refunded = returnedCents(subtotal, input.refunded, itemRefundedCents(subtotal, serviceFee, verifiedReturn));
-  const feeReturned = input.serviceFeeReturned || serviceFeeRefunded(subtotal, serviceFee, verifiedReturn);
+  const incomingItem = itemRefundedCents(subtotal, serviceFee, verifiedReturn);
+  const incomingFee = serviceFeeRefunded(subtotal, serviceFee, verifiedReturn);
+  const refunded = input.matchVerifiedReturn
+    ? incomingItem
+    : returnedCents(subtotal, input.refunded, incomingItem);
+  const feeReturned = input.matchVerifiedReturn
+    ? incomingFee
+    : input.serviceFeeReturned || incomingFee;
   const full = refunded >= subtotal && (serviceFee === 0 || feeReturned);
   const release = status === "refund_pending" &&
     (verifiedReturn >= subtotal + serviceFee || input.failedCurrentAttempt);

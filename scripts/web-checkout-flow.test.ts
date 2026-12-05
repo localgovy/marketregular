@@ -211,7 +211,7 @@ class Fixture {
     }
 
     const tables: Record<string, Row[]> = {
-      orders: this.orders, vendor_stripe_accounts: [this.account], vendors: [this.vendor],
+      orders: this.orders, vendor_charges: [], vendor_stripe_accounts: [this.account], vendors: [this.vendor],
       vendor_fee_overrides: [this.feeOverride], market_schedules: this.schedules,
       market_vendors: [{ vendor_id: VENDOR, market_id: MARKET, days: [6] }],
       published_stalls: [{ vendor_id: VENDOR, market_id: MARKET }],
@@ -640,6 +640,36 @@ for (const cause of ["shopper", "vendor"] as const) {
     assert.equal(db.ledger.size, 1);
   });
 }
+
+test("a failed refund after the order was marked refunded reopens it and keeps the retained fee", async (t) => {
+  const db = setup(t);
+  db.actualFeeCents = 79;
+  db.feeOverride.intro_bps = 400;
+  const input = checkoutInput();
+  input.sellable.price_cents = 100;
+  input.details.quantity = 1;
+  await openCheckout(input);
+  const order = onlyOrder(db);
+  const paid = db.pay("cs_fixture_1");
+  const paymentIntent = String(paid.payment_intent);
+  await handlers.recordStallCheckout(paid, ACCOUNT);
+  assert.equal((await handlers.confirmStallOrder(VENDOR, String(order.id), OWNER)).error, null);
+  assert.equal((await handlers.refundConfirmedStallOrder(VENDOR, String(order.id), OWNER, "vendor")).error, null);
+  assert.equal(order.status, "refunded");
+  const refund = db.refundsByIntent.get(paymentIntent)?.[0];
+  assert.ok(refund);
+  refund.status = "failed";
+  refund.charge = `ch_${paymentIntent}`;
+  await handlers.applyFailedRefund(refund, ACCOUNT);
+  assert.equal(order.status, "paid");
+  assert.equal(order.refunded_cents, 0);
+  assert.equal(order.service_fee_refunded, false);
+  assert.equal(order.refund_cause, null);
+  const fee = db.ledger.get(String(order.id));
+  assert.ok(fee);
+  assert.equal(fee.p_voided ? 0 : fee.p_percent_cents + fee.p_flat_cents + fee.p_service_fee_cents, db.actualFeeCents - db.feeRefunded);
+  assert.equal(db.refundAlerts, 1);
+});
 
 test("a missed payment delivery discovered at pickup close is refunded, never confirmed or marked picked up", async (t) => {
   const db = setup(t);
