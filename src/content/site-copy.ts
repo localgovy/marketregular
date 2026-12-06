@@ -84,7 +84,7 @@ export const siteCopy = {
   },
 
   "/": {
-    heading: "{brand}: Toronto farmers’ market vendors",
+    heading: "{brand}: Toronto farmers’ markets",
     description: "Find vendors and products at Toronto farmers’ markets with {brand}. See what vendors sell, where to find them and when markets are open.",
     ledeBefore:
       "Find everything from the products you enjoy every weekend to the markets and vendors that sell them,",
