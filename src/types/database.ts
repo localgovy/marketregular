@@ -256,6 +256,9 @@ export type PortalApplication = {
 export type VendorHall = {
   slug: string;
   name: string;
+  marketId: string;
+  province: string;
+  days: number[];
 };
 
 export type MarketDetail = Market & {

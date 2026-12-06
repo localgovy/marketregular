@@ -4,7 +4,7 @@ export type DirectoryVendor = Vendor & { halls: VendorHall[] };
 
 export function groupVendorHalls(
   stalls: StallRef[],
-  markets: Pick<Market, "id" | "slug" | "name">[],
+  markets: Pick<Market, "id" | "slug" | "name" | "province">[],
 ): Map<string, VendorHall[]> {
   const marketById = new Map(markets.map((market) => [market.id, market]));
   const out = new Map<string, VendorHall[]>();
@@ -12,10 +12,21 @@ export function groupVendorHalls(
     const market = marketById.get(stall.market_id);
     if (!market) continue;
     const list = out.get(stall.id) ?? [];
-    if (!list.some((hall) => hall.slug === market.slug)) {
-      list.push({ slug: market.slug, name: market.name });
-      out.set(stall.id, list);
+    const existing = list.find((hall) => hall.slug === market.slug);
+    if (existing) {
+      for (const day of stall.days) {
+        if (!existing.days.includes(day)) existing.days.push(day);
+      }
+    } else {
+      list.push({
+        slug: market.slug,
+        name: market.name,
+        marketId: market.id,
+        province: market.province,
+        days: [...stall.days],
+      });
     }
+    out.set(stall.id, list);
   }
   for (const list of out.values()) {
     list.sort((a, b) => a.name.localeCompare(b.name));

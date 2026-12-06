@@ -37,6 +37,7 @@ import { TagList } from "@/components/tag-list";
 import { VerifiedName } from "@/components/verified-stamp";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { formatPrice } from "@/lib/format";
+import { formatStallNote } from "@/lib/stall-note";
 import { tagLabel } from "@/lib/find-paths";
 import { formatRatingAvg, formatReviewCountShort, listingScore } from "@/lib/listing-score";
 import { productFromInput } from "@/lib/product-saves";
@@ -134,14 +135,6 @@ function MastheadScore({
       </span>
     </span>
   );
-}
-
-function formatStallNote(stall: string | null | undefined): string | null {
-  const trimmed = stall?.trim();
-  if (!trimmed) return null;
-  if (/^stall\b/i.test(trimmed)) return trimmed.replace(/^stall\b/i, "Vendor");
-  if (/^[A-Za-z]?\d+[A-Za-z]?$/.test(trimmed)) return `Vendor ${trimmed}`;
-  return trimmed;
 }
 
 function SessionLines({

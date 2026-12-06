@@ -203,6 +203,7 @@ export function MergedHomepage({
 }) {
   const searchId = useId();
   const railRef = useRef<HTMLUListElement>(null);
+  const nearRequest = useRef(0);
   const [tab, setTab] = useState<TabId>("open");
   const [origin, setOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [nearNote, setNearNote] = useState(false);
@@ -211,12 +212,16 @@ export function MergedHomepage({
   const [railAtEnd, setRailAtEnd] = useState(false);
 
   const marketCards = useMemo(() => {
-    if (tab === "open") return data.markets.open;
-    if (tab === "later") return data.markets.later;
-    if (tab === "weekend") return data.markets.weekend.slice(0, 10);
-    const pool = data.markets.weekend;
-    if (!origin) return pool.slice(0, 10);
-    return [...pool].sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b)).slice(0, 10);
+    const cap = 10;
+    if (tab === "open") return data.markets.open.slice(0, cap);
+    if (tab === "later") return data.markets.later.slice(0, cap);
+    if (tab === "weekend" || !origin) return data.markets.weekend.slice(0, cap);
+    const byId = new Map<string, MergedMarketCard>();
+    for (const card of [...data.markets.open, ...data.markets.later, ...data.markets.weekend]) {
+      if (card.lat == null || card.lng == null) continue;
+      byId.set(card.id, card);
+    }
+    return [...byId.values()].sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b)).slice(0, cap);
   }, [data.markets, origin, tab]);
 
   useEffect(() => {
@@ -245,6 +250,7 @@ export function MergedHomepage({
   function chooseTab(next: TabId) {
     setTab(next);
     if (next !== "near") {
+      nearRequest.current += 1;
       setNearNote(false);
       setLocating(false);
       return;
@@ -257,15 +263,18 @@ export function MergedHomepage({
       setNearNote(true);
       return;
     }
+    const request = (nearRequest.current += 1);
     setLocating(true);
     setNearNote(false);
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (nearRequest.current !== request) return;
         setOrigin({ lat: position.coords.latitude, lng: position.coords.longitude });
         setLocating(false);
         setNearNote(false);
       },
       () => {
+        if (nearRequest.current !== request) return;
         setLocating(false);
         setNearNote(true);
       },
@@ -501,7 +510,7 @@ export function MergedHomepage({
                 Finding markets near you.
               </p>
             ) : null}
-            {tab === "near" && nearNote ? (
+            {tab === "near" && nearNote && !origin ? (
               <p className="mb-2 rounded-sm border border-dashed border-[#cfc6b6] bg-secondary px-2.5 py-2 text-sm text-muted-foreground">
                 Near me sorts markets by distance once you share your location. Showing this weekend&apos;s markets for now.
               </p>
@@ -539,10 +548,24 @@ export function MergedHomepage({
             ) : (
               <p className="py-3 text-muted-foreground">No markets in this list right now.</p>
             )}
-            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1.5 pt-1">
-              <Link href="/markets/open-today" className="text-sm font-semibold">
-                See every market open today
-              </Link>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5 pt-1">
+              {tab === "weekend" ? (
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                  <Link href="/markets/day/saturday" className="text-sm font-semibold">
+                    Saturday markets
+                  </Link>
+                  <Link href="/markets/day/sunday" className="text-sm font-semibold">
+                    Sunday markets
+                  </Link>
+                </div>
+              ) : (
+                <Link
+                  href={tab === "near" ? "/markets" : "/markets/open-today"}
+                  className="text-sm font-semibold"
+                >
+                  {tab === "near" ? "All markets" : "See every market open today"}
+                </Link>
+              )}
               <Link href="/events" className="text-sm font-semibold">
                 Holiday events
               </Link>
@@ -680,18 +703,18 @@ export function MergedHomepage({
         <section id="pickup" aria-labelledby="pickup-title" className="mx-auto w-full max-w-[1240px] px-4">
           <div className="mt-6 grid gap-5 rounded-sm bg-board p-4 text-chalk min-[900px]:grid-cols-[1.15fr_0.85fr] min-[900px]:items-center min-[900px]:gap-9 min-[900px]:p-8">
             <div>
-              <h2 id="pickup-title" className="mb-2 text-chalk" style={{ fontSize: "clamp(1.9rem, 7vw, 2.8rem)" }}>
+              <h2 id="pickup-title" className="mb-2 text-chalk">
                 Pickup and Pre-Order
               </h2>
               <p className="max-w-[46ch]">
-                Reserve items online and pick them up at the vendor&apos;s stall during market hours.
+                Save a stall on your account, then go when the market is open.
               </p>
               <ol className="mt-3.5 grid gap-2">
                 {(
                   [
                     ["Find something good", "Browse a vendor's real menu."],
-                    ["Reserve your items", "Pick your items and your market day."],
-                    ["Collect at the stall", "Show up during market hours and pick up."],
+                    ["Save the stall", "Keep it on your account, with the market and the hours."],
+                    ["Go when it's open", "Show up during the market's hours."],
                   ] as const
                 ).map(([title, line], index) => (
                   <li key={title} className="grid grid-cols-[30px_minmax(0,1fr)] items-start gap-2.5">
@@ -795,7 +818,7 @@ export function MergedHomepage({
                       {vendor.photos.map((photo) => (
                         <Link
                           key={photo.imageUrl}
-                          href={vendor.href}
+                          href={vendor.menuHref}
                           className={cn(
                             "relative isolate block aspect-square overflow-hidden rounded-sm bg-secondary text-white",
                             photo.contain && "bg-white",
@@ -803,7 +826,7 @@ export function MergedHomepage({
                         >
                           <img
                             src={photo.imageUrl}
-                            alt={photo.name}
+                            alt=""
                             className={cn(
                               "absolute inset-0 -z-20 size-full object-cover",
                               photo.contain && "object-contain p-1",
@@ -818,7 +841,7 @@ export function MergedHomepage({
                       ))}
                     </div>
                   ) : null}
-                  <Link href={vendor.href} className="mt-auto text-sm font-semibold">
+                  <Link href={vendor.menuHref} className="mt-auto text-sm font-semibold">
                     See all {tally(vendor.menuCount)} {vendor.menuCount === 1 ? "menu item" : "menu items"}
                   </Link>
                 </li>

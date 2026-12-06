@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -30,6 +30,7 @@ const EMPTY_SUGGESTIONS: HeaderSearchSuggestions = {
   products: [],
   vendors: [],
   markets: [],
+  productsFirst: false,
 };
 
 const KIND_LABEL = {
@@ -68,25 +69,36 @@ function useCompactHeaderSearch() {
 
 function suggestionRows(suggestions: HeaderSearchSuggestions, query: string): ResultRow[] {
   const rows: ResultRow[] = [];
-  for (const guide of suggestions.guides) {
-    rows.push({
-      kind: "guide",
-      href: guide.href,
-      name: guide.name,
-      detail: floor.everyVendor,
-      logoUrl: null,
-      price: null,
-    });
-  }
-  for (const hit of suggestions.products) {
-    rows.push({
-      kind: "product",
-      href: hit.href,
-      name: hit.name,
-      detail: hit.detail,
-      logoUrl: hit.logoUrl,
-      price: formatPrice(hit.priceCents),
-    });
+  const pushGuides = () => {
+    for (const guide of suggestions.guides) {
+      rows.push({
+        kind: "guide",
+        href: guide.href,
+        name: guide.name,
+        detail: floor.everyVendor,
+        logoUrl: null,
+        price: null,
+      });
+    }
+  };
+  const pushProducts = () => {
+    for (const hit of suggestions.products) {
+      rows.push({
+        kind: "product",
+        href: hit.href,
+        name: hit.name,
+        detail: hit.detail,
+        logoUrl: hit.logoUrl,
+        price: formatPrice(hit.priceCents),
+      });
+    }
+  };
+  if (suggestions.productsFirst) {
+    pushProducts();
+    pushGuides();
+  } else {
+    pushGuides();
+    pushProducts();
   }
   for (const hit of suggestions.vendors) {
     rows.push({
@@ -250,6 +262,12 @@ export function HeaderSearch({
     closePanel();
   }
 
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    closePanel();
+    router.push(marketsHref({ q: query }));
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       if (!showPanel) return;
@@ -283,6 +301,7 @@ export function HeaderSearch({
       ref={formRef}
       action="/markets"
       role="search"
+      onSubmit={onSubmit}
       onFocus={onFormFocus}
       onBlur={onFormBlur}
       className={cn("relative z-20 min-w-0", className)}

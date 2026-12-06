@@ -820,26 +820,31 @@ async function hallsByVendorIds(vendorIds: string[]): Promise<Map<string, Vendor
   const supabase = publicDb();
   if (!supabase) return groupVendorHalls(localStalls(), localMarkets());
 
-  const data = await selectInChunks<{
-    vendor_id: string;
-    market_id: string;
-    market_slug: string;
-    market_name: string;
-    market_city: string;
-    market_status: string;
-  }>(
-    vendorIds,
-    (slice) =>
-      supabase
-        .from("published_stalls")
-        .select("vendor_id, market_id, market_slug, market_name, market_city, market_status")
-        .in("vendor_id", slice),
-    directoryFailed,
-  );
+  const [data, listed] = await Promise.all([
+    selectInChunks<{
+      vendor_id: string;
+      market_id: string;
+      market_slug: string;
+      market_name: string;
+      market_city: string;
+      market_status: string;
+      days: number[] | null;
+    }>(
+      vendorIds,
+      (slice) =>
+        supabase
+          .from("published_stalls")
+          .select("vendor_id, market_id, market_slug, market_name, market_city, market_status, days")
+          .in("vendor_id", slice),
+      directoryFailed,
+    ),
+    listMarkets(),
+  ]);
   if (!data.length) return new Map();
+  const provinceById = new Map(listed.map((market) => [market.id, market.province]));
 
   const stalls: StallRef[] = [];
-  const markets: Pick<Market, "id" | "slug" | "name">[] = [];
+  const markets: Pick<Market, "id" | "slug" | "name" | "province">[] = [];
   const seenMarket = new Set<string>();
   for (const row of data as unknown as Array<{
     vendor_id: string;
@@ -848,6 +853,7 @@ async function hallsByVendorIds(vendorIds: string[]): Promise<Map<string, Vendor
     market_name: string;
     market_city: string;
     market_status: string;
+    days: number[] | null;
   }>) {
     if (row.market_status !== "published") continue;
     const market = {
@@ -856,18 +862,20 @@ async function hallsByVendorIds(vendorIds: string[]): Promise<Map<string, Vendor
       name: row.market_name,
       city: row.market_city,
       status: row.market_status,
+      province: provinceById.get(row.market_id) ?? "ON",
     };
+    const days = Array.isArray(row.days) ? row.days.filter((day) => typeof day === "number") : [];
     stalls.push({
       id: row.vendor_id,
       name: "",
       slug: "",
       market_id: market.id,
       stall: null,
-      days: [],
+      days,
     });
     if (!seenMarket.has(market.id)) {
       seenMarket.add(market.id);
-      markets.push({ id: market.id, slug: market.slug, name: market.name });
+      markets.push({ id: market.id, slug: market.slug, name: market.name, province: market.province });
     }
   }
   return groupVendorHalls(stalls, markets);

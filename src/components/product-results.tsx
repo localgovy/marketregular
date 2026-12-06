@@ -13,6 +13,7 @@ import { VerifiedName } from "@/components/verified-stamp";
 import { WEEKDAYS } from "@/lib/constants";
 import type { FindVendor } from "@/lib/data/product-search";
 import { formatPrice } from "@/lib/format";
+import { formatStallNote } from "@/lib/stall-note";
 import { formatRatingAvg, formatReviewCountShort, listingScore } from "@/lib/listing-score";
 import type { ProductHit, VendorHit } from "@/lib/product-hits";
 import { productFromInput } from "@/lib/product-saves";
@@ -53,14 +54,6 @@ function shortDays(days: number[]) {
   const names = [...new Set(days.filter((day) => day >= 0 && day <= 6))].sort((a, b) => a - b);
   if (!names.length) return null;
   return names.map((day) => WEEKDAYS[day].slice(0, 3)).join(", ");
-}
-
-function formatStallNote(stall: string | null | undefined): string | null {
-  const trimmed = stall?.trim();
-  if (!trimmed) return null;
-  if (/^stall\b/i.test(trimmed)) return trimmed.replace(/^stall\b/i, "Vendor");
-  if (/^[A-Za-z]?\d+[A-Za-z]?$/.test(trimmed)) return `Vendor ${trimmed}`;
-  return trimmed;
 }
 
 type ListingItem = {
