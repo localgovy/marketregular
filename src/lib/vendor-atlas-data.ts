@@ -341,7 +341,7 @@ export async function buildVendorAtlasData({
     const compareVendorsCount = matchedFindPage?.vendors ?? null;
 
     const alcohol = reservesAtStall(rawCategory, item.contains_alcohol === true);
-    const priceCents = visiblePriceCents(alcohol ? "alcohol" : productCategory, item.price_cents);
+    const priceCents = visiblePriceCents(rawCategory, item.price_cents, item.contains_alcohol === true);
     const canReserve = Boolean(VENDOR_SALES_OPEN && item.can_buy && alcohol);
     const canBuy = Boolean(liveSalesEnabled && item.can_buy && priceCents != null && !alcohol);
     const pickup = Boolean(item.offer_pickup);

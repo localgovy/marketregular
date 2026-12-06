@@ -84,8 +84,12 @@ export async function PortalHome({
       <div className="mx-auto w-full max-w-5xl px-4 py-10">
         <h1>{title}</h1>
         <p className="type-lede mt-2 text-muted-foreground">
-          <Link href="#sign-in" className="font-medium underline underline-offset-4">Already have an account?</Link>{" "}
-          Sign in with it to request access or manage a listing.
+          {stall ? "Already have an account? Sign in to open your page." : (
+            <>
+              <Link href="#sign-in" className="font-medium underline underline-offset-4">Already have an account?</Link>{" "}
+              Sign in with it to request access or manage a listing.
+            </>
+          )}
         </p>
         {missingRequest ? (
           <p role="status" className="mt-4 text-base">
@@ -188,23 +192,25 @@ export async function PortalHome({
     );
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-10">
+    <div className={stall ? "mx-auto w-full max-w-3xl px-4 py-10" : "mx-auto w-full max-w-3xl px-4 py-10"}>
       <h1>{title}</h1>
+      {stall ? null : (
       <nav aria-label="Account and portals" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium">
         <Link href="/account#portals" className="underline underline-offset-4">Account</Link>
         <Link href={stall ? "/market" : "/vendor"} className="underline underline-offset-4">
           {stall ? "Market portal" : "Vendor portal"}
         </Link>
       </nav>
+      )}
       {params.error === "access" ? (
-        <p role="status" className="mt-4 text-base">This account can’t edit that listing. Check your listings and requests below.</p>
+        <p role="status" className="mt-4 text-base">{stall ? "You can’t edit that page. See your pages below." : "This account can’t edit that listing. Check your listings and requests below."}</p>
       ) : null}
       {portal.listings.length ? (
         <>
           <p className="type-lede mt-2 mb-8 text-muted-foreground">
-            {portalCopy.ledeHasListings}
+            {stall ? "Update your name, menu, and the markets you sell at. Changes show on your page." : portalCopy.ledeHasListings}
           </p>
-          <ul className="divide-y divide-border ring-1 ring-border">
+          <ul className={stall ? "divide-y divide-border border border-border bg-card" : "divide-y divide-border ring-1 ring-border"}>
             {portal.listings.map((listing) => (
               <li key={listing.id}>
                 <Link
@@ -238,16 +244,16 @@ export async function PortalHome({
           <>
             {waiting ? (
               <>
-                <h2>Awaiting review</h2>
+                <h2>{stall ? "Waiting for approval" : "Awaiting review"}</h2>
                 <p className="text-muted-foreground">
-                  We received the request for {waitingLabel}. When it’s approved, the listing will appear here. {afterAssign}
+                  We received the request for {waitingLabel}. When it’s approved, {stall ? "the page" : "the listing"} will appear here. {afterAssign}
                 </p>
               </>
             ) : showRequest ? (
               <>
-                <h2>{rejected ? "Request turned down" : "Request access"}</h2>
+                <h2>{rejected ? (stall ? "We couldn’t approve that request" : "Request turned down") : "Request access"}</h2>
                 <p className="text-muted-foreground">
-                  {rejected ? "You can send another request below." : "Send a request for the listing you run. You’ll be able to edit it here after we approve it."}
+                  {rejected ? "You can send another request below." : stall ? "Send a request for the page you run. You’ll be able to edit it here after we approve it." : "Send a request for the listing you run. You’ll be able to edit it here after we approve it."}
                 </p>
               </>
             ) : null}

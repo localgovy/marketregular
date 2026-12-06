@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { BackButton } from "@/components/back-button";
 import { VendorPortalEditor } from "@/components/vendor-portal-editor";
@@ -10,7 +9,8 @@ import { VENDOR_SALES_OPEN } from "@/lib/selling";
 import { stripeChargesConfigured, stripeConnectConfigured } from "@/lib/stripe";
 import { pageMeta } from "@/lib/seo";
 import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
-import { isUuid, vendorPublicPageExists } from "@/lib/vendor-portal";
+import { isUuid } from "@/lib/vendor-portal";
+import { SITE_NAME } from "@/lib/constants";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export default async function VendorEditorPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ fee?: string; session_id?: string }>;
+  searchParams: Promise<{ fee?: string; session_id?: string; view?: string }>;
 }) {
   const { id: rawId } = await params;
   const id = rawId.toLowerCase();
@@ -77,39 +77,28 @@ export default async function VendorEditorPage({
 
   const feeNote =
     query.fee === "cancelled"
-      ? "Payment was not finished."
+      ? "Stripe setup was not finished. You can start it again."
       : query.fee === "paid"
-        ? "The vendor fee is taken on each paid order."
+        ? `The ${SITE_NAME} fee comes out of each paid order.`
         : null;
+  const view =
+    query.view === "orders" ||
+    query.view === "products" ||
+    query.view === "markets" ||
+    query.view === "profile" ||
+    query.view === "payments"
+      ? query.view
+      : "today";
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-10">
-      <BackButton href="/vendor" />
-      <h1>{listing.name}</h1>
-      <p className="type-lede mt-2 text-muted-foreground">
-        {vendorPublicPageExists(listing.status, listing.stalls.length, UNAFFILIATED_VENDOR_SLUGS.has(listing.slug)) ? (
-          <>
-            {siteCopy["/vendor/[id]"].published}{" "}
-            <Link href={`/vendors/${listing.slug}`} className="font-medium text-foreground hover:underline">
-              {siteCopy["/vendor/[id]"].viewPublic}
-            </Link>
-            .
-          </>
-        ) : listing.status === "published" ? (
-          siteCopy["/vendor/[id]"].hiddenUntilHall
-        ) : (
-          siteCopy["/vendor/[id]"].draft
-        )}
-      </p>
-      <div className="mt-8">
-        <VendorPortalEditor
-          listing={listing}
-          staysWithoutHall={UNAFFILIATED_VENDOR_SLUGS.has(listing.slug)}
-          paymentsConfigured={stripeConnectConfigured()}
-          feeNote={feeNote}
-          setupError={setupError}
-        />
-      </div>
-    </div>
+    <VendorPortalEditor
+      listing={listing}
+      staysWithoutHall={UNAFFILIATED_VENDOR_SLUGS.has(listing.slug)}
+      paymentsConfigured={stripeConnectConfigured()}
+      feeNote={feeNote}
+      view={view}
+      fee={query.fee ?? null}
+      setupError={setupError}
+    />
   );
 }

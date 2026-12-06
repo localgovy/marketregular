@@ -1,6 +1,7 @@
 import { externalHref, socialProfileHref } from "@/lib/format";
 import { readOptOuts } from "@/lib/maintenance-sections";
-import { formatHours, formatSeasonRange } from "@/lib/schedule";
+import { formatHours, formatSeasonRange, inSeason } from "@/lib/schedule";
+import { torontoDate, torontoInstant, torontoWeekday } from "@/lib/selling";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +62,7 @@ export type PortalOrder = {
     confirmed_at: string | null;
     picked_up_at: string | null;
     pickup_starts_at: string | null;
+    pickup_ends_at: string | null;
   disputed_at: string | null;
 };
 
@@ -220,6 +222,25 @@ export function dayHoursLabel(hours: PortalHours[], weekday: number) {
   return labels.join("; ");
 }
 
+function sessionCoversNow(row: PortalHours, weekday: number, now: Date) {
+  if (row.weekday !== weekday) return false;
+  if (!inSeason(now, row.season_start ?? null, row.season_end ?? null, "America/Toronto")) return false;
+  const day = torontoDate(now);
+  const opens = torontoInstant(day, row.opens_at);
+  const closes = torontoInstant(day, row.closes_at);
+  if (!opens || !closes) return false;
+  const at = now.getTime();
+  return Date.parse(opens) <= at && at < Date.parse(closes);
+}
+
+/** The stall scheduled today. When several are, the one open now. */
+export function stallForToday(stalls: PortalStall[], now = new Date()) {
+  const weekday = torontoWeekday(now);
+  const today = stalls.filter((stall) => stall.days.includes(weekday));
+  if (!today.length) return null;
+  return today.find((stall) => stall.hours.some((row) => sessionCoversNow(row, weekday, now))) ?? today[0];
+}
+
 /** The public stall page exists when it is published and has a hall, or it is on the unaffiliated list. */
 export function vendorPublicPageExists(status: string, stallCount: number, unaffiliated: boolean) {
   return status === "published" && (stallCount > 0 || unaffiliated);
@@ -338,6 +359,7 @@ function parseOrder(value: unknown): PortalOrder | null {
     confirmed_at: textOrNull(row.confirmed_at),
     picked_up_at: textOrNull(row.picked_up_at),
     pickup_starts_at: textOrNull(row.pickup_starts_at),
+    pickup_ends_at: textOrNull(row.pickup_ends_at),
     disputed_at: textOrNull(row.disputed_at),
   };
 }

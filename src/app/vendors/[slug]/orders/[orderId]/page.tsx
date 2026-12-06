@@ -149,7 +149,7 @@ export default async function StallOrderPage({
               : reserved
                 ? "is holding this reservation. Pay at the vendor and show ID."
                 : "has this order."}{" "}
-            {orderStatusLabel(status, readyAt, { confirmedAt, pickedUpAt })}.
+            {orderStatusLabel(status, readyAt, { confirmedAt, pickedUpAt, disputedAt })}.
           </>
         )}
       </p>

@@ -609,14 +609,28 @@ export function orderIsReady(status: string, readyAt?: string | null) {
   return Boolean(readyAt) && (status === "paid" || status === "partially_refunded" || status === "reserved");
 }
 
+const OPEN_DISPUTE_STATUSES = new Set([
+  "needs_response",
+  "warning_needs_response",
+  "under_review",
+  "warning_under_review",
+]);
+
+/** Lost, prevented, won, and warning closed are finished. Only these keep the order under review. */
+export function disputeStillOpen(status: string) {
+  return OPEN_DISPUTE_STATUSES.has(status);
+}
+
 export function orderStatusLabel(
   value: string,
   readyAt?: string | null,
-  marks?: { confirmedAt?: string | null; pickedUpAt?: string | null },
+  marks?: { confirmedAt?: string | null; pickedUpAt?: string | null; disputedAt?: string | null },
 ) {
   const open = value === "paid" || value === "partially_refunded" || value === "reserved";
+  if (marks?.disputedAt) return "Under review";
   if (open && marks?.pickedUpAt) return "Picked up";
-  if (open && (marks?.confirmedAt || readyAt)) return "Confirmed";
+  if (open && readyAt) return "Ready for pickup";
+  if (open && marks?.confirmedAt) return "Confirmed";
   if (value === "paid" || value === "partially_refunded") return "Waiting for the vendor";
   if (value === "refunded") return "Refunded";
   if (value === "refund_pending") return "Refund on the way";
@@ -745,10 +759,39 @@ export function pickupCounted(input: {
   return true;
 }
 
+/** The later of the payment time and a clock restarted after a won dispute. */
+export function confirmationAnchor(
+  paidAt: string | null | undefined,
+  createdAt: string | null | undefined,
+  confirmAfter: string | null | undefined,
+) {
+  const base = paidAt ?? createdAt ?? null;
+  const baseMs = base ? Date.parse(base) : Number.NaN;
+  const afterMs = confirmAfter ? Date.parse(confirmAfter) : Number.NaN;
+  if (Number.isFinite(afterMs) && (!Number.isFinite(baseMs) || afterMs > baseMs)) return confirmAfter ?? null;
+  return Number.isFinite(baseMs) ? base : null;
+}
+
 export function confirmationDeadline(anchor: string | null) {
   const paid = anchor ? Date.parse(anchor) : Number.NaN;
   if (!Number.isFinite(paid)) return null;
   return new Date(paid + CONFIRM_WINDOW_MS).toISOString();
+}
+
+/** An open confirmed order whose pickup window has not closed. */
+export function orderCanBeMarkedReady(input: {
+  status: string;
+  confirmedAt?: string | null;
+  pickedUpAt?: string | null;
+  disputedAt?: string | null;
+  pickupEndsAt?: string | null;
+  now?: Date;
+}) {
+  if (input.disputedAt || input.pickedUpAt || !input.confirmedAt) return false;
+  if (input.status !== "paid" && input.status !== "partially_refunded" && input.status !== "reserved") return false;
+  const ends = input.pickupEndsAt ? Date.parse(input.pickupEndsAt) : Number.NaN;
+  if (Number.isFinite(ends) && ends <= (input.now ?? new Date()).getTime()) return false;
+  return true;
 }
 
 export function confirmationExpired(anchor: string | null, confirmedAt: string | null, now = new Date()) {
@@ -977,14 +1020,22 @@ export function shopperRefundWindowCopy(input: {
   if (input.status !== "paid" && input.status !== "partially_refunded" && input.status !== "reserved") return null;
   if (input.pickedUpAt) return "This order counts as picked up.";
   if (shopperCancelAllowed(input)) {
-    return "You can cancel for a refund of the item and the service fee until the vendor confirms.";
+    return input.status === "reserved"
+      ? "You can cancel this reservation until the vendor confirms. Nothing was charged."
+      : "You can cancel for a refund of the item and the service fee until the vendor confirms.";
   }
   const starts = input.pickupStartsAt ? Date.parse(input.pickupStartsAt) : -Infinity;
   const nextReportTime = new Date(Math.max((input.now ?? new Date()).getTime(), starts));
   if (shopperNoShowAllowed({ ...input, now: nextReportTime })) {
-    return "If the vendor is not there during your pickup window, you can report that for a full refund.";
+    return input.status === "reserved"
+      ? "If the vendor is not there during your pickup window, you can report that. The reservation is cancelled and nothing was charged."
+      : "If the vendor is not there during your pickup window, you can report that for a full refund.";
   }
-  if (input.confirmedAt) return "After the vendor confirms, a refund is up to the vendor.";
+  if (input.confirmedAt) {
+    return input.status === "reserved"
+      ? "After the vendor confirms, cancelling the reservation is up to the vendor. Nothing was charged."
+      : "After the vendor confirms, a refund is up to the vendor.";
+  }
   return null;
 }
 

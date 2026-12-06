@@ -14,8 +14,10 @@ import {
   checkoutAmountMatches,
   checkoutTotalCents,
   CONFIRM_REMINDER_MS,
+  confirmationAnchor,
   confirmationDeadline,
   confirmationExpired,
+  orderCanBeMarkedReady,
   confirmReminderDue,
   feeAfterRefund,
   feeCreditAfterReturn,
@@ -33,6 +35,7 @@ import {
   webRefundProgress,
   scheduleForOverride,
   serviceFeeCents,
+  disputeStillOpen,
   shopperCancelAllowed,
   shopperNoShowAllowed,
   stallCheckoutBinds,
@@ -119,6 +122,7 @@ type OrderRow = {
   refund_fee_work_id: string | null;
   refund_fee_attempt: FeeRefundAttempt | null;
   created_at: string | null;
+  confirm_after: string | null;
   disputed_at: string | null;
   stripe_account_id: string | null;
   seller_user_id: string | null;
@@ -574,6 +578,7 @@ async function loadOrder(id: string) {
   order.pickup_ends_at = order.pickup_ends_at ?? null;
   order.refund_cause = order.refund_cause === "vendor" || order.refund_cause === "shopper" ? order.refund_cause : null;
   order.created_at = order.created_at ?? null;
+  order.confirm_after = typeof order.confirm_after === "string" ? order.confirm_after : null;
   order.pickup_name = typeof order.pickup_name === "string" ? order.pickup_name : null;
   order.market_name = typeof order.market_name === "string" ? order.market_name : null;
   order.disputed_at = typeof order.disputed_at === "string" ? order.disputed_at : null;
@@ -1070,12 +1075,14 @@ async function reconcileWebRefund(input: {
       if (!disputes.has(dispute.id)) disputes.set(dispute.id, dispute);
     }
   }
-  const blockingDispute = [...disputes.values()].find((item) => item.status === "lost" || OPEN_DISPUTE.has(item.status));
-  if (blockingDispute && !order.disputed_at) {
+  const openDispute = [...disputes.values()].find((item) => disputeStillOpen(item.status));
+  const returnedByDispute = [...disputes.values()].some((item) => item.status === "lost" || item.status === "prevented");
+  const blockingDispute = Boolean(openDispute || returnedByDispute);
+  if (openDispute && !order.disputed_at) {
     const db = service();
     if (!db) throw new Error("dispute was not recorded");
     const { error } = await db.from("orders").update({
-      disputed_at: new Date(blockingDispute.created * 1000).toISOString(),
+      disputed_at: new Date(openDispute.created * 1000).toISOString(),
     }).eq("id", order.id).is("disputed_at", null);
     if (error) throw new Error("dispute was not recorded");
   }
@@ -1146,6 +1153,14 @@ async function reconcileWebRefund(input: {
   if (input.create && needsReview && !blockingDispute && order.status === "refund_pending") {
     console.error("vendor refund needs review", order.id);
     await sendRefundFailedAlert(order, order.refund_attempt_id ?? "legacy", true);
+  }
+  if (!openDispute && order.disputed_at) {
+    const db = service();
+    if (!db) throw new Error("dispute was not recorded");
+    const { error } = await db.from("orders").update(
+      disputeClearPatch(order, [...disputes.values()].map((item) => item.status)),
+    ).eq("id", order.id);
+    if (error) throw new Error("dispute was not recorded");
   }
   return returned >= expected ? "refunded" : terminal ? "failed" : "pending";
 }
@@ -1303,27 +1318,63 @@ export async function applyLostDispute(dispute: Stripe.Dispute, stripeAccount: s
   await applyChargeReturn(charge, stripeAccount, { lostDispute: dispute });
 }
 
-export async function applyClosedDispute(dispute: Stripe.Dispute, stripeAccount: string | null) {
-  if (dispute.status === "lost") {
-    await applyLostDispute(dispute, stripeAccount);
-    return;
-  }
-  if (dispute.status !== "won" && dispute.status !== "warning_closed") return;
+const AWAITING_CONFIRM_STATUSES = ["paid", "partially_refunded", "reserved"];
+
+function reviewKeptByVendor(statuses: string[]) {
+  return statuses.length > 0 && statuses.every((status) => status === "won" || status === "warning_closed");
+}
+
+function disputeClearPatch(
+  order: { confirmed_at: string | null; status: string },
+  statuses: string[],
+) {
+  const restart = reviewKeptByVendor(statuses)
+    && !order.confirmed_at
+    && AWAITING_CONFIRM_STATUSES.includes(order.status);
+  return restart
+    ? { disputed_at: null, confirm_after: new Date().toISOString(), confirm_reminded_at: null }
+    : { disputed_at: null };
+}
+
+function orderConfirmAnchor(order: OrderRow) {
+  return confirmationAnchor(order.paid_at, order.created_at, order.confirm_after);
+}
+
+async function releaseSettledDispute(dispute: Stripe.Dispute, stripeAccount: string | null) {
   const db = service();
   if (!db) throw new Error("dispute was not recorded");
   const charge = await disputeCharge(dispute, stripeAccount);
-  const order = await findOrderForCharge(charge, stripeAccount);
-  if (!order) {
-    if (await clearCartDispute(charge, stripeAccount)) return;
-    return;
-  }
   const stripe = getStripe();
   if (!stripe) throw new Error("dispute was not recorded");
+  const statuses = [dispute.status];
   for await (const item of stripe.disputes.list({ charge: charge.id, limit: 100 }, stripeAccount ? { stripeAccount } : {})) {
-    if (item.id !== dispute.id && (item.status === "lost" || OPEN_DISPUTE.has(item.status))) return;
+    if (item.id === dispute.id) continue;
+    if (disputeStillOpen(item.status)) return;
+    statuses.push(item.status);
   }
-  const { error } = await db.from("orders").update({ disputed_at: null }).eq("id", order.id);
+  const order = await findOrderForCharge(charge, stripeAccount);
+  if (!order) {
+    if (await clearCartDispute(charge, stripeAccount, reviewKeptByVendor(statuses))) return;
+    return;
+  }
+  const { error } = await db.from("orders").update(disputeClearPatch(order, statuses)).eq("id", order.id);
   if (error) throw new Error("dispute was not recorded");
+}
+
+export async function applyClosedDispute(dispute: Stripe.Dispute, stripeAccount: string | null) {
+  if (dispute.status === "lost") {
+    await applyLostDispute(dispute, stripeAccount);
+    await releaseSettledDispute(dispute, stripeAccount);
+    return;
+  }
+  if (dispute.status === "prevented") {
+    const charge = await disputeCharge(dispute, stripeAccount);
+    await applyChargeReturn(charge, stripeAccount);
+    await releaseSettledDispute(dispute, stripeAccount);
+    return;
+  }
+  if (dispute.status !== "won" && dispute.status !== "warning_closed") return;
+  await releaseSettledDispute(dispute, stripeAccount);
 }
 
 export async function syncAccountEvent(accountId: string) {
@@ -1443,11 +1494,12 @@ async function marketSessions(vendorId: string, marketId: string | null, rosterO
   });
 }
 
-export async function loadStallPickupOptions(vendorId: string) {
+export async function loadStallPickupOptions(vendorId: string, reserve = false) {
   const now = new Date();
   return Promise.all((await loadStallMarkets(vendorId)).map(async (market) => {
     const window = marketPickupWindow(now, await marketSessions(vendorId, market.id, true));
-    return { ...market, pickup: window && checkoutExpiresAt(now, window) ? window : null };
+    const open = Boolean(window) && (reserve || Boolean(checkoutExpiresAt(now, window)));
+    return { ...market, pickup: open ? window : null };
   }));
 }
 
@@ -1481,7 +1533,7 @@ async function orderMailContext(order: OrderRow) {
     .maybeSingle();
   if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return null;
   const listed = typeof vendor.email === "string" ? vendor.email : null;
-  const confirmBy = order.confirmed_at ? null : confirmationDeadline(order.paid_at ?? order.created_at);
+  const confirmBy = order.confirmed_at ? null : confirmationDeadline(orderConfirmAnchor(order));
   return {
     vendorId: order.vendor_id,
     vendorName: vendor.name,
@@ -1624,9 +1676,10 @@ export async function startStallCheckout(input: {
     const sessions = await marketSessions(sellable.vendor_id, details.marketId, true);
     if (details.fulfillment === "pickup") {
       pickup = marketPickupWindow(now, sessions);
+      const cardClosing = !sellable.reserve && !checkoutExpiresAt(now, pickup);
       if (!pickup || pickup.endsAt !== input.shownPickupEndsAt ||
           (input.shownPickupStartsAt && pickup.startsAt !== input.shownPickupStartsAt) ||
-          !checkoutExpiresAt(now, pickup)) {
+          cardClosing) {
         return { error: "That pickup window changed or is closing. Refresh to see available times." as const };
       }
     } else if (!sessions.length) {
@@ -1964,7 +2017,17 @@ export async function markOrderReady(vendorId: string, orderId: string, userId: 
   if (order.disputed_at) {
     return { error: "This payment is being reviewed. Respond in the payments panel above." as const };
   }
-  if (order.status !== "paid" && order.status !== "partially_refunded" && order.status !== "reserved") {
+  if (!order.confirmed_at) return { error: "Confirm this order first." as const };
+  if (!orderCanBeMarkedReady({
+    status: order.status,
+    confirmedAt: order.confirmed_at,
+    pickedUpAt: order.picked_up_at,
+    disputedAt: order.disputed_at,
+    pickupEndsAt: order.pickup_ends_at,
+  })) {
+    if (order.pickup_ends_at && Date.parse(order.pickup_ends_at) <= Date.now()) {
+      return { error: "The pickup window closed." as const };
+    }
     return { error: "That order is not ready to hand over." as const };
   }
   if (!order.ready_at) {
@@ -1973,8 +2036,12 @@ export async function markOrderReady(vendorId: string, orderId: string, userId: 
       .from("orders")
       .update({ ready_at: readyAt })
       .eq("id", order.id)
+      .in("status", ["paid", "partially_refunded", "reserved"])
+      .not("confirmed_at", "is", null)
+      .is("picked_up_at", null)
       .is("ready_at", null)
       .is("disputed_at", null)
+      .or(`pickup_ends_at.is.null,pickup_ends_at.gt.${readyAt}`)
       .select("id");
     if (error) return { error: "Could not mark that order ready." as const };
     if (!ready?.length) {
@@ -1982,15 +2049,54 @@ export async function markOrderReady(vendorId: string, orderId: string, userId: 
       if (current?.disputed_at) {
         return { error: "This payment is being reviewed. Respond in the payments panel above." as const };
       }
-      return { error: null };
+      if (current?.ready_at && orderCanBeMarkedReady({
+        status: current.status,
+        confirmedAt: current.confirmed_at,
+        pickedUpAt: current.picked_up_at,
+        disputedAt: current.disputed_at,
+        pickupEndsAt: current.pickup_ends_at,
+      })) {
+        return { error: null };
+      }
+      return { error: "That order is not ready to hand over." as const };
     }
     const fresh = await loadOrder(order.id);
-    if (fresh?.buyer_email) {
+    if (fresh?.buyer_email && fresh.ready_at && orderCanBeMarkedReady({
+      status: fresh.status,
+      confirmedAt: fresh.confirmed_at,
+      pickedUpAt: fresh.picked_up_at,
+      disputedAt: fresh.disputed_at,
+      pickupEndsAt: fresh.pickup_ends_at,
+    })) {
       const context = await orderMailContext(fresh);
       if (context) await sendOrderMail({ kind: "ready", order: fresh, ...context });
     }
   }
   return { error: null };
+}
+
+export async function markOrderPickedUp(vendorId: string, orderId: string, userId: string) {
+  const db = service();
+  const order = await ownedOrder(vendorId, orderId, userId);
+  if (!db || !order) return { error: "That order is not yours." as const };
+  if (order.disputed_at) return { error: "This payment is being reviewed." as const };
+  if (order.picked_up_at) return { error: null };
+  if (!order.confirmed_at || !order.ready_at) return { error: "Mark the order ready before pickup." as const };
+  if (order.status !== "paid" && order.status !== "partially_refunded" && order.status !== "reserved") {
+    return { error: "That order cannot be marked picked up." as const };
+  }
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from("orders")
+    .update({ picked_up_at: now })
+    .eq("id", order.id)
+    .not("confirmed_at", "is", null)
+    .not("ready_at", "is", null)
+    .is("picked_up_at", null)
+    .is("disputed_at", null)
+    .select("id");
+  if (error || !data?.length) return { error: "Could not mark that order picked up." as const };
+  return { error: null, message: "Marked as picked up." as const };
 }
 
 export async function setOrderPickupStart(
@@ -2022,12 +2128,16 @@ export async function setOrderPickupStart(
   if (!ends || Date.parse(ends) <= Date.parse(starts)) return { error: "That pickup ends before it starts." as const };
   const { error, data } = await db
     .from("orders")
-    .update({ pickup_starts_at: starts, pickup_ends_at: ends })
+    .update({
+      pickup_starts_at: starts,
+      pickup_ends_at: ends,
+      ...(order.ready_at ? { ready_at: null } : {}),
+    })
     .eq("id", order.id).in("status", ["paid", "partially_refunded", "reserved"])
     .is("picked_up_at", null).is("disputed_at", null).select("id");
   if (error || !data?.length) return { error: "Could not save the pickup time." as const };
   const fresh = await loadOrder(order.id);
-  if (fresh?.buyer_email) {
+  if (order.confirmed_at && fresh?.buyer_email) {
     const context = await orderMailContext(fresh);
     if (context) await sendOrderMail({ kind: "pickup", order: fresh, ...context });
   }
@@ -2060,19 +2170,13 @@ async function sendCancelledOrderMail(order: OrderRow, mail: "cancelled" | "decl
   await sendOrderMail({ kind: mail, order, ...context });
 }
 
-const OPEN_DISPUTE = new Set([
-  "needs_response",
-  "warning_needs_response",
-  "under_review",
-  "warning_under_review",
-]);
-
 export async function reconcileStallPayment(order: OrderRow) {
   const stripe = getStripe();
   const accountId = order.stripe_account_id ?? (await stallAccountId(order.vendor_id));
   const paymentIntentId = order.stripe_payment_intent_id;
   if (!stripe || !accountId || !paymentIntentId) return (await loadOrder(order.id)) ?? order;
-  if (!["paid", "partially_refunded", "refund_pending"].includes(order.status)) {
+  if (!["paid", "partially_refunded", "refund_pending"].includes(order.status) &&
+      !(order.status === "refunded" && order.disputed_at)) {
     return (await loadOrder(order.id)) ?? order;
   }
   try {
@@ -2088,7 +2192,11 @@ export async function reconcileStallPayment(order: OrderRow) {
       await reconcileWebRefund({ order, charge, accountId });
     }
     const disputes = await stripe.disputes.list({ charge: charge.id, limit: 10 }, { stripeAccount: accountId });
-    const open = disputes.data.find((dispute) => OPEN_DISPUTE.has(dispute.status));
+    for (const dispute of disputes.data) {
+      if (dispute.status === "lost") await applyLostDispute(dispute, accountId);
+      else if (dispute.status === "prevented") await applyChargeReturn(charge, accountId);
+    }
+    const open = disputes.data.find((dispute) => disputeStillOpen(dispute.status));
     const db = service();
     if (db && open) {
       await db
@@ -2098,11 +2206,10 @@ export async function reconcileStallPayment(order: OrderRow) {
         })
         .eq("id", order.id)
         .is("disputed_at", null);
-    } else if (db && order.disputed_at && disputes.data.length > 0 && disputes.data.every((dispute) => dispute.status === "won" || dispute.status === "warning_closed")) {
-      await db.from("orders").update({ disputed_at: null }).eq("id", order.id);
-    }
-    for (const dispute of disputes.data) {
-      if (dispute.status === "lost") await applyLostDispute(dispute, accountId);
+    } else if (db && order.disputed_at) {
+      await db.from("orders").update(
+        disputeClearPatch(order, disputes.data.map((item) => item.status)),
+      ).eq("id", order.id);
     }
   } catch (err) {
     console.error("vendor payment reconcile", err instanceof Error ? err.message : "stripe");
@@ -2258,6 +2365,7 @@ async function refundHeldOrder(
   const db = service();
   if (!db) return { error: "Could not refund that order." as const };
   if (order.disputed_at) return { error: "This payment is being reviewed." as const };
+  if (order.picked_up_at) return { error: "This order was already picked up." as const };
   if (order.status === "refunded" || order.status === "cancelled") return { error: null };
   if (order.status === "refund_pending") return { error: null, message: "The refund is on its way." as const };
   if (order.status === "reserved") {
@@ -2270,12 +2378,17 @@ async function refundHeldOrder(
       })
       .eq("id", order.id)
       .eq("status", "reserved")
-      .is("disputed_at", null);
+      .is("disputed_at", null)
+      .is("picked_up_at", null);
     cancel = order.confirmed_at ? cancel.eq("confirmed_at", order.confirmed_at) : cancel.is("confirmed_at", null);
     const { data, error } = await cancel.select("id");
-    if (error || !data?.length) return { error: "That order can no longer be cancelled." as const };
+    if (error || !data?.length) {
+      const current = await loadOrder(order.id);
+      if (current?.picked_up_at) return { error: "This order was already picked up." as const };
+      return { error: "That order can no longer be cancelled." as const };
+    }
     await sendCancelledOrderMail(order, mail);
-    return { error: null };
+    return { error: null, message: "The reservation is cancelled. Nothing was charged." as const };
   }
   if (order.vendor_charge_id) return refundCartPaidOrder(order, cause, mail);
   if (order.status !== "paid" && order.status !== "partially_refunded") {
@@ -2308,7 +2421,7 @@ export async function confirmStallOrder(vendorId: string, orderId: string, userI
   if (order.status !== "paid" && order.status !== "partially_refunded" && order.status !== "reserved") {
     return { error: "That order cannot be confirmed." as const };
   }
-  const anchor = order.paid_at ?? order.created_at;
+  const anchor = orderConfirmAnchor(order);
   const clock = new Date();
   const requiresWindow = !order.vendor_charge_id &&
     (order.fulfillment === "preorder" || !!order.web_checkout_request_hash);
@@ -2322,13 +2435,14 @@ export async function confirmStallOrder(vendorId: string, orderId: string, userI
     }
   }
   if (confirmationExpired(anchor, null)) {
-    await refundHeldOrder(order, "vendor");
+    const refund = await refundHeldOrder(order, "vendor");
+    if (refund.error) return refund;
     return { error: "That order was open for 24 hours, so it was cancelled." as const };
   }
   const now = clock.toISOString();
   let write = db
     .from("orders")
-    .update({ confirmed_at: now, ready_at: order.ready_at ?? now })
+    .update({ confirmed_at: now })
     .eq("id", order.id)
     .in("status", ["paid", "partially_refunded", "reserved"])
     .is("confirmed_at", null)
@@ -2483,7 +2597,7 @@ async function remindUnconfirmedOrder(id: string, now: Date) {
   if (!db) return;
   const order = await loadOrder(id);
   if (!order || order.disputed_at || order.declined_at || !AWAITING_CONFIRM.includes(order.status)) return;
-  if (!confirmReminderDue(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
+  if (!confirmReminderDue(orderConfirmAnchor(order), order.confirmed_at, now)) return;
   const { data, error } = await db
     .from("orders")
     .update({ confirm_reminded_at: now.toISOString() })
@@ -2710,6 +2824,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .in("status", ["paid", "partially_refunded"])
         .is("confirmed_at", null)
         .is("declined_at", null)
+        .is("disputed_at", null)
         .lt("paid_at", cutoff)
         .order("id")
         .limit(SWEEP_PAGE);
@@ -2719,8 +2834,9 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
     },
     async (id) => {
       const order = await loadOrder(id);
-      if (!order || !confirmationExpired(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
-      await refundHeldOrder(order, "vendor");
+      if (!order || !confirmationExpired(orderConfirmAnchor(order), order.confirmed_at, now)) return;
+      const refund = await refundHeldOrder(order, "vendor");
+      if (refund.error) throw new Error("unconfirmed order could not be cancelled");
     },
   );
   failures += await drainOrders(
@@ -2731,6 +2847,8 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .select("id")
         .eq("status", "reserved")
         .is("confirmed_at", null)
+        .is("declined_at", null)
+        .is("disputed_at", null)
         .lt("created_at", cutoff)
         .order("id")
         .limit(SWEEP_PAGE);
@@ -2740,8 +2858,9 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
     },
     async (id) => {
       const order = await loadOrder(id);
-      if (!order || !confirmationExpired(order.paid_at ?? order.created_at, order.confirmed_at, now)) return;
-      await refundHeldOrder(order, "vendor");
+      if (!order || !confirmationExpired(orderConfirmAnchor(order), order.confirmed_at, now)) return;
+      const refund = await refundHeldOrder(order, "vendor");
+      if (refund.error) throw new Error("unconfirmed order could not be cancelled");
     },
   );
   failures += await drainOrders(

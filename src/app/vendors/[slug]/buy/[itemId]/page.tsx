@@ -44,7 +44,7 @@ export default async function BuyItemPage({
   const item = await loadSellable(slug, itemId);
   if (!item) notFound();
   if (!item.reserve && !stripeChargesConfigured()) notFound();
-  const markets = (await loadStallPickupOptions(item.vendor_id)).map((market) => ({
+  const markets = (await loadStallPickupOptions(item.vendor_id, item.reserve)).map((market) => ({
     ...market,
     // Send the rendered label once; Chrome and Node can format the same range differently.
     pickup: market.pickup ? {

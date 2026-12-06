@@ -14,11 +14,11 @@ function escapeHtml(value: string) {
 
 function paymentsNext(vendorId?: string) {
   if (!vendorId) return "";
-  return `Set up payments from the selling section. Stripe asks for your identity and a bank account so you can be paid. ${SITE_NAME} does not see the bank account number or the identity document. You can add items and markets before Stripe finishes.`;
+  return `Set up payments from Payments. Stripe asks for your identity and a bank account so you can be paid. ${SITE_NAME} does not see the bank account number or the identity document. You can add items and markets before Stripe finishes.`;
 }
 
 export function vendorPortalLetter(password?: string, vendorId?: string) {
-  const selling = vendorId ? `${SITE_URL}/vendor/${vendorId}#selling` : null;
+  const selling = vendorId ? `${SITE_URL}/vendor/${vendorId}?view=payments` : null;
   const url = password
     ? `${SITE_URL}/login?next=${encodeURIComponent("/account/password")}`
     : (selling ?? `${SITE_URL}/vendor`);
@@ -75,7 +75,7 @@ ${paymentsHtml}
 }
 
 export function sellingReadyLetter(vendorId: string) {
-  const url = `${SITE_URL}/vendor/${vendorId}#selling`;
+  const url = `${SITE_URL}/vendor/${vendorId}?view=payments`;
   const text = [
     "Selling is on for your vendor.",
     `Stripe, not ${SITE_NAME}, asks for your identity and bank account. Stripe needs them so you can be paid, and so a buyer's card statement shows your vendor.`,

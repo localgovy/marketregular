@@ -291,7 +291,7 @@ export async function saveOwnedStall(formData: FormData): Promise<PortalResult> 
   const { error } = await gate.supabase.rpc("save_owned_stall", {
     p_vendor_id: vendorId,
     p_market_id: marketId,
-    p_stall: text(formData, "vendor"),
+    p_stall: text(formData, "stall"),
     p_days: days,
   });
   if (error) return portalError(error, "Could not save that market.");

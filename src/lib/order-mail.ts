@@ -55,7 +55,7 @@ function orderUrl(vendorSlug: string, orderId: string) {
 
 /** The receipt page only opens for the buyer. Vendors confirm from the portal. */
 function portalUrl(vendorId: string) {
-  return `${SITE_URL}/vendor/${vendorId}#selling`;
+  return `${SITE_URL}/vendor/${vendorId}?view=orders`;
 }
 
 function deadlineLine(reserved: boolean, by: string | null) {
@@ -112,14 +112,19 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
             audience === "stall"
               ? `You confirmed ${input.order.item_name}.`
               : `${input.vendorName} confirmed ${input.order.item_name}.`,
+            ...(when ? [`Pickup is ${when}.`] : []),
             priceLine,
             url,
           ]
       : input.kind === "declined"
         ? [
-            audience === "stall"
-              ? `You declined ${input.order.item_name}. The shopper is refunded.`
-              : `${input.vendorName} cancelled ${input.order.item_name}. You are refunded in full, including the service fee.`,
+            reserved
+              ? audience === "stall"
+                ? `You declined ${input.order.item_name}. The reservation is cancelled. Nothing was charged.`
+                : `${input.vendorName} cancelled ${input.order.item_name}. The reservation is cancelled. Nothing was charged.`
+              : audience === "stall"
+                ? `You declined ${input.order.item_name}. The shopper is refunded.`
+                : `${input.vendorName} cancelled ${input.order.item_name}. You are refunded in full, including the service fee.`,
             priceLine,
             url,
           ]
@@ -133,9 +138,13 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
           ]
       : input.kind === "cancelled"
         ? [
-            audience === "stall"
-              ? `A shopper cancelled ${input.order.item_name}.`
-              : `Your order at ${input.vendorName} is cancelled.`,
+            reserved
+              ? audience === "stall"
+                ? `A shopper cancelled the reservation for ${input.order.item_name}. Nothing was charged.`
+                : `Your reservation at ${input.vendorName} is cancelled. Nothing was charged.`
+              : audience === "stall"
+                ? `A shopper cancelled ${input.order.item_name}.`
+                : `Your order at ${input.vendorName} is cancelled.`,
             priceLine,
             url,
           ]

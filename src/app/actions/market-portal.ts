@@ -214,7 +214,7 @@ export async function saveMarketRoster(formData: FormData): Promise<PortalResult
   const { error } = await gate.supabase.rpc("save_market_roster", {
     p_market_id: marketId,
     p_vendor_id: vendorId,
-    p_stall: text(formData, "vendor"),
+    p_stall: text(formData, "stall"),
     p_days: days,
   });
   if (error) return portalError(error, "Could not save that vendor.");
@@ -274,7 +274,7 @@ export async function createMarketVendor(formData: FormData): Promise<PortalResu
     p_phone: text(formData, "phone"),
     p_email: text(formData, "email"),
     p_tags: tagsOf(formData),
-    p_stall: text(formData, "vendor"),
+    p_stall: text(formData, "stall"),
     p_days: days,
   });
   if (error) return portalError(error, "Could not add that vendor.");

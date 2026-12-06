@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { type ComponentType, useActionState, useEffect, useState } from "react";
 import { shrinkLogoInput } from "@/lib/shrink-logo";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,8 @@ import {
   beginStallPayments,
   confirmStallOrderAction,
   declineStallOrderAction,
+  markStallOrderPickedUp,
+  markStallOrderReady,
   openStallDashboard,
   refundStallOrderAction,
   saveStallPickupStart,
@@ -27,7 +29,17 @@ import {
 import { MenuSectionFields } from "@/components/menu-section-fields";
 import { MenuSectionsBoard } from "@/components/menu-sections-board";
 import { ListingMark } from "@/components/listing-mark";
+import { StallEmblem } from "@/components/stall-emblem";
 import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
+import {
+  AccountMark,
+  BasketMark,
+  CrateMark,
+  KeyMark,
+  StallMark,
+  WeekMark,
+  type MarkProps,
+} from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +53,7 @@ import {
   dollarsFromCents,
   normalizePortalTag,
   PORTAL_TAG_CAP,
+  stallForToday,
   type PortalHours,
   type PortalListing,
   type PortalMarketHit,
@@ -55,12 +68,71 @@ import {
   orderStatusLabel,
   stallCardStatusCopy,
   torontoDateTimeLocal,
+  torontoWeekday,
   VENDOR_SALES_OPEN,
 } from "@/lib/selling";
 import { siteCopy } from "@/content/site-copy";
 import { formatPrice } from "@/lib/format";
 
 const stallEditor = siteCopy["/vendor/[id]"];
+const actionButton = "h-11 px-4";
+
+const WORKSPACE_VIEWS = ["today", "orders", "products", "markets", "profile", "payments"] as const;
+type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
+
+const WORKSPACE_NAV: { view: WorkspaceView; label: string; icon: ComponentType<MarkProps> }[] = [
+  { view: "today", label: "Today", icon: StallMark },
+  { view: "orders", label: "Orders", icon: BasketMark },
+  { view: "products", label: "Menu", icon: CrateMark },
+  { view: "markets", label: "Markets", icon: WeekMark },
+  { view: "profile", label: "About", icon: AccountMark },
+  { view: "payments", label: "Payments", icon: KeyMark },
+];
+
+function offeredForSale(item: PortalMenuItem) {
+  return Boolean(
+    item.for_sale &&
+      item.price_cents != null &&
+      item.price_cents >= 100 &&
+      (item.offer_pickup || item.offer_preorder),
+  );
+}
+
+function sellableMenuItem(item: PortalMenuItem) {
+  return offeredForSale(item) && !item.contains_alcohol;
+}
+
+function reservableAlcoholItem(item: PortalMenuItem) {
+  return offeredForSale(item) && item.contains_alcohol;
+}
+
+function orderNeedsConfirmation(order: PortalListing["orders"][number]) {
+  const open = order.status === "paid" || order.status === "partially_refunded" || order.status === "reserved";
+  return open && !order.confirmed_at && !order.picked_up_at && !order.disputed_at;
+}
+
+function orderNeedsReady(order: PortalListing["orders"][number]) {
+  const open = order.status === "paid" || order.status === "partially_refunded" || order.status === "reserved";
+  return open && Boolean(order.confirmed_at) && !order.ready_at && !order.picked_up_at && !order.disputed_at;
+}
+
+function orderIsReady(order: PortalListing["orders"][number]) {
+  const open = order.status === "paid" || order.status === "partially_refunded" || order.status === "reserved";
+  return open && Boolean(order.ready_at) && !order.picked_up_at && !order.disputed_at;
+}
+
+function vendorOrderLabel(order: PortalListing["orders"][number]) {
+  if (order.disputed_at) return "Under review";
+  if (order.picked_up_at) return "Picked up";
+  if (order.ready_at && order.confirmed_at) return "Ready for pickup";
+  if (order.confirmed_at) return "Confirmed";
+  if (order.status === "reserved") return "Reserved";
+  if (order.status === "paid" || order.status === "partially_refunded") return "Needs confirmation";
+  return orderStatusLabel(order.status, order.ready_at, {
+    confirmedAt: order.confirmed_at,
+    pickedUpAt: order.picked_up_at,
+  });
+}
 
 const PRODUCT_TAG_SET = new Set<string>(PRODUCT_TAGS);
 
@@ -385,18 +457,22 @@ function StallOrderControls({
   fulfillment,
   reserved,
   confirmedAt,
+  readyAt,
   pickedUpAt,
   disputedAt,
   pickupStartsAt,
+  pickupEndsAt,
 }: {
   vendorId: string;
   orderId: string;
   fulfillment: string;
   reserved: boolean;
   confirmedAt: string | null;
+  readyAt: string | null;
   pickedUpAt: string | null;
   disputedAt: string | null;
   pickupStartsAt: string | null;
+  pickupEndsAt: string | null;
 }) {
   const [confirmState, confirm, confirmPending] = useActionState(
     (_prev: PortalResult | undefined, formData: FormData) => confirmStallOrderAction(formData),
@@ -410,6 +486,14 @@ function StallOrderControls({
     (_prev: PortalResult | undefined, formData: FormData) => refundStallOrderAction(formData),
     undefined,
   );
+  const [readyState, markReady, readyPending] = useActionState(
+    (_prev: PortalResult | undefined, formData: FormData) => markStallOrderReady(formData),
+    undefined,
+  );
+  const [pickedState, markPicked, pickedPending] = useActionState(
+    (_prev: PortalResult | undefined, formData: FormData) => markStallOrderPickedUp(formData),
+    undefined,
+  );
   const [timeState, saveTime, timePending] = useActionState(
     (_prev: PortalResult | undefined, formData: FormData) => saveStallPickupStart(formData),
     undefined,
@@ -417,29 +501,37 @@ function StallOrderControls({
   usePortalRefresh(confirmState);
   usePortalRefresh(declineState);
   usePortalRefresh(refundState);
+  usePortalRefresh(readyState);
+  usePortalRefresh(pickedState);
   usePortalRefresh(timeState);
   const pickupStamp = pickupStartsAt ? formatTorontoStamp(pickupStartsAt) : null;
   const needsPickupBeforeConfirm = fulfillment === "preorder" && !pickupStartsAt;
+  const windowClosed = Boolean(pickupEndsAt && Date.parse(pickupEndsAt) <= Date.now());
+  const open = !pickedUpAt && !disputedAt;
   return (
     <div className="mt-2 flex flex-wrap items-end gap-3">
       {disputedAt ? (
         <p className="basis-full text-sm text-muted-foreground">
-          This payment is being reviewed. Respond in the payments panel above.
+          This payment is under review. Answer it on Payments.
         </p>
       ) : null}
-      {!confirmedAt && !pickedUpAt && !disputedAt ? (
+      {open && !confirmedAt ? (
         <>
-          <form action={confirm}>
-            <input type="hidden" name="vendor_id" value={vendorId} />
-            <input type="hidden" name="order_id" value={orderId} />
-            <Button type="submit" variant="outline" disabled={confirmPending || needsPickupBeforeConfirm || timePending}>
-              {confirmPending ? "Saving…" : "Confirm"}
-            </Button>
-          </form>
+          {windowClosed ? (
+            <p className="basis-full text-sm text-muted-foreground">The pickup window closed.</p>
+          ) : (
+            <form action={confirm}>
+              <input type="hidden" name="vendor_id" value={vendorId} />
+              <input type="hidden" name="order_id" value={orderId} />
+              <Button type="submit" className="h-11 px-4" disabled={confirmPending || needsPickupBeforeConfirm || timePending}>
+                {confirmPending ? "Saving…" : "Confirm"}
+              </Button>
+            </form>
+          )}
           <form action={decline}>
             <input type="hidden" name="vendor_id" value={vendorId} />
             <input type="hidden" name="order_id" value={orderId} />
-            <Button type="submit" variant="outline" disabled={declinePending}>
+            <Button type="submit" variant="outline" className="h-11 px-4" disabled={declinePending}>
               {declinePending ? "Saving…" : "Decline"}
             </Button>
           </form>
@@ -448,7 +540,27 @@ function StallOrderControls({
           {confirmState?.message ? <p className="text-sm text-muted-foreground">{confirmState.message}</p> : null}
         </>
       ) : null}
-      {confirmedAt && !pickedUpAt && !disputedAt ? (
+      {open && confirmedAt && !readyAt ? (
+        <form action={markReady}>
+          <input type="hidden" name="vendor_id" value={vendorId} />
+          <input type="hidden" name="order_id" value={orderId} />
+          <Button type="submit" className="h-11 px-4" disabled={readyPending}>
+            {readyPending ? "Saving…" : "Mark ready"}
+          </Button>
+          {readyState?.error ? <p className="text-sm text-destructive">{readyState.error}</p> : null}
+        </form>
+      ) : null}
+      {open && readyAt ? (
+        <form action={markPicked}>
+          <input type="hidden" name="vendor_id" value={vendorId} />
+          <input type="hidden" name="order_id" value={orderId} />
+          <Button type="submit" className="h-11 px-4" disabled={pickedPending}>
+            {pickedPending ? "Saving…" : "Mark picked up"}
+          </Button>
+          {pickedState?.error ? <p className="text-sm text-destructive">{pickedState.error}</p> : null}
+        </form>
+      ) : null}
+      {open && confirmedAt ? (
         <form action={refund} className="grid basis-full gap-2">
           <input type="hidden" name="vendor_id" value={vendorId} />
           <input type="hidden" name="order_id" value={orderId} />
@@ -460,37 +572,34 @@ function StallOrderControls({
               <label className="flex items-baseline gap-2 text-sm">
                 <input type="radio" name="refund_cause" value="shopper" className="accent-primary" required />
                 <span>
-                  Refund at shopper’s request
-                  <span className="block text-muted-foreground">
-                    Your {SITE_NAME} commission and flat fee stay on the order.
-                  </span>
+                  The shopper asked for this
+                  <span className="block text-muted-foreground">The {SITE_NAME} fee stays.</span>
                 </span>
               </label>
               <label className="flex items-baseline gap-2 text-sm">
                 <input type="radio" name="refund_cause" value="vendor" className="accent-primary" required />
                 <span>
-                  Cancel as vendor
-                  <span className="block text-muted-foreground">
-                    Your {SITE_NAME} commission and flat fee are returned.
-                  </span>
+                  I’m cancelling this order
+                  <span className="block text-muted-foreground">The {SITE_NAME} fee comes back to you.</span>
                 </span>
               </label>
             </fieldset>
           )}
-          <Button type="submit" variant="outline" disabled={refundPending} className="w-fit">
-            {refundPending ? "Saving…" : reserved ? "Cancel reservation" : "Submit refund"}
+          <Button type="submit" variant="outline" disabled={refundPending} className="h-11 w-fit px-4">
+            {refundPending ? "Saving…" : reserved ? "Cancel reservation" : "Request the refund"}
           </Button>
           {refundState?.error ? <p role="alert" className="text-sm text-destructive">{refundState.error}</p> : null}
           {refundState?.message ? <p className="text-sm text-muted-foreground">{refundState.message}</p> : null}
         </form>
       ) : null}
+      {open ? (
       <form action={saveTime} className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="vendor_id" value={vendorId} />
         <input type="hidden" name="order_id" value={orderId} />
         <div className="grid gap-1">
           {pickupStamp ? <p className="type-nums text-sm">{pickupStamp}</p> : null}
           <Label htmlFor={`${orderId}-pickup`}>
-            {pickupStartsAt ? "Change pickup time" : "Pickup starts (Toronto time)"}
+            {pickupStartsAt ? "Change pickup time" : "Pickup time"}
           </Label>
           <Input
             id={`${orderId}-pickup`}
@@ -503,15 +612,16 @@ function StallOrderControls({
           />
           {needsPickupBeforeConfirm && !confirmedAt ? (
             <p id={`${orderId}-pickup-help`} className="text-sm text-muted-foreground">
-              Save a pickup time during this market’s hours before confirming the preorder.
+              Choose a pickup time during market hours before you confirm.
             </p>
           ) : null}
         </div>
-        <Button type="submit" variant="outline" disabled={timePending}>
-          {timePending ? "Saving…" : "Save time"}
+        <Button type="submit" variant="outline" className="h-11 px-4" disabled={timePending}>
+          {timePending ? "Saving…" : "Save pickup time"}
         </Button>
         {timeState?.error ? <p className="text-sm text-destructive">{timeState.error}</p> : null}
       </form>
+      ) : null}
     </div>
   );
 }
@@ -558,14 +668,14 @@ function SaleFields({
           cost stays with this vendor.
         </p>
       </div>
-      <label className="flex items-baseline gap-2 text-sm">
-        <input type="checkbox" name="contains_alcohol" defaultChecked={containsAlcohol} className="accent-primary" />
-        <span>
-          {classifiedAlcohol
-            ? "Alcohol. Buyers reserve it, pay at the vendor, and show ID."
-            : "Contains alcohol. Buyers reserve it, pay at the vendor, and show ID."}
-        </span>
-      </label>
+      {classifiedAlcohol ? (
+        <p className="text-sm">Alcohol. Buyers reserve it, pay at the vendor, and show ID.</p>
+      ) : (
+        <label className="flex items-baseline gap-2 text-sm">
+          <input type="checkbox" name="contains_alcohol" defaultChecked={containsAlcohol} className="accent-primary" />
+          <span>Contains alcohol. Buyers reserve it, pay at the vendor, and show ID.</span>
+        </label>
+      )}
       <p className="text-sm text-muted-foreground">
         A sale needs a price of at least $1.00, and pickup or preorder. Buyers pay this vendor.
         {classifiedAlcohol ? " Alcohol is reserved and paid at the vendor." : ""}
@@ -897,12 +1007,16 @@ export function VendorPortalEditor({
   staysWithoutHall,
   paymentsConfigured,
   feeNote,
+  view = "today",
+  fee = null,
   setupError = null,
 }: {
   listing: PortalListing;
   staysWithoutHall: boolean;
   paymentsConfigured: boolean;
   feeNote: string | null;
+  view?: WorkspaceView;
+  fee?: string | null;
   setupError?: string | null;
 }) {
   const menuSections = menuSectionsFromItems(listing.menus);
@@ -913,25 +1027,62 @@ export function VendorPortalEditor({
     undefined,
   );
   usePortalRefresh(setupState);
+  const router = useRouter();
+  const placed = listing.stalls.length > 0 || staysWithoutHall;
+  const forSale = listing.menus.filter((item) => item.for_sale);
+  const alcoholOnly = forSale.length > 0 && forSale.every(reservableAlcoholItem);
+  const hasSellable = listing.menus.some((item) => sellableMenuItem(item) || reservableAlcoholItem(item));
+  const aboutReady = Boolean(listing.name.trim() && (listing.phone?.trim() || listing.email?.trim()));
+  const paymentsReady = listing.card_payments_active || alcoholOnly;
+  const setupSteps = [
+    { title: "Market", done: placed, view: "markets" as const, body: placed ? listing.stalls.map((stall) => stall.market_name).join(", ") : staysWithoutHall ? "Your page stays up without a market." : "Add the market you sell at." },
+    { title: "Something to sell", done: hasSellable, view: "products" as const, body: "Add a price of at least $1, and pickup or preorder. Alcohol is paid at the stall." },
+    { title: "Payments", done: paymentsReady, view: "payments" as const, body: paymentsReady && !listing.card_payments_active ? "Alcohol is paid at the stall." : listing.payments_started && !listing.card_payments_active ? "Stripe is still checking." : paymentsConfigured ? "Stripe checks who you are and where to send the money." : "Card payments aren’t open yet." },
+    { title: "About", done: aboutReady, view: "profile" as const, body: aboutReady ? "Shoppers can see your name and how to reach you." : "Add your name and a phone or email." },
+  ];
+  const setupDone = setupSteps.filter((step) => step.done).length;
+  const showSetup = listing.orders.length === 0 && setupDone < setupSteps.length;
+  const waitingConfirm = listing.orders.filter(orderNeedsConfirmation);
+  const waitingReady = listing.orders.filter(orderNeedsReady);
+  const waitingHandoff = listing.orders.filter(orderIsReady);
+  const freshOrders = waitingConfirm.length + waitingReady.length + waitingHandoff.length;
+  const todayOrders = [
+    waitingConfirm.length ? `${waitingConfirm.length} ${waitingConfirm.length === 1 ? "needs" : "need"} confirmation` : "",
+    waitingReady.length ? `${waitingReady.length} ${waitingReady.length === 1 ? "needs" : "need"} to be marked ready` : "",
+    waitingHandoff.length ? `${waitingHandoff.length} ${waitingHandoff.length === 1 ? "is" : "are"} ready for pickup` : "",
+  ].filter(Boolean);
+  const todayStall = stallForToday(listing.stalls);
+  const todayWeekday = torontoWeekday();
+  useEffect(() => {
+    if (window.location.hash !== "#selling") return;
+    const params = new URLSearchParams(window.location.search);
+    if (fee === "paid" || fee === "cancelled") params.set("fee", fee);
+    params.set("view", "orders");
+    router.replace(`/vendor/${listing.id}?${params.toString()}`);
+  }, [fee, listing.id, router]);
+  function go(next: WorkspaceView) {
+    const params = new URLSearchParams();
+    if (fee === "paid" || fee === "cancelled") params.set("fee", fee);
+    if (next !== "today") params.set("view", next);
+    const query = params.toString();
+    router.replace(query ? `/vendor/${listing.id}?${query}` : `/vendor/${listing.id}`, { scroll: false });
+  }
 
-  return (
-    <div className="grid gap-10">
-      <MaintenanceOptOutForm
-        kind="vendor"
-        listingId={listing.id}
-        selected={listing.maintenance_opt_outs}
-      />
-      {VENDOR_SALES_OPEN ? (
-      <section id="selling">
-        <h2>{stallEditor.selling}</h2>
-        {feeNote ? <p className="mt-2 text-sm text-muted-foreground">{feeNote}</p> : null}
-        {listing.selling_approved ? (
-          <div className="mt-4 grid gap-4">
+  const paymentsPanel = (
+    <section className="border border-border bg-card">
+      <div className="border-b border-border px-4 py-3">
+        <h2>Getting paid</h2>
+      </div>
+      <div className="grid gap-4 p-4">
+        {feeNote ? <p className="text-base">{feeNote}</p> : null}
+        {!VENDOR_SALES_OPEN ? (
+          <p className="text-base text-muted-foreground">Shoppers can’t order from you right now.</p>
+        ) : !listing.selling_approved ? (
+          <p className="text-base text-muted-foreground">Card payments are off. You can still edit the menu.</p>
+        ) : (
+          <>
             <p className="text-base text-muted-foreground">
-              Stripe, not {SITE_NAME}, asks for your identity and bank account. Stripe needs them so this
-              vendor can be paid, and so a buyer&apos;s card statement shows the vendor. {SITE_NAME} does not
-              see the bank account number or the identity document. When Stripe finishes checking, buyers
-              can pay this vendor on the site.
+              Shoppers pay you by card. Stripe asks for your identity and bank account so it can pay you. {SITE_NAME} does not see either one.
             </p>
             {paymentsConfigured ? (
               listing.payments_started ? (
@@ -951,18 +1102,26 @@ export function VendorPortalEditor({
                   </p>
                   <p className="text-base text-muted-foreground">
                     {listing.payouts_active
-                      ? "Payouts are on. Stripe pays this vendor on Stripe's schedule. A new Canadian account is currently daily, 7 days after the charge."
-                      : "Payouts are not on yet. Stripe pays a new vendor on Stripe's schedule. A new Canadian account is currently daily, 7 days after the charge, once payouts are on."}
+                      ? "Bank deposits are on. Stripe sends the money to your bank each day, 7 days after the charge."
+                      : "Bank deposits aren’t on yet. Once they are, Stripe sends the money to your bank each day, 7 days after the charge."}
                   </p>
+                  <dl className="grid gap-2 text-base sm:grid-cols-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
+                      <dt>Card payments</dt>
+                      <dd className="font-medium">{listing.card_payments_active ? "On" : "Off"}</dd>
+                    </div>
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
+                      <dt>Bank deposits</dt>
+                      <dd className="font-medium">{listing.payouts_active ? "On" : "Off"}</dd>
+                    </div>
+                  </dl>
                   {listing.card_payments_active ? (
                     <form action={dashboard} className="flex flex-wrap items-center gap-3">
                       <input type="hidden" name="vendor_id" value={listing.id} />
-                      <Button type="submit" variant="outline" disabled={dashboardPending}>
-                        {dashboardPending ? "Opening…" : "Open vendor dashboard"}
+                      <Button type="submit" variant="outline" className={actionButton} disabled={dashboardPending}>
+                        {dashboardPending ? "Opening…" : "Open Stripe"}
                       </Button>
-                      {dashboardState?.error ? (
-                        <p className="text-sm text-destructive">{dashboardState.error}</p>
-                      ) : null}
+                      {dashboardState?.error ? <p className="text-sm text-destructive">{dashboardState.error}</p> : null}
                     </form>
                   ) : null}
                   <StallConnect vendorId={listing.id} cardPaymentsActive={listing.card_payments_active} />
@@ -970,7 +1129,7 @@ export function VendorPortalEditor({
               ) : (
                 <form action={setup} className="flex flex-wrap items-center gap-3">
                   <input type="hidden" name="vendor_id" value={listing.id} />
-                  <Button type="submit" disabled={setupPending}>
+                  <Button type="submit" className={actionButton} disabled={setupPending}>
                     {setupPending ? "Starting…" : "Set up payments"}
                   </Button>
                   {setupError ? <p className="text-sm text-destructive">{setupError}</p> : null}
@@ -978,47 +1137,66 @@ export function VendorPortalEditor({
                 </form>
               )
             ) : (
-              <p className="text-sm text-muted-foreground">Payments are not available yet.</p>
+              <p className="text-base text-muted-foreground">Card payments aren’t open yet.</p>
             )}
-            <p className="text-base text-muted-foreground">
-              Buyers pay this vendor. {SITE_NAME} keeps {listing.commission_bps / 100}% of the item
-              subtotal plus {formatPrice(listing.commission_flat_cents)} on each order. The shopper also pays
-              a service fee of $0.50 when the order is under $15, or $0.99 when it is $15 or more. That fee is
-              its own line, and the percentage is not charged on it. Stripe&apos;s card processing fee comes out
-              of this vendor. On a refund, Stripe usually keeps that processing fee. The {listing.commission_bps / 100}%
-              and the flat fee come back only when this vendor cancels.
-            </p>
-          </div>
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">
-            Selling is off for this vendor. You can still set pickup or preorder on an item.
-          </p>
+            <div className="border-t border-border pt-4">
+              <h3>What comes out of a sale</h3>
+              <dl className="mt-3 grid gap-3">
+                <div>
+                  <dt className="text-base font-medium">Item price</dt>
+                  <dd className="text-base text-muted-foreground">Paid to you.</dd>
+                </div>
+                <div>
+                  <dt className="text-base font-medium">{SITE_NAME} fee</dt>
+                  <dd className="text-base text-muted-foreground">
+                    {listing.commission_bps / 100}% of the item price{listing.commission_flat_cents ? `, plus ${formatPrice(listing.commission_flat_cents)}` : ""}. If you cancel, {SITE_NAME} gives its fee back. If the shopper asks for the refund, it does not.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-base font-medium">Shopper service fee</dt>
+                  <dd className="text-base text-muted-foreground">$0.50 when the order is under $15, or $0.99 when it is $15 or more. The shopper pays this. It is not part of your price.</dd>
+                </div>
+                <div>
+                  <dt className="text-base font-medium">Card fee</dt>
+                  <dd className="text-base text-muted-foreground">Stripe takes this from the money it sends you. Stripe usually keeps it if the order is refunded.</dd>
+                </div>
+              </dl>
+            </div>
+          </>
         )}
-        {listing.orders.length ? (
-          <>
-          <p className="mt-4 text-base text-muted-foreground">
-            A shopper can cancel until you confirm. After 24 hours with no confirmation, the order is
-            cancelled and the shopper is refunded in full. After you confirm, an order left at close counts
-            as picked up.
-            {listing.card_payments_active ? " After that, a refund is in the payments panel." : ""}
-          </p>
-          <ul className="divide-y divide-border">
-            {listing.orders.map((order) => {
-              const pickupStamp = order.pickup_starts_at ? formatTorontoStamp(order.pickup_starts_at) : null;
-              return (
-              <li key={order.id} className="grid gap-1 py-3">
-                <p className="text-base font-medium">{order.item_name}</p>
-                <p className="type-nums text-sm text-muted-foreground">
-                  {order.quantity} · {formatPrice(order.charge_cents)}
-                  {order.service_fee_cents > 0
-                    ? ` plus ${formatPrice(order.service_fee_cents)} service fee · ${formatPrice(order.charge_cents + order.service_fee_cents)}`
-                    : ""}{" "}
-                  · {fulfillmentLabel(order.fulfillment)}
-                  {pickupStamp ? ` · ${pickupStamp}` : ""} · {orderStatusLabel(order.status, order.ready_at, { confirmedAt: order.confirmed_at, pickedUpAt: order.picked_up_at })}
+      </div>
+    </section>
+  );
+
+  const ordersPanel = (
+    <section className="border border-border bg-card">
+      {listing.orders.length ? (
+        <ul className="divide-y divide-border">
+          {listing.orders.map((order) => {
+            const pickupStamp = order.pickup_starts_at ? formatTorontoStamp(order.pickup_starts_at) : null;
+            return (
+              <li key={order.id} className="grid gap-1 px-4 py-4">
+                <p className="text-base font-medium">{order.pickup_name || "Shopper"}</p>
+                <p className="text-sm text-muted-foreground">
+                  {order.quantity} × {order.item_name}
                 </p>
-                {order.status === "refund_pending" ? (
-                  <p className="text-sm text-muted-foreground">The refund is on its way.</p>
-                ) : null}
+                <p className="text-sm text-muted-foreground">
+                  <span className="type-nums">{formatPrice(order.charge_cents)}</span>
+                  {order.service_fee_cents > 0 ? (
+                    <>
+                      {" "}plus <span className="type-nums">{formatPrice(order.service_fee_cents)}</span> service fee
+                    </>
+                  ) : null}
+                  {" · "}
+                  {fulfillmentLabel(order.fulfillment)}
+                  {pickupStamp ? <> · <span className="type-nums">{pickupStamp}</span></> : null}
+                  {" · "}
+                  {vendorOrderLabel(order)}
+                </p>
+                {order.market_name ? <p className="text-sm text-muted-foreground">{order.market_name}</p> : null}
+                {order.buyer_email ? <p className="text-sm text-muted-foreground">{order.buyer_email}</p> : null}
+                {order.fulfillment_note ? <p className="whitespace-pre-wrap text-sm text-muted-foreground">{order.fulfillment_note}</p> : null}
+                {order.status === "refund_pending" ? <p className="text-sm text-muted-foreground">The refund is on its way.</p> : null}
                 {order.status === "paid" || order.status === "partially_refunded" || order.status === "reserved" ? (
                   <StallOrderControls
                     vendorId={listing.id}
@@ -1026,132 +1204,270 @@ export function VendorPortalEditor({
                     fulfillment={order.fulfillment}
                     reserved={order.status === "reserved"}
                     confirmedAt={order.confirmed_at}
+                    readyAt={order.ready_at}
                     pickedUpAt={order.picked_up_at}
                     pickupStartsAt={order.pickup_starts_at}
+                    pickupEndsAt={order.pickup_ends_at}
                     disputedAt={order.disputed_at}
                   />
                 ) : null}
-                {order.pickup_name ? <p className="text-sm">{order.pickup_name}</p> : null}
-                {order.market_name ? <p className="text-sm text-muted-foreground">{order.market_name}</p> : null}
-                {order.buyer_email ? (
-                  <p className="text-sm text-muted-foreground">{order.buyer_email}</p>
-                ) : null}
-                {order.fulfillment_note ? (
-                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">{order.fulfillment_note}</p>
-                ) : null}
-                {order.delivery_line1 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {[order.delivery_name, order.delivery_line1, order.delivery_city, order.delivery_region, order.delivery_postal]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </p>
-                ) : null}
               </li>
-              );
-            })}
-          </ul>
-          </>
-        ) : listing.selling_approved ? (
-          <p className="mt-4 text-sm text-muted-foreground">No paid orders yet.</p>
-        ) : null}
-      </section>
+            );
+          })}
+        </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">Listing for sale is closed for now.</p>
+        <p className="px-4 py-6 text-base text-muted-foreground">No orders yet. New orders show up here.</p>
       )}
-      <section>
-        <h2>{stallEditor.profile}</h2>
-        <div className="mt-4">
-          <ListingForm
-            key={[
-              listing.name,
-              listing.about ?? "",
-              listing.phone ?? "",
-              listing.email ?? "",
-              listing.website ?? "",
-              listing.instagram ?? "",
-              listing.tiktok ?? "",
-              listing.facebook ?? "",
-              listing.tags.join(","),
-            ].join("\n")}
-            listing={listing}
-          />
+    </section>
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-6xl md:grid md:grid-cols-[14.5rem_minmax(0,1fr)] md:items-start">
+      <aside className="border-b border-border md:sticky md:top-[var(--header-offset)] md:max-h-[calc(100vh-var(--header-offset))] md:self-start md:overflow-y-auto md:border-r md:border-b-0">
+        <div className="flex items-center gap-3 px-4 py-4 md:pt-6">
+          <StallEmblem name={listing.name} src={listing.logo_url} kind="vendor" size="md" />
+          <div className="min-w-0">
+            <p className="text-base font-medium break-words">{listing.name}</p>
+            <p className="text-sm text-muted-foreground">Your page</p>
+          </div>
         </div>
-      </section>
-      <section>
-        <h2>{stallEditor.logo}</h2>
-        <div className="mt-4">
-          <LogoForm listing={listing} />
-        </div>
-      </section>
-      <section>
-        <h2>{stallEditor.menu}</h2>
-        <MenuSectionsBoard
-          vendorId={listing.id}
-          sections={menuSections}
-          rename={renameOwnedMenuSection}
-          move={moveOwnedMenuSection}
-        />
-        {listing.menus.length ? (
-          <ul className="mt-2">
-            {listing.menus.map((item) => (
-              <MenuItemForm
-                key={[
-                  item.id,
-                  item.price_cents ?? "",
-                  item.menu_section ?? "",
-                  item.menu_section_order ?? "",
-                  item.for_sale ? "1" : "0",
-                  item.offer_delivery ? "1" : "0",
-                  item.offer_pickup ? "1" : "0",
-                  item.offer_preorder ? "1" : "0",
-                  item.offer_terms ?? "",
-                  item.contains_alcohol ? "1" : "0",
-                ].join("\n")}
-                vendorId={listing.id}
-                item={item}
-                sections={menuSections}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-3 text-sm text-muted-foreground">No items yet.</p>
-        )}
-        {listing.menus.length < 80 ? (
-          <AddMenuItem vendorId={listing.id} sections={menuSections} />
-        ) : (
-          <p className="mt-4 text-sm text-muted-foreground">The menu is full.</p>
-        )}
-      </section>
-      <section>
-        <h2>{stallEditor.markets}</h2>
-        <p className="mt-2 text-base text-muted-foreground">
-          Add a market on the days this vendor is there. Those days show on the public page.
-        </p>
-        {listing.stalls.length ? (
-          <ul className="mt-2">
-            {listing.stalls.map((stall) => (
-              <StallForm
-                key={stall.market_id}
-                vendorId={listing.id}
-                stall={stall}
-                last={listing.stalls.length === 1}
-                staysWithoutHall={staysWithoutHall}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-3 text-sm text-muted-foreground">
-            {staysWithoutHall
-              ? "This listing stays on the site without a market."
-              : "This vendor is not at a hall, so the public page is hidden until you add one."}
-          </p>
-        )}
-        {full ? (
-          <p className="mt-4 text-sm text-muted-foreground">The vendor list is full.</p>
-        ) : (
-          <AddStall vendorId={listing.id} takenIds={listing.stalls.map((stall) => stall.market_id)} />
-        )}
-      </section>
+        <nav aria-label="Vendor workspace" className="flex gap-1 overflow-x-auto px-3 pb-3 md:grid md:overflow-visible md:px-3 md:pb-6">
+          {WORKSPACE_NAV.map((item) => {
+            const Icon = item.icon;
+            const current = view === item.view;
+            return (
+              <button
+                key={item.view}
+                id={`nav-${item.view}`}
+                type="button"
+                aria-current={current ? "page" : undefined}
+                onClick={() => go(item.view)}
+                className={cn(
+                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:w-full",
+                  current ? "bg-secondary shadow-[inset_0_-3px_0_0_var(--primary)] md:shadow-[inset_3px_0_0_0_var(--primary)]" : "hover:bg-secondary",
+                )}
+              >
+                <Icon size="row" className="shrink-0 text-primary" />
+                {item.label}
+                {item.view === "orders" && freshOrders > 0 ? (
+                  <span className="stall-chip-sm type-nums ml-1 inline-flex min-w-6 justify-center bg-stamp px-1.5 text-sm text-receipt md:ml-auto">{freshOrders}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+      <main id="vendor-portal-main" className="min-w-0 px-4 py-6 sm:px-6">
+        {view === "today" ? (
+          showSetup ? (
+            <>
+              <header className="mb-6 border-b border-border pb-4">
+                <h1>Today</h1>
+                <p className="type-lede mt-2 text-muted-foreground">Welcome, {listing.name}.</p>
+              </header>
+              <section className="border border-border bg-card">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                  <h2>Before shoppers can order</h2>
+                  <p className="text-base text-muted-foreground">{setupDone} of {setupSteps.length} complete</p>
+                </div>
+                <ul>
+                  {setupSteps.map((step, index) => (
+                    <li key={step.title} className={index > 0 ? "border-t border-border" : undefined}>
+                      <button type="button" onClick={() => go(step.view)} className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-secondary">
+                        <span className="min-w-0">
+                          <span className="block text-base font-medium">{step.done ? "Done · " : ""}{step.title}</span>
+                          <span className="mt-1 block text-sm text-muted-foreground">{step.body}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </>
+          ) : (
+            <>
+              <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+                <div>
+                  <h1>Today</h1>
+                  <p className="type-lede mt-2 text-muted-foreground">Orders that need you, and the market you’re at.</p>
+                </div>
+                <a href={`/vendors/${listing.slug}`} className={cn("inline-flex items-center border border-border bg-background hover:bg-muted", actionButton)}>
+                  Preview storefront
+                </a>
+              </header>
+              <div className="grid gap-4">
+                {todayStall ? (
+                  <section className="bg-primary px-5 py-5 text-primary-foreground">
+                    <h2>{todayStall.market_name}</h2>
+                    <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
+                      <span>{WEEKDAYS[todayWeekday]}</span>
+                      <span className="type-nums whitespace-nowrap">{dayHoursLabel(todayStall.hours, todayWeekday) || "Hours on the market page"}</span>
+                    </div>
+                    {todayStall.stall ? <p className="mt-3 text-base">{todayStall.stall}</p> : null}
+                    <Button type="button" variant="outline" className={cn(actionButton, "mt-4 text-foreground")} onClick={() => go("markets")}>
+                      Edit market
+                    </Button>
+                  </section>
+                ) : listing.stalls.length > 0 ? (
+                  <section className="border border-border bg-card px-4 py-5">
+                    <h2>No market today</h2>
+                    <p className="mt-2 text-base text-muted-foreground">Your other markets are on Markets.</p>
+                    <Button type="button" variant="outline" className={cn(actionButton, "mt-4")} onClick={() => go("markets")}>
+                      Markets
+                    </Button>
+                  </section>
+                ) : (
+                  <section className="border border-border bg-card px-4 py-5">
+                    <h2>{staysWithoutHall ? "No market yet" : "Add your first market"}</h2>
+                    <p className="mt-2 text-base text-muted-foreground">
+                      {staysWithoutHall ? "Your page stays up without a market." : "Your page stays hidden until you add a market."}
+                    </p>
+                  </section>
+                )}
+                <section className="border border-border bg-card">
+                  <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                    <h2>Orders</h2>
+                    <button type="button" className="text-base font-medium text-primary" onClick={() => go("orders")}>All orders</button>
+                  </div>
+                  <p className="px-4 py-4 text-base text-muted-foreground">
+                    {todayOrders.length > 0 ? `${todayOrders.join(". ")}.` : "You’re caught up. New orders show up here."}
+                  </p>
+                </section>
+              </div>
+            </>
+          )
+        ) : null}
+        {view === "orders" ? (
+          <>
+            <header className="mb-6 border-b border-border pb-4">
+              <h1>Orders</h1>
+              <p className="type-lede mt-2 text-muted-foreground">Confirm, get an order ready, and hand it over. If you don’t confirm within 24 hours, the order is cancelled and the shopper gets a full refund. If it’s still here at closing, it counts as picked up.</p>
+            </header>
+            {ordersPanel}
+          </>
+        ) : null}
+        {view === "products" ? (
+          <>
+            <header className="mb-6 border-b border-border pb-4">
+              <h1>Menu</h1>
+              <p className="type-lede mt-2 text-muted-foreground">What you sell, and what shoppers can only look at.</p>
+            </header>
+            <section className="border border-border bg-card p-4">
+              <MenuSectionsBoard vendorId={listing.id} sections={menuSections} rename={renameOwnedMenuSection} move={moveOwnedMenuSection} />
+              {listing.menus.length ? (
+                <ul className="mt-2">
+                  {listing.menus.map((item) => (
+                    <MenuItemForm
+                      key={[item.id, item.price_cents ?? "", item.menu_section ?? "", item.for_sale ? "1" : "0", item.offer_pickup ? "1" : "0", item.offer_preorder ? "1" : "0", item.contains_alcohol ? "1" : "0"].join("\n")}
+                      vendorId={listing.id}
+                      item={item}
+                      sections={menuSections}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-base text-muted-foreground">No items yet. Add one, then select it to edit the details.</p>
+              )}
+              {listing.menus.length < 80 ? <AddMenuItem vendorId={listing.id} sections={menuSections} /> : <p className="mt-4 text-base text-muted-foreground">The menu is full.</p>}
+            </section>
+          </>
+        ) : null}
+        {view === "markets" ? (
+          <>
+            <header className="mb-6 border-b border-border pb-4">
+              <h1>Markets</h1>
+              <p className="type-lede mt-2 text-muted-foreground">Where you sell, and how shoppers find the stall.</p>
+            </header>
+            <section className="border border-border bg-card p-4">
+              {listing.stalls.length ? (
+                <ul>
+                  {listing.stalls.map((stall) => (
+                    <StallForm key={stall.market_id} vendorId={listing.id} stall={stall} last={listing.stalls.length === 1} staysWithoutHall={staysWithoutHall} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-base text-muted-foreground">
+                  {staysWithoutHall ? "Your page stays up without a market." : "Your page stays hidden until you add a market."}
+                </p>
+              )}
+              {full ? <p className="mt-4 text-base text-muted-foreground">You can’t add another market.</p> : <AddStall vendorId={listing.id} takenIds={listing.stalls.map((stall) => stall.market_id)} />}
+            </section>
+          </>
+        ) : null}
+        {view === "profile" ? (
+          <>
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+              <div>
+                <h1>About</h1>
+                <p className="type-lede mt-2 text-muted-foreground">Your name, photo, and how shoppers reach you.</p>
+              </div>
+              <a href={`/vendors/${listing.slug}`} className={cn("inline-flex items-center border border-border bg-background hover:bg-muted", actionButton)}>
+                Preview storefront
+              </a>
+            </header>
+            <div className="grid gap-4">
+              <section className="border border-border bg-card p-4">
+                <h2>Business details</h2>
+                <div className="mt-4">
+                  <ListingForm
+                    key={[listing.name, listing.about ?? "", listing.phone ?? "", listing.email ?? "", listing.tags.join(",")].join("\n")}
+                    listing={listing}
+                  />
+                </div>
+              </section>
+              <section className="border border-border bg-card p-4">
+                <h2>Logo</h2>
+                <div className="mt-4"><LogoForm listing={listing} /></div>
+              </section>
+              <section className="border border-border bg-card p-4">
+                <h2>Who updates this page</h2>
+                <p className="mt-2 text-base text-muted-foreground">Leave it with {SITE_NAME}, update it yourself, or choose the parts you keep. {SITE_NAME} still updates the rest.</p>
+                <div className="mt-4">
+                  <MaintenanceOptOutForm kind="vendor" listingId={listing.id} selected={listing.maintenance_opt_outs} />
+                </div>
+              </section>
+            </div>
+          </>
+        ) : null}
+        {view === "payments" ? (
+          <>
+            <header className="mb-6 border-b border-border pb-4">
+              <h1>Payments</h1>
+              <p className="type-lede mt-2 text-muted-foreground">Shoppers pay you by card. The money goes to your bank.</p>
+            </header>
+            {paymentsPanel}
+            {listing.orders.some((order) => order.disputed_at) ? (
+              <section className="mt-4 border border-border bg-card">
+                <div className="border-b border-border px-4 py-3">
+                  <h2>A payment under review</h2>
+                  <p className="mt-2 text-base text-muted-foreground">Open the order to see the shopper. Answer the bank in Stripe.</p>
+                </div>
+                <ul className="divide-y divide-border">
+                  {listing.orders.filter((order) => order.disputed_at).map((order) => (
+                    <li key={order.id} className="grid gap-1 px-4 py-4">
+                      <p className="text-base font-medium">{order.pickup_name || "Shopper"}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {order.quantity} × {order.item_name}
+                        {order.market_name ? ` · ${order.market_name}` : ""}
+                      </p>
+                      <p className="type-nums text-base">{formatPrice(order.charge_cents)}</p>
+                    </li>
+                  ))}
+                </ul>
+                {listing.card_payments_active ? (
+                  <form action={dashboard} className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-4">
+                    <input type="hidden" name="vendor_id" value={listing.id} />
+                    <Button type="submit" variant="outline" className={actionButton} disabled={dashboardPending}>
+                      {dashboardPending ? "Opening…" : "Open Stripe"}
+                    </Button>
+                    {dashboardState?.error ? <p className="text-sm text-destructive">{dashboardState.error}</p> : null}
+                  </form>
+                ) : null}
+              </section>
+            ) : null}
+          </>
+        ) : null}
+      </main>
     </div>
   );
 }

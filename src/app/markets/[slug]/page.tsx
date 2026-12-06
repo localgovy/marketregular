@@ -1,38 +1,15 @@
 import type { Metadata } from "next";
-import { siteCopy } from "@/content/site-copy";
-import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { AddressLink } from "@/components/address-link";
-import { BackButton } from "@/components/back-button";
-import { ListingPortalCta } from "@/components/listing-portal-cta";
+import { MarketProfileMock } from "@/components/market-profile";
+import { loadMarketProfilePreview } from "@/lib/market-profile";
 import { JsonLd } from "@/components/json-ld";
-import { ListingScore } from "@/components/listing-score";
-import { SaveButton } from "@/components/save-button";
-import { ListingAlsoLinks } from "@/components/listing-also-links";
-import { ListingReviewGate } from "@/components/listing-review-gate";
-import { LiveFeed } from "@/components/live-feed";
-import { MARKET_PROFILE_MAP, MarketMapLazy } from "@/components/market-map-lazy";
-import { MarketVendors } from "@/components/market-vendors";
-import { LiveOpenState } from "@/components/live-open";
-import { MarketSeasons, type SeasonPlace } from "@/components/market-seasons";
-import { ScheduleList } from "@/components/schedule-list";
-import { ListingContact, ListingWebsite, ListingInstagram, ListingTiktok, ListingFacebook } from "@/components/listing-contact";
-import { TagList } from "@/components/tag-list";
-import { VerifiedName } from "@/components/verified-stamp";
 import { requireBuildSnapshot } from "@/lib/data/build-snapshot";
-import { getListingContact, getMarketBySlug, listMarkets } from "@/lib/data/catalog";
-import { listingIsClaimed } from "@/lib/listing-claimed";
+import { getMarketBySlug, listMarkets } from "@/lib/data/catalog";
 import { retiredMarketTarget } from "@/lib/data/retired-listings";
-import { listingScore } from "@/lib/listing-score";
-import { listingNote, listingQualifier, seasonAliasTarget, seasonPlace, siblingLead, siblingSlugs } from "@/lib/listing-siblings";
-import { toGeoMarket } from "@/lib/geo";
-import { sortTagsForDisplay } from "@/lib/find-paths";
-import { marketPageDescription, marketPageTitle, directionsHref } from "@/lib/listing-copy";
-import { orderWeekdays } from "@/lib/schedule";
-import { stallPlaceWord } from "@/lib/stall-place";
-import { publishesVendorRoster } from "@/lib/vendor-roster";
-import { serverNowMs } from "@/lib/clock";
+import { listingQualifier, seasonAliasTarget } from "@/lib/listing-siblings";
+import { marketPageDescription, marketPageTitle } from "@/lib/listing-copy";
 import { breadcrumbJsonLd, marketJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
+
 // Open state and today's roster run on the browser clock, and edits made in the
 // site revalidate this path. The day bounds rows changed directly in the database.
 export const revalidate = 86400;
@@ -94,246 +71,23 @@ export default async function MarketPage({
     notFound();
   }
 
-  const nowMs = serverNowMs();
-  const now = new Date(nowMs);
-  const [contact, taken] = await Promise.all([
-    getListingContact("market", market.slug),
-    listingIsClaimed("market", market.id),
-  ]);
-  const directions = directionsHref(market.lat, market.lng);
-  const avgRated = market.feed.filter((item) => item.rating != null);
-  const avg =
-    avgRated.length > 0
-      ? avgRated.reduce((sum, item) => sum + (item.rating ?? 0), 0) / avgRated.length
-      : null;
+  const data = await loadMarketProfilePreview(market.slug);
+  if (!data) notFound();
 
-  const siblingMarkets = (
-    await Promise.all(siblingSlugs(market.slug).map((item) => getMarketBySlug(item)))
-  ).filter((item) => item != null);
-  const seasonSources: SeasonPlace[] = [market, ...siblingMarkets].flatMap((item) => {
-    const place = seasonPlace(item.slug);
-    if (!place) return [];
-    return [
-      {
-        label: place.label,
-        place: place.place,
-        name: item.name,
-        address: item.address,
-        city: item.city,
-        province: item.province,
-        postalCode: item.postal_code,
-        lat: item.lat,
-        lng: item.lng,
-        schedules: item.schedules,
-      },
-    ];
-  });
-  const showSeasons = seasonSources.length > 1;
-  const openSchedules = showSeasons
-    ? seasonSources.flatMap((place) => place.schedules)
+  const openSchedules = data.showSeasons
+    ? data.seasonPlaces.flatMap((place) => place.schedules)
     : market.schedules;
-  const otherFloors = siblingMarkets
-    .filter((item) => !seasonPlace(item.slug))
-    .map((item) => ({ slug: item.slug, name: item.name }));
-  const lead = siblingLead(market.slug);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10">
-      <JsonLd data={marketJsonLd({ ...market, schedules: openSchedules }, now, contact)} />
+    <>
+      <JsonLd data={marketJsonLd({ ...market, schedules: openSchedules }, new Date(data.nowMs), data.contact)} />
       <JsonLd
         data={breadcrumbJsonLd([
           MARKETS_CRUMB,
           { name: market.name, path: `/markets/${market.slug}` },
         ])}
       />
-      <div className="flex items-center gap-1">
-        <BackButton href="/markets" />
-        <p className="type-kicker text-muted-foreground">
-          {showSeasons ? (
-            "Greenwood Park and the East End Food Hub"
-          ) : (
-            <AddressLink
-              address={market.address}
-              city={market.city}
-              province={market.province}
-              name={market.name}
-              lat={market.lat}
-              lng={market.lng}
-            />
-          )}
-        </p>
-      </div>
-      <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
-        <h1>
-          <VerifiedName slug={market.slug} name={market.name} />
-        </h1>
-        <div className="flex items-center gap-1">
-          <SaveButton kind="market" slug={market.slug} name={market.name} size="lg" />
-        </div>
-      </div>
-      {market.schedules.length || listingScore(market.rating_avg, market.review_count) ? (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-          {market.schedules.length ? (
-            <LiveOpenState
-              schedules={openSchedules}
-              province={market.province}
-              nowMs={nowMs}
-            />
-          ) : null}
-          <ListingScore
-            className="text-base"
-            ratingAvg={market.rating_avg}
-            reviewCount={market.review_count}
-          />
-        </div>
-      ) : null}
-
-      <div className="mt-6">
-        <div className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-          <h2>{siteCopy["/markets/[slug]"].hours}</h2>
-          {showSeasons ? (
-            <div className="mt-4">
-              <MarketSeasons places={seasonSources} now={now} />
-            </div>
-          ) : (
-            <>
-              <ScheduleList schedules={market.schedules} />
-              <address className="mt-4 not-italic text-sm leading-6">
-                <AddressLink
-                  className="block"
-                  address={market.address}
-                  city={market.city}
-                  province={market.province}
-                  name={market.name}
-                  lat={market.lat}
-                  lng={market.lng}
-                >
-                  {market.address}
-                  <br />
-                  {market.city}, {market.province} {market.postal_code}
-                </AddressLink>
-              </address>
-              {directions ? (
-                <a
-                  href={directions}
-                  rel="noreferrer"
-                  className="mt-3 inline-flex text-sm font-medium text-primary hover:underline"
-                >
-                  {siteCopy["/markets/[slug]"].directions}
-                </a>
-              ) : null}
-            </>
-          )}
-        </div>
-      </div>
-      {listingNote(market.slug) && !showSeasons ? (
-        <p className="mt-2 max-w-2xl text-base text-muted-foreground">
-          {listingNote(market.slug)}
-          {lead && otherFloors.length ? (
-            <>
-              {` ${lead} `}
-              {otherFloors.map((other) => (
-                <Link
-                  key={other.slug}
-                  href={`/markets/${other.slug}`}
-                  className="font-medium text-foreground hover:underline"
-                >
-                  {other.name}
-                </Link>
-              ))}
-              .
-            </>
-          ) : null}
-        </p>
-      ) : null}
-      <TagList className="mt-4" tags={sortTagsForDisplay(market.tags)} />
-
-      <div className="mt-8 grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
-        <div className="flex flex-col gap-8">
-          <MarketMapLazy
-            markets={showSeasons ? [market, ...siblingMarkets] : [market]}
-            load="visible"
-            className={MARKET_PROFILE_MAP}
-          />
-          {market.about ? (
-            <section>
-              <h2>{siteCopy["/markets/[slug]"].about}</h2>
-              <p className="mt-2 leading-relaxed text-muted-foreground">{market.about}</p>
-            </section>
-          ) : null}
-        </div>
-        <aside className="flex flex-col gap-6">
-          <div className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-            <h3>{siteCopy["/markets/[slug]"].findThem}</h3>
-            <ListingContact phone={contact.phone} email={contact.email} heading={false} />
-            <ListingWebsite href={market.website} />
-            <ListingInstagram href={market.instagram} />
-            <ListingTiktok href={market.tiktok} />
-            <ListingFacebook href={market.facebook} />
-          </div>
-          <ListingPortalCta kind="market" listingId={market.id} taken={taken} />
-        </aside>
-        {publishesVendorRoster(market.slug) ? (
-          <div className="lg:col-span-2">
-            <MarketVendors
-              vendors={market.vendors}
-              schedules={market.schedules}
-              province={market.province}
-              renderedAt={nowMs}
-              placeWord={stallPlaceWord(market.name)}
-            />
-          </div>
-        ) : (
-          <p className="text-base text-muted-foreground lg:col-span-2">
-            This market does not publish its vendor list on this page. Search for a vendor by name
-            to open their vendor.
-          </p>
-        )}
-        <div className="lg:col-span-2">
-          <ListingAlsoLinks
-            heading="Other markets like this one"
-            weekdays={orderWeekdays(
-              market.schedules.map((row) => Number(row.weekday)),
-              market.schedules,
-            )}
-            preserveOrder
-            tags={market.tags}
-          />
-        </div>
-        <section className="lg:col-span-2">
-          <h2>Reviews</h2>
-          {avg ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Reviews average {avg.toFixed(1)} / 5 from {avgRated.length} rated
-              {market.feed.length
-                ? ` · ${market.feed.length} ${market.feed.length === 1 ? "post" : "posts"}`
-                : ""}
-            </p>
-          ) : (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Same posts as the live list. A score is optional.
-            </p>
-          )}
-          <div className="mt-4">
-            <ListingReviewGate
-              hasFeed={market.feed.length > 0}
-              next={`/markets/${market.slug}`}
-              markets={[toGeoMarket(market)]}
-              stalls={market.vendors.map((vendor) => ({
-                id: vendor.id,
-                name: vendor.name,
-                slug: vendor.slug,
-                market_id: market.id,
-                stall: vendor.stall,
-              }))}
-              initialMarketId={market.id}
-            />
-            {market.feed.length ? (
-              <LiveFeed initialItems={market.feed} marketId={market.id} />
-            ) : null}
-          </div>
-        </section>
-      </div>
-    </div>
+      <MarketProfileMock key={market.slug} data={data} />
+    </>
   );
 }

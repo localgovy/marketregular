@@ -733,7 +733,8 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(open.text.includes("Your vendor is assigned"), true);
     const selling = sellingReadyLetter("11111111-1111-4111-8111-111111111111");
     assert.equal(new URL(selling.url).pathname, "/vendor/11111111-1111-4111-8111-111111111111");
-    assert.equal(new URL(selling.url).hash, "#selling");
+    assert.equal(new URL(selling.url).searchParams.get("view"), "payments");
+    assert.equal(new URL(selling.url).hash, "");
     assert.equal(selling.text.includes("Stripe, not MarketRegular"), true);
     assert.equal(selling.text.includes("does not see the bank account number"), true);
 

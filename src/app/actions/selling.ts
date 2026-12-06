@@ -12,6 +12,7 @@ import {
   declineStallOrder,
   loadSellable,
   loadStallMarkets,
+  markOrderPickedUp,
   markOrderReady,
   pauseStallCheckouts,
   refundConfirmedStallOrder,
@@ -165,7 +166,7 @@ export async function declineStallOrderAction(formData: FormData) {
   const saved = await declineStallOrder(vendorId, orderId, gate.user.id);
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
-  return { error: null, message: "Declined. The shopper is refunded." };
+  return { error: null, message: saved.message ?? "Declined. The shopper is refunded." };
 }
 
 export async function refundStallOrderAction(formData: FormData) {
@@ -196,6 +197,19 @@ export async function markStallOrderReady(formData: FormData) {
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
   return { error: null, message: "Marked ready for pickup." };
+}
+
+export async function markStallOrderPickedUp(formData: FormData) {
+  if (!VENDOR_SALES_OPEN) return { error: SALES_CLOSED };
+  const vendorId = String(formData.get("vendor_id") ?? "");
+  const orderId = String(formData.get("order_id") ?? "");
+  const gate = await ownedListing(vendorId);
+  if (!gate.user) return { error: gate.error ?? "That vendor is not yours." };
+  if (!isUuid(orderId)) return { error: "That order is missing." };
+  const saved = await markOrderPickedUp(vendorId, orderId, gate.user.id);
+  if (saved.error) return { error: saved.error };
+  revalidatePublishedDirectory([`/vendor/${vendorId}`]);
+  return { error: null, message: saved.message ?? "Marked as picked up." };
 }
 
 export async function saveStallPickupStart(formData: FormData) {
@@ -340,7 +354,7 @@ export async function loadBuyerOrders(userId: string) {
   const { data, error } = await db
     .from("orders")
     .select(
-      "id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, status, paid_at, ready_at, confirmed_at, picked_up_at, pickup_starts_at, vendor_id, vendors(name, slug)",
+      "id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, status, paid_at, ready_at, confirmed_at, picked_up_at, pickup_starts_at, disputed_at, vendor_id, vendors(name, slug)",
     )
     .eq("buyer_id", userId)
     .in("status", ["paid", "partially_refunded", "refunded", "refund_pending", "reserved", "cancelled"])
@@ -369,6 +383,7 @@ export async function loadBuyerOrders(userId: string) {
         readyAt: typeof row.ready_at === "string" ? row.ready_at : null,
         confirmedAt: typeof row.confirmed_at === "string" ? row.confirmed_at : null,
         pickedUpAt: typeof row.picked_up_at === "string" ? row.picked_up_at : null,
+        disputedAt: typeof row.disputed_at === "string" ? row.disputed_at : null,
         pickupStartsAt: typeof row.pickup_starts_at === "string" ? row.pickup_starts_at : null,
         paidAt: typeof row.paid_at === "string" ? row.paid_at : null,
         vendorName: name,

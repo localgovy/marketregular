@@ -37,8 +37,11 @@ import {
   cardStatementParts,
   chosenMarket,
   orderStatusLabel,
+  disputeStillOpen,
   shopperRefundWindowCopy,
   confirmationExpired,
+  confirmationAnchor,
+  orderCanBeMarkedReady,
   confirmReminderDue,
   stallMailTo,
   stallOrderOwnedBy,
@@ -91,6 +94,7 @@ test("website Checkout expiry fits within pickup and leaves room for Stripe's mi
   const window = { startsAt: "2026-12-05T16:00:00Z", endsAt: "2026-12-05T19:00:00Z" };
   assert.equal(checkoutExpiresAt(now, window), "2026-12-05T19:00:00.000Z");
   assert.equal(checkoutExpiresAt(new Date("2026-12-05T18:26:00Z"), window), null);
+  assert.equal(pickupWindowOpen(window, new Date("2026-12-05T18:26:00Z")), true);
   assert.equal(pickupWindowOpen(window, new Date(window.endsAt)), false);
   assert.equal(webConfirmationCause("preorder", null, now), "schedule");
   assert.equal(webConfirmationCause("pickup", window, new Date(window.endsAt)), "closed");
@@ -175,7 +179,7 @@ test("vendor order mail links to the portal and gives the confirm deadline", () 
   const by = formatTorontoStamp(input.confirmBy);
   assert.ok(by);
   const stall = orderLetter({ ...input, kind: "paid" }, "stall");
-  assert.match(stall.text, new RegExp(`/vendor/${VENDOR_ID}#selling`));
+  assert.match(stall.text, new RegExp(`/vendor/${VENDOR_ID}\\?view=orders`));
   assert.doesNotMatch(stall.text, /\/orders\//);
   assert.ok(stall.text.includes(`Confirm or decline by ${by}.`));
   assert.match(stall.text, /refunded in full/);
@@ -185,13 +189,20 @@ test("vendor order mail links to the portal and gives the confirm deadline", () 
   const reminder = orderLetter({ ...input, kind: "reminder" }, "stall");
   assert.equal(reminder.subject, `Confirm Rye by ${by}`);
   assert.match(reminder.text, /An order for Rye is waiting for you to confirm/);
-  assert.match(reminder.text, new RegExp(`/vendor/${VENDOR_ID}#selling`));
+  assert.match(reminder.text, new RegExp(`/vendor/${VENDOR_ID}\\?view=orders`));
   const reserved = orderLetter(
     { ...input, kind: "reminder", order: { ...order, status: "reserved", service_fee_cents: 0 } },
     "stall",
   );
   assert.match(reserved.text, /A reservation for Rye is waiting for you to confirm/);
   assert.match(reserved.text, /the reservation is cancelled/);
+  const declinedReservation = orderLetter(
+    { ...input, kind: "declined", order: { ...order, status: "reserved", service_fee_cents: 0 } },
+    "shopper",
+  );
+  assert.match(declinedReservation.text, /The reservation is cancelled/);
+  assert.match(declinedReservation.text, /Nothing was charged/);
+  assert.doesNotMatch(declinedReservation.text, /refunded in full/);
 });
 
 test("the Stripe product description lists what the vendor sells", () => {
@@ -232,6 +243,35 @@ test("a vendor has 24 hours to confirm, and an unclaimed order ends at market cl
   assert.equal(confirmationExpired(paid, null, new Date("2026-11-13T15:00:00.000Z")), true);
   assert.equal(confirmationExpired(paid, null, new Date("2026-11-13T14:59:00.000Z")), false);
   assert.equal(confirmationExpired(paid, "2026-11-12T16:00:00.000Z", new Date("2026-11-13T16:00:00.000Z")), false);
+  const restarted = "2026-11-20T15:00:00.000Z";
+  assert.equal(confirmationAnchor(paid, null, restarted), restarted);
+  assert.equal(confirmationAnchor(paid, null, "2026-11-12T14:00:00.000Z"), paid);
+  assert.equal(confirmationExpired(confirmationAnchor(paid, null, restarted), null, new Date("2026-11-13T15:00:00.000Z")), false);
+  assert.equal(confirmationExpired(confirmationAnchor(paid, null, restarted), null, new Date("2026-11-21T15:00:00.000Z")), true);
+  assert.equal(futurePickupStart("2026-11-12T12:00", new Date("2026-11-12T14:00:00.000Z"), "2026-11-12T18:00:00.000Z").error, "That pickup time is earlier than the one already set.");
+  assert.equal(orderCanBeMarkedReady({
+    status: "refunded",
+    confirmedAt: paid,
+    pickedUpAt: null,
+    disputedAt: null,
+    pickupEndsAt: null,
+  }), false);
+  assert.equal(orderCanBeMarkedReady({
+    status: "paid",
+    confirmedAt: paid,
+    pickedUpAt: null,
+    disputedAt: null,
+    pickupEndsAt: "2026-11-12T16:00:00.000Z",
+    now: new Date("2026-11-12T16:00:00.000Z"),
+  }), false);
+  assert.equal(orderCanBeMarkedReady({
+    status: "paid",
+    confirmedAt: paid,
+    pickedUpAt: null,
+    disputedAt: null,
+    pickupEndsAt: "2026-11-12T21:00:00.000Z",
+    now: new Date("2026-11-12T18:00:00.000Z"),
+  }), true);
   assert.equal(
     shopperNoShowAllowed({
       status: "paid",
@@ -728,7 +768,9 @@ test("checkout returns use the public site, not the request host", () => {
   });
   assert.equal(cardStatementParts("Pie"), null);
   assert.equal(cardStatementParts("River")?.suffix, null);
-  assert.equal(orderStatusLabel("reserved", "2026-11-12T14:00:00.000Z"), "Confirmed");
+  assert.equal(orderStatusLabel("reserved", "2026-11-12T14:00:00.000Z"), "Ready for pickup");
+  assert.equal(orderStatusLabel("paid", null, { confirmedAt: "2026-11-12T14:00:00.000Z" }), "Confirmed");
+  assert.equal(orderStatusLabel("paid", "2026-11-12T15:00:00.000Z", { confirmedAt: "2026-11-12T14:00:00.000Z", disputedAt: "2026-11-12T16:00:00.000Z" }), "Under review");
   assert.equal(orderStatusLabel("reserved", null), "Reserved");
   assert.equal(orderStatusLabel("paid", null), "Waiting for the vendor");
   assert.equal(orderStatusLabel("paid", null, { pickedUpAt: "2026-11-12T20:00:00Z" }), "Picked up");
@@ -740,6 +782,19 @@ test("checkout returns use the public site, not the request host", () => {
     }),
     "You can cancel for a refund of the item and the service fee until the vendor confirms.",
   );
+  assert.equal(
+    shopperRefundWindowCopy({
+      status: "reserved",
+      confirmedAt: null,
+    }),
+    "You can cancel this reservation until the vendor confirms. Nothing was charged.",
+  );
+  assert.equal(disputeStillOpen("needs_response"), true);
+  assert.equal(disputeStillOpen("under_review"), true);
+  assert.equal(disputeStillOpen("lost"), false);
+  assert.equal(disputeStillOpen("prevented"), false);
+  assert.equal(disputeStillOpen("won"), false);
+  assert.equal(disputeStillOpen("warning_closed"), false);
   assert.equal(
     stallCardStatusCopy({
       published: false,
@@ -826,6 +881,52 @@ test("checkout returns use the public site, not the request host", () => {
     "shopper",
   );
   assert.match(ready.text, /plus \$0\.50 service fee/);
+  const confirmed = orderLetter(
+    {
+      kind: "confirmed",
+      order: {
+        id: "11111111-1111-4111-8111-111111111111",
+        item_name: "Rye",
+        quantity: 1,
+        charge_cents: 800,
+        service_fee_cents: 50,
+        fulfillment: "pickup",
+        buyer_email: "buyer@example.com",
+        status: "paid",
+        pickup_starts_at: "2026-11-14T16:00:00.000Z",
+      },
+      vendorId: VENDOR_ID,
+      vendorName: "River Fruit",
+      vendorSlug: "river-fruit",
+      stallEmails: [],
+    },
+    "shopper",
+  );
+  const pickupStamp = formatTorontoStamp("2026-11-14T16:00:00.000Z");
+  assert.ok(pickupStamp);
+  assert.match(confirmed.text, /River Fruit confirmed Rye/);
+  assert.equal(confirmed.text.includes(`Pickup is ${pickupStamp}.`), true);
+  const confirmedWithoutTime = orderLetter(
+    {
+      kind: "confirmed",
+      order: {
+        id: "11111111-1111-4111-8111-111111111111",
+        item_name: "Rye",
+        quantity: 1,
+        charge_cents: 800,
+        service_fee_cents: 50,
+        fulfillment: "pickup",
+        buyer_email: "buyer@example.com",
+        status: "paid",
+      },
+      vendorId: VENDOR_ID,
+      vendorName: "River Fruit",
+      vendorSlug: "river-fruit",
+      stallEmails: [],
+    },
+    "shopper",
+  );
+  assert.doesNotMatch(confirmedWithoutTime.text, /Pickup is /);
   const reservedReady = orderLetter(
     {
       kind: "ready",

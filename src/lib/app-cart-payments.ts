@@ -339,7 +339,11 @@ export async function markCartDispute(charge: Stripe.Charge, stripeAccount: stri
   return true;
 }
 
-export async function clearCartDispute(charge: Stripe.Charge, stripeAccount: string | null) {
+export async function clearCartDispute(
+  charge: Stripe.Charge,
+  stripeAccount: string | null,
+  restartConfirm = false,
+) {
   const paymentIntent = intentId(charge.payment_intent);
   if (!paymentIntent) return false;
   const row = await chargeByIntent(paymentIntent);
@@ -349,5 +353,14 @@ export async function clearCartDispute(charge: Stripe.Charge, stripeAccount: str
   if (!db) throw new Error("dispute was not recorded");
   const { error } = await db.from("orders").update({ disputed_at: null }).eq("vendor_charge_id", row.id);
   if (error) throw new Error("dispute was not recorded");
+  if (restartConfirm) {
+    const { error: restartError } = await db
+      .from("orders")
+      .update({ confirm_after: new Date().toISOString(), confirm_reminded_at: null })
+      .eq("vendor_charge_id", row.id)
+      .is("confirmed_at", null)
+      .in("status", ["paid", "partially_refunded", "reserved"]);
+    if (restartError) throw new Error("dispute was not recorded");
+  }
   return true;
 }
