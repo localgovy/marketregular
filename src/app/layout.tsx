@@ -9,6 +9,7 @@ import { NavHistory } from "@/components/nav-history";
 import { SiteAnalytics } from "@/components/site-analytics";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { SiteFooterGate } from "@/components/site-footer-gate";
 import { JsonLd } from "@/components/json-ld";
 import { OAUTH_HASH_SCRUB_SCRIPT } from "@/lib/analytics";
 import { SITE_TITLE } from "@/content/site-copy";
@@ -77,7 +78,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <JsonLd data={websiteJsonLd()} />
           <SiteHeader />
           <main className="flex-1">{children}</main>
-          <SiteFooter />
+          <SiteFooterGate>
+            <SiteFooter />
+          </SiteFooterGate>
           <Suspense fallback={null}>
             <NavHistory />
             <GuestSignInSlip />

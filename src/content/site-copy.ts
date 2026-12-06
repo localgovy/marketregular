@@ -33,6 +33,11 @@ export const siteCopy = {
     searchPlaceholder: "Search anything {brand}",
     searchPlaceholderShort: "Search MR",
     searchLabel: "Search markets and vendors",
+    headerSearch: {
+      searching: "Searching.",
+      failed: "Couldn't search.",
+      seeAll: "See all results",
+    },
     wordmark: "{brand} home",
     navLabel: "Primary",
     footerNavLabel: "Footer",

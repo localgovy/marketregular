@@ -7,11 +7,14 @@ export const MAX_PRODUCT_SEARCH_OFFSET = 160;
 export type ProductMarketHit = {
   name: string;
   slug: string;
+  city?: string | null;
   days: number[];
   hours: Array<{ day: string; hours: string }>;
   ratingAvg: number | null;
   reviewCount: number;
   logoUrl?: string | null;
+  /** This hall's session today. Open and later are the ones the badge is naming. */
+  session?: "open" | "later" | "off";
 };
 
 export type ProductHit = {

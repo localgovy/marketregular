@@ -21,7 +21,7 @@ import {
   type ProductMarketHit,
   type VendorHit,
 } from "@/lib/product-hits";
-import { visitBadge, soonestWait, type VisitHall } from "@/lib/product-visit";
+import { hallSession, visitBadge, soonestWait, type VisitHall } from "@/lib/product-visit";
 import { hallDayHours } from "@/lib/schedule";
 import { stallHall } from "@/lib/season-fold";
 import { isInjectionProbe } from "@/lib/injection-probe";
@@ -485,14 +485,19 @@ export async function searchProducts(args: {
     const markets = (row.markets ?? []).map((market) => {
       const days = asDays(market.days);
       const hall = marketBySlug.get(market.slug);
+      const visit: VisitHall | null = hall
+        ? { days, province: hall.province, schedules: schedulesByMarket.get(hall.id) ?? [] }
+        : null;
       return {
         name: market.name,
         slug: market.slug,
+        city: hall?.city ?? null,
         days,
-        hours: hall
-          ? hallDayHours(days, schedulesByMarket.get(hall.id) ?? [], hall.province, now)
+        hours: visit
+          ? hallDayHours(days, visit.schedules, hall?.province ?? "", now)
           : [],
         logoUrl: hall?.logo_url ?? null,
+        session: visit ? hallSession(visit, now) : "off",
         ...reviewFields(hall),
       };
     });

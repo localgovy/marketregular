@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PreviewWorkbench } from "@/app/preview/_components/preview-workbench";
 import { loadHomePreviewData } from "@/app/preview/_lib/home-preview-data";
 import { SITE_NAME } from "@/lib/constants";
@@ -19,5 +20,14 @@ export default async function PreviewComparisonPage({
   const initialConcept =
     params.design === "2" ? "2" : params.design === "3" ? "3" : "1";
 
-  return <PreviewWorkbench data={data} initialConcept={initialConcept} />;
+  return (
+    <>
+      <p className="bg-board px-4 py-2 text-sm text-chalk">
+        <Link href="/preview/homepage" className="font-medium text-chalk underline">
+          Merged homepage
+        </Link>
+      </p>
+      <PreviewWorkbench data={data} initialConcept={initialConcept} />
+    </>
+  );
 }

@@ -190,6 +190,7 @@ export function SiteHeaderFrame() {
   const pathname = usePathname() || "/";
   const headerRef = useRef<HTMLElement>(null);
   useHeaderOffset(headerRef);
+  if (pathname === "/preview/homepage") return null;
 
   return (
     <header ref={headerRef} className="sticky top-0 z-40 bg-board text-chalk">

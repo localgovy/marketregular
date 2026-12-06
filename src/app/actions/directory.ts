@@ -1,6 +1,9 @@
 "use server";
 
+import { FIND_PAGES } from "@/data/find-pages";
 import { searchDirectory } from "@/lib/data/catalog";
+import { searchProducts } from "@/lib/data/product-search";
+import type { ProductHit } from "@/lib/product-hits";
 import { foldSearchText } from "@/lib/search-text";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import {
@@ -112,6 +115,68 @@ export async function getDirectorySlice(input: {
 }
 
 const suggestQuery = z.string().max(80);
+const headerQuery = z.string().max(500);
+
+function foldHeaderName(value: string) {
+  return foldSearchText(value.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+
+function headerWords(value: string) {
+  return foldHeaderName(value).split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+const HEADER_STOPWORDS = new Set(["and", "on", "of", "the", "with", "for", "from"]);
+
+function wordForms(word: string) {
+  const forms = new Set<string>([word]);
+  if (word.length > 4 && word.endsWith("ies")) forms.add(`${word.slice(0, -3)}y`);
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) forms.add(word.slice(0, -1));
+  if (word.length > 2 && word.endsWith("y")) forms.add(`${word.slice(0, -1)}ies`);
+  if (!word.endsWith("s")) forms.add(`${word}s`);
+  if (/(?:s|x|z|ch|sh|o)$/.test(word)) forms.add(`${word}es`);
+  return forms;
+}
+
+function wordMatches(word: string, queryWord: string) {
+  if (word === queryWord) return true;
+  const queryForms = wordForms(queryWord);
+  if (queryForms.has(word)) return true;
+  for (const form of wordForms(word)) {
+    if (queryForms.has(form)) return true;
+  }
+  return false;
+}
+
+/** 0 exact, 1 every query word, 2 some query words, 3 none. Plurals count both ways. */
+function headerNameScore(name: string, query: string) {
+  const foldedName = foldHeaderName(name);
+  const foldedQuery = foldHeaderName(query).trim();
+  const nameWords = headerWords(name);
+  const queryWords = headerWords(query);
+  if (!foldedName || !foldedQuery || !nameWords.length || !queryWords.length) {
+    return { rank: 3, matched: 0 };
+  }
+  const matched = queryWords.filter((queryWord) =>
+    nameWords.some((word) => wordMatches(word, queryWord)),
+  ).length;
+  if (matched === 0) return { rank: 3, matched: 0 };
+  if (foldedName === foldedQuery) return { rank: 0, matched };
+  if (matched === queryWords.length) return { rank: 1, matched };
+  return { rank: 2, matched };
+}
+
+function joinDetail(parts: Array<string | null | undefined>) {
+  const detail = parts.filter((part): part is string => Boolean(part)).join(" · ");
+  return detail || null;
+}
+
+function offerBetter(next: ProductHit, current: ProductHit) {
+  if (next.openToday !== current.openToday) return next.openToday;
+  const nextPriced = next.priceCents != null;
+  const currentPriced = current.priceCents != null;
+  if (nextPriced !== currentPriced) return nextPriced;
+  return next.reviewCount > current.reviewCount;
+}
 
 export async function suggestListings(q: string) {
   const parsed = suggestQuery.safeParse(q);
@@ -134,6 +199,227 @@ export async function suggestListings(q: string) {
     vendors: named.slice(0, 6).map((vendor) => ({
       href: `/vendors/${vendor.slug}`,
       name: vendor.name,
+    })),
+  };
+}
+
+export type HeaderSearchGuide = {
+  href: string;
+  name: string;
+};
+
+export type HeaderSearchHit = {
+  href: string;
+  name: string;
+  detail: string | null;
+  logoUrl: string | null;
+  priceCents: number | null;
+};
+
+export type HeaderSearchSuggestions = {
+  guides: HeaderSearchGuide[];
+  products: HeaderSearchHit[];
+  vendors: HeaderSearchHit[];
+  markets: HeaderSearchHit[];
+};
+
+function emptyHeaderSearch(): HeaderSearchSuggestions {
+  return { guides: [], products: [], vendors: [], markets: [] };
+}
+
+function headerGuides(query: string): HeaderSearchGuide[] {
+  const ranked: Array<HeaderSearchGuide & { rank: number; matched: number }> = [];
+  for (const page of FIND_PAGES) {
+    const score = headerNameScore(page.term, query);
+    if (score.rank === 3) continue;
+    ranked.push({ href: `/find/${page.slug}`, name: page.term, ...score });
+  }
+  ranked.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.matched - a.matched ||
+      a.name.length - b.name.length ||
+      a.name.localeCompare(b.name),
+  );
+  return ranked.slice(0, 2).map(({ href, name }) => ({ href, name }));
+}
+
+/**
+ * Header typeahead. Not charged to the catalog page limit: that cap is for
+ * paging, and a closed slot would blank the list while someone is still typing.
+ */
+export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSuggestions> {
+  const parsed = headerQuery.safeParse(q);
+  if (!parsed.success) return emptyHeaderSearch();
+  const query = parsed.data.trim().slice(0, 80);
+  if (query.length < 2) return emptyHeaderSearch();
+  const guides = headerGuides(query);
+  const [directory, products] = await Promise.all([
+    searchDirectory({ q: query }, new Date()).catch(() => null),
+    searchProducts({ q: query }).catch(() => []),
+  ]);
+  const guideNames = new Set(guides.map((guide) => foldHeaderName(guide.name)));
+  const matchedOffers = products.flatMap((hit) => {
+    const score = headerNameScore(hit.itemName, query);
+    return score.rank < 3 ? [{ hit, ...score }] : [];
+  });
+  const offersByName = new Map<string, (typeof matchedOffers)[number]>();
+  for (const offer of matchedOffers) {
+    const key = foldHeaderName(offer.hit.itemName);
+    const current = offersByName.get(key);
+    if (!current || offerBetter(offer.hit, current.hit)) offersByName.set(key, offer);
+  }
+  const productHits = [...offersByName.values()]
+    .filter((offer) => !guideNames.has(foldHeaderName(offer.hit.itemName)))
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        b.matched - a.matched ||
+        a.hit.itemName.localeCompare(b.hit.itemName),
+    )
+    .slice(0, 4);
+
+  type VendorPick = {
+    slug: string;
+    name: string;
+    logoUrl: string | null;
+    market: string | null;
+    badge: string | null;
+    nameRank: number;
+    openToday: boolean;
+  };
+  const vendors = new Map<string, VendorPick>();
+  for (const vendor of directory?.vendors ?? []) {
+    const score = headerNameScore(vendor.name, query);
+    if (score.rank === 3) continue;
+    vendors.set(vendor.slug, {
+      slug: vendor.slug,
+      name: vendor.name,
+      logoUrl: vendor.logo_url,
+      market: directory?.halls.get(vendor.id)?.[0]?.name ?? null,
+      badge: null,
+      nameRank: score.rank,
+      openToday: false,
+    });
+  }
+  for (const offer of matchedOffers) {
+    const hit = offer.hit;
+    const market = hit.markets[0];
+    const current = vendors.get(hit.vendorSlug);
+    const nameRank = headerNameScore(hit.vendorName, query).rank;
+    if (!current) {
+      vendors.set(hit.vendorSlug, {
+        slug: hit.vendorSlug,
+        name: hit.vendorName,
+        logoUrl: hit.logoUrl,
+        market: market?.name ?? null,
+        badge: hit.badge,
+        nameRank,
+        openToday: hit.openToday,
+      });
+      continue;
+    }
+    if (nameRank < current.nameRank) current.nameRank = nameRank;
+    if (!current.market && market?.name) current.market = market.name;
+    if (hit.openToday && !current.openToday) {
+      current.openToday = true;
+      current.badge = hit.badge;
+      if (market?.name) current.market = market.name;
+    } else if (!current.badge && hit.badge) {
+      current.badge = hit.badge;
+    }
+  }
+  const vendorHits = [...vendors.values()]
+    .sort(
+      (a, b) =>
+        a.nameRank - b.nameRank ||
+        Number(b.openToday) - Number(a.openToday) ||
+        a.name.localeCompare(b.name),
+    )
+    .slice(0, 4);
+
+  type MarketPick = {
+    slug: string;
+    name: string;
+    city: string | null;
+    logoUrl: string | null;
+    nameRank: number;
+    offers: number;
+  };
+  const markets = new Map<string, MarketPick>();
+  for (const market of directory?.markets ?? []) {
+    const nameRank = Math.min(
+      headerNameScore(market.name, query).rank,
+      headerNameScore(market.city, query).rank,
+    );
+    if (nameRank === 3) continue;
+    markets.set(market.slug, {
+      slug: market.slug,
+      name: market.name,
+      city: market.city || null,
+      logoUrl: market.logo_url,
+      nameRank,
+      offers: 0,
+    });
+  }
+  for (const offer of matchedOffers) {
+    const seen = new Set<string>();
+    for (const market of offer.hit.markets) {
+      if (seen.has(market.slug)) continue;
+      seen.add(market.slug);
+      const current = markets.get(market.slug);
+      if (!current) {
+        const known = directory?.markets.find((item) => item.slug === market.slug);
+        markets.set(market.slug, {
+          slug: market.slug,
+          name: market.name,
+          city: known?.city || null,
+          logoUrl: market.logoUrl ?? known?.logo_url ?? null,
+          nameRank: known
+            ? Math.min(
+                headerNameScore(known.name, query).rank,
+                headerNameScore(known.city, query).rank,
+              )
+            : 3,
+          offers: 1,
+        });
+        continue;
+      }
+      current.offers += 1;
+      if (!current.logoUrl && market.logoUrl) current.logoUrl = market.logoUrl;
+    }
+  }
+  const marketHits = [...markets.values()]
+    .sort(
+      (a, b) =>
+        a.nameRank - b.nameRank ||
+        b.offers - a.offers ||
+        a.name.localeCompare(b.name),
+    )
+    .slice(0, 4);
+
+  return {
+    guides,
+    products: productHits.map(({ hit }) => ({
+      href: `/vendors/${hit.vendorSlug}`,
+      name: hit.itemName,
+      detail: joinDetail([hit.vendorName, hit.markets[0]?.name, hit.badge]),
+      logoUrl: hit.logoUrl,
+      priceCents: hit.priceCents,
+    })),
+    vendors: vendorHits.map((vendor) => ({
+      href: `/vendors/${vendor.slug}`,
+      name: vendor.name,
+      detail: joinDetail([vendor.market, vendor.badge]),
+      logoUrl: vendor.logoUrl,
+      priceCents: null,
+    })),
+    markets: marketHits.map((market) => ({
+      href: `/markets/${market.slug}`,
+      name: market.name,
+      detail: market.city,
+      logoUrl: market.logoUrl,
+      priceCents: null,
     })),
   };
 }

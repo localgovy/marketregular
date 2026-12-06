@@ -14,7 +14,7 @@ function sells(weekday: number, hall: VisitHall, now: Date) {
 }
 
 /** Vendor is on today's roster and the hall has not closed. */
-function remainingToday(hall: VisitHall, now: Date): "open" | "later" | "off" {
+export function hallSession(hall: VisitHall, now = new Date()): "open" | "later" | "off" {
   const weekday = zonedParts(now, LAUNCH_TZ).weekday;
   if (!hall.days.includes(weekday)) return "off";
   const session = sessionToday(hall.schedules, hall.province, now);
@@ -28,7 +28,7 @@ export function soonestWait(halls: VisitHall[], now = new Date()) {
   for (let offset = 0; offset < 7; offset += 1) {
     const weekday = (today + offset) % 7;
     if (offset === 0) {
-      if (halls.some((hall) => remainingToday(hall, now) !== "off")) return 0;
+      if (halls.some((hall) => hallSession(hall, now) !== "off")) return 0;
       continue;
     }
     if (halls.some((hall) => sells(weekday, hall, now))) return offset;
@@ -41,7 +41,7 @@ export function visitBadge(
   halls: VisitHall[],
   now = new Date(),
 ): "Open now" | "Later today" | "Selling this weekend" | null {
-  const states = halls.map((hall) => remainingToday(hall, now));
+  const states = halls.map((hall) => hallSession(hall, now));
   if (states.includes("open")) return "Open now";
   if (states.includes("later")) return "Later today";
   const today = zonedParts(now, LAUNCH_TZ).weekday;

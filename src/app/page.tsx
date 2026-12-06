@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { HomeAtlas } from "@/components/home-atlas";
-import { HomeWalkthrough } from "@/components/home-walkthrough";
+import { MergedHomepage } from "@/app/preview/_components/merged-homepage";
+import { loadMergedHomeData } from "@/app/preview/_lib/merged-home-data";
 import { SITE_TITLE } from "@/content/site-copy";
-import { loadHomeAtlasData } from "@/lib/home-atlas-data";
 import { pageMeta, SITE_DESCRIPTION } from "@/lib/seo";
+import { createAuthedServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = pageMeta({
   title: SITE_TITLE,
@@ -11,17 +11,11 @@ export const metadata: Metadata = pageMeta({
   description: SITE_DESCRIPTION,
 });
 
-export const revalidate = 3600;
-/** Cold menu sample is hourly. Past two minutes, stop holding the function open. */
+/** Open now and the daily photos depend on the clock. */
+export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export default async function HomePage() {
-  const data = await loadHomeAtlasData();
-
-  return (
-    <>
-      <HomeWalkthrough />
-      <HomeAtlas data={data} />
-    </>
-  );
+  const [data, session] = await Promise.all([loadMergedHomeData(), createAuthedServerClient()]);
+  return <MergedHomepage data={data} signedIn={session.user != null} />;
 }

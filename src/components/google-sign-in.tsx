@@ -7,13 +7,18 @@ import { supabaseApiKeyHeaders } from "@/lib/supabase/api-key-headers";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function GoogleSignIn({
   next = "/account",
   error: initialError,
+  label = "Continue with Google",
+  buttonClassName,
 }: {
   next?: string;
   error?: string;
+  label?: string;
+  buttonClassName?: string;
 }) {
   const [error, setError] = useState(initialError ?? null);
   const [pending, setPending] = useState(false);
@@ -78,11 +83,11 @@ export function GoogleSignIn({
       <Button
         type="button"
         variant="outline"
-        className="w-full"
+        className={cn("w-full", buttonClassName)}
         disabled={pending}
         onClick={onClick}
       >
-        {pending ? "Opening Google…" : "Continue with Google"}
+        {pending ? "Opening Google…" : label}
       </Button>
       {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
     </div>
