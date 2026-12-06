@@ -160,8 +160,8 @@ ${extractFunction(security, "social_href_ok")}
 ${extractFunction(security, "stall_request_pending")}
 ${extractFunction(security, "guard_listing_hrefs")}
 ${extractFunction(security, "guard_unclaimed_stall_request")}
-${extractFunction("supabase/migrations/20260825022654_public_release_security.sql", "protect_market_privilege_columns")}
-${extractFunction(portal, "protect_vendor_privilege_columns")}
+${extractFunction("supabase/migrations/20261206120000_postgres_session_listing_columns.sql", "protect_market_privilege_columns")}
+${extractFunction("supabase/migrations/20261206120000_postgres_session_listing_columns.sql", "protect_vendor_privilege_columns")}
 ${extractFunction(portal, "owns_market")}
 ${extractFunction(portal, "portal_phone")}
 ${extractFunction(portal, "portal_email")}
@@ -322,10 +322,17 @@ test("another person cannot edit the market, and privilege columns stay put", as
   assert.equal(row?.status, "published");
   assert.equal(row?.claimed_by, OWNER);
 
+  await db.exec(`
+    create role authenticated;
+    grant select, update on public.markets to authenticated;
+    set role authenticated;
+  `);
   const privilege = await expectRaise(() =>
     db.query("update public.markets set slug = 'stolen', lat = 1 where id = $1", [MARKET]),
   );
   assert.equal(privilege.code, "42501");
+  assert.match(privilege.message, /listing privilege columns cannot be changed/);
+  await db.exec("reset role");
   assert.equal((await marketRow(db))?.slug, "withrow");
 });
 
