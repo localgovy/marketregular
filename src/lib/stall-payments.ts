@@ -2872,6 +2872,7 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         .in("status", ["paid", "partially_refunded", "reserved"])
         .not("confirmed_at", "is", null)
         .is("picked_up_at", null)
+        .is("disputed_at", null)
         .lte("pickup_ends_at", now.toISOString())
         .or(`pickup_starts_at.is.null,pickup_starts_at.lte.${now.toISOString()}`)
         .order("id")
@@ -2893,7 +2894,11 @@ export async function sweepOrderDeadlines(now = new Date(), vendorId?: string) {
         return;
       }
       const { error } = await db.from("orders").update({ picked_up_at: now.toISOString() })
-        .eq("id", order.id).is("picked_up_at", null);
+        .eq("id", order.id)
+        .in("status", ["paid", "partially_refunded", "reserved"])
+        .not("confirmed_at", "is", null)
+        .is("picked_up_at", null)
+        .is("disputed_at", null);
       if (error) throw new Error("order pickup could not be recorded");
     },
   );

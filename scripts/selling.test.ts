@@ -774,6 +774,13 @@ test("checkout returns use the public site, not the request host", () => {
   assert.equal(orderStatusLabel("reserved", null), "Reserved");
   assert.equal(orderStatusLabel("paid", null), "Waiting for the vendor");
   assert.equal(orderStatusLabel("paid", null, { pickedUpAt: "2026-11-12T20:00:00Z" }), "Picked up");
+  assert.equal(
+    orderStatusLabel("reserved", "2026-11-12T15:00:00.000Z", {
+      confirmedAt: "2026-11-12T14:00:00.000Z",
+      pickedUpAt: "2026-11-12T20:00:00.000Z",
+    }),
+    "Picked up",
+  );
   assert.equal(torontoDateTimeLocal("2026-11-12T14:00:00.000Z"), "2026-11-12T09:00");
   assert.equal(
     shopperRefundWindowCopy({

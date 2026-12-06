@@ -94,7 +94,9 @@ export default async function StallOrderPage({
   const pickupName = "pickup_name" in order && typeof order.pickup_name === "string" ? order.pickup_name : null;
   const marketName = "market_name" in order && typeof order.market_name === "string" ? order.market_name : null;
   const status = String(order.status);
-  const ready = orderIsReady(status, readyAt);
+  const pickedUp = Boolean(pickedUpAt);
+  const ready = !pickedUp && orderIsReady(status, readyAt);
+  const holdingReservation = reserved && !pickedUp;
   const canCancel = shopperCancelAllowed({
     status,
     confirmedAt,
@@ -126,11 +128,13 @@ export default async function StallOrderPage({
           ? siteCopy["/vendors/[slug]/orders/[orderId]"].confirming
           : waiting
             ? siteCopy["/vendors/[slug]/orders/[orderId]"].notFinished
-            : ready
-              ? siteCopy["/vendors/[slug]/orders/[orderId]"].ready
-              : reserved
-                ? siteCopy["/vendors/[slug]/orders/[orderId]"].reservation
-                : siteCopy["/vendors/[slug]/orders/[orderId]"].placed}
+            : pickedUp
+              ? siteCopy["/vendors/[slug]/orders/[orderId]"].pickedUp
+              : ready
+                ? siteCopy["/vendors/[slug]/orders/[orderId]"].ready
+                : reserved
+                  ? siteCopy["/vendors/[slug]/orders/[orderId]"].reservation
+                  : siteCopy["/vendors/[slug]/orders/[orderId]"].placed}
       </h1>
       <p className="type-lede mt-2 text-muted-foreground">
         {confirming ? (
@@ -146,7 +150,7 @@ export default async function StallOrderPage({
             )}{" "}
             {waiting
               ? "has not been paid yet."
-              : reserved
+              : holdingReservation
                 ? "is holding this reservation. Pay at the vendor and show ID."
                 : "has this order."}{" "}
             {orderStatusLabel(status, readyAt, { confirmedAt, pickedUpAt, disputedAt })}.

@@ -372,6 +372,7 @@ export const siteCopy = {
     confirming: "Payment is confirming",
     confirmingCaption: "Payment is still confirming. Refresh this page.",
     notFinished: "Payment not finished",
+    pickedUp: "Picked up",
     ready: "Ready for pickup",
     reservation: "Reservation",
     placed: "Order placed",

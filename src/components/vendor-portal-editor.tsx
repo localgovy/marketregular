@@ -1077,29 +1077,33 @@ export function VendorPortalEditor({
         {feeNote ? <p className="text-base">{feeNote}</p> : null}
         {!VENDOR_SALES_OPEN ? (
           <p className="text-base text-muted-foreground">Shoppers can’t order from you right now.</p>
-        ) : !listing.selling_approved ? (
+        ) : !listing.selling_approved && !listing.payments_started ? (
           <p className="text-base text-muted-foreground">Card payments are off. You can still edit the menu.</p>
         ) : (
           <>
             <p className="text-base text-muted-foreground">
-              Shoppers pay you by card. Stripe asks for your identity and bank account so it can pay you. {SITE_NAME} does not see either one.
+              {listing.selling_approved
+                ? `Shoppers pay you by card. Stripe asks for your identity and bank account so it can pay you. ${SITE_NAME} does not see either one.`
+                : "Shoppers can’t order from you right now."}
             </p>
             {paymentsConfigured ? (
               listing.payments_started ? (
                 <div className="grid gap-3">
-                  <p className="text-base text-muted-foreground">
-                    {stallCardStatusCopy({
-                      published: listing.status === "published",
-                      cardPaymentsActive: listing.card_payments_active,
-                      menus: listing.menus.map((item) => ({
-                        forSale: item.for_sale,
-                        priceCents: item.price_cents,
-                        pickup: item.offer_pickup,
-                        preorder: item.offer_preorder,
-                        alcohol: item.contains_alcohol,
-                      })),
-                    })}
-                  </p>
+                  {listing.selling_approved ? (
+                    <p className="text-base text-muted-foreground">
+                      {stallCardStatusCopy({
+                        published: listing.status === "published",
+                        cardPaymentsActive: listing.card_payments_active,
+                        menus: listing.menus.map((item) => ({
+                          forSale: item.for_sale,
+                          priceCents: item.price_cents,
+                          pickup: item.offer_pickup,
+                          preorder: item.offer_preorder,
+                          alcohol: item.contains_alcohol,
+                        })),
+                      })}
+                    </p>
+                  ) : null}
                   <p className="text-base text-muted-foreground">
                     {listing.payouts_active
                       ? "Bank deposits are on. Stripe sends the money to your bank each day, 7 days after the charge."
@@ -1115,15 +1119,13 @@ export function VendorPortalEditor({
                       <dd className="font-medium">{listing.payouts_active ? "On" : "Off"}</dd>
                     </div>
                   </dl>
-                  {listing.card_payments_active ? (
-                    <form action={dashboard} className="flex flex-wrap items-center gap-3">
-                      <input type="hidden" name="vendor_id" value={listing.id} />
-                      <Button type="submit" variant="outline" className={actionButton} disabled={dashboardPending}>
-                        {dashboardPending ? "Opening…" : "Open Stripe"}
-                      </Button>
-                      {dashboardState?.error ? <p className="text-sm text-destructive">{dashboardState.error}</p> : null}
-                    </form>
-                  ) : null}
+                  <form action={dashboard} className="flex flex-wrap items-center gap-3">
+                    <input type="hidden" name="vendor_id" value={listing.id} />
+                    <Button type="submit" variant="outline" className={actionButton} disabled={dashboardPending}>
+                      {dashboardPending ? "Opening…" : "Open Stripe"}
+                    </Button>
+                    {dashboardState?.error ? <p className="text-sm text-destructive">{dashboardState.error}</p> : null}
+                  </form>
                   <StallConnect vendorId={listing.id} cardPaymentsActive={listing.card_payments_active} />
                 </div>
               ) : (
@@ -1433,7 +1435,11 @@ export function VendorPortalEditor({
           <>
             <header className="mb-6 border-b border-border pb-4">
               <h1>Payments</h1>
-              <p className="type-lede mt-2 text-muted-foreground">Shoppers pay you by card. The money goes to your bank.</p>
+              <p className="type-lede mt-2 text-muted-foreground">
+                {alcoholOnly && !listing.card_payments_active
+                  ? "Alcohol is paid at the stall."
+                  : "Shoppers pay you by card. The money goes to your bank."}
+              </p>
             </header>
             {paymentsPanel}
             {listing.orders.some((order) => order.disputed_at) ? (
@@ -1454,7 +1460,7 @@ export function VendorPortalEditor({
                     </li>
                   ))}
                 </ul>
-                {listing.card_payments_active ? (
+                {listing.payments_started ? (
                   <form action={dashboard} className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-4">
                     <input type="hidden" name="vendor_id" value={listing.id} />
                     <Button type="submit" variant="outline" className={actionButton} disabled={dashboardPending}>
