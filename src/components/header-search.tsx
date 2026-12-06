@@ -137,7 +137,7 @@ export function HeaderSearch({
   const panelRef = useRef<HTMLDivElement>(null);
   const keyboardMove = useRef(false);
   const listId = `${useId()}-results`;
-  const [q, setQ] = useState(initialQuery);
+  const [q, setQ] = useState(() => initialQuery.slice(0, 80));
   const [open, setOpen] = useState(false);
   const [settled, setSettled] = useState("");
   const [failedQuery, setFailedQuery] = useState("");
@@ -224,9 +224,10 @@ export function HeaderSearch({
   }
 
   function onQueryChange(next: string) {
-    setQ(next);
+    const value = next.slice(0, 80);
+    setQ(value);
     setActiveIndex(-1);
-    setOpen(next.trim().length >= 2);
+    setOpen(value.trim().length >= 2);
   }
 
   function retryFailed(value: string) {
@@ -266,7 +267,7 @@ export function HeaderSearch({
     if (event.key === "ArrowUp") {
       event.preventDefault();
       keyboardMove.current = true;
-      setActiveIndex((index) => (index <= 0 ? rows.length - 1 : index - 1));
+      setActiveIndex((index) => (index < 0 ? 0 : index === 0 ? rows.length - 1 : index - 1));
       return;
     }
     if (event.key !== "Enter" || activeIndex < 0) return;
@@ -289,6 +290,7 @@ export function HeaderSearch({
       <div className="flex min-w-0 items-stretch rounded-[2px] border border-[#cfc6b6] bg-receipt shadow-[inset_0_1px_0_#fff] focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/20">
         <SearchField
           name="q"
+          maxLength={80}
           value={q}
           onChange={onQueryChange}
           onMouseDown={() => {

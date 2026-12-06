@@ -144,7 +144,7 @@ function wordMatches(word: string, queryWord: string) {
   for (const form of wordForms(word)) {
     if (queryForms.has(form)) return true;
   }
-  return false;
+  return queryWord.length >= 4 && word.startsWith(queryWord);
 }
 
 /** 0 exact, 1 every query word, 2 some query words, 3 none. Plurals count both ways. */
@@ -152,7 +152,7 @@ function headerNameScore(name: string, query: string) {
   const foldedName = foldHeaderName(name);
   const foldedQuery = foldHeaderName(query).trim();
   const nameWords = headerWords(name);
-  const queryWords = headerWords(query);
+  const queryWords = headerWords(query).filter((word) => !HEADER_STOPWORDS.has(word));
   if (!foldedName || !foldedQuery || !nameWords.length || !queryWords.length) {
     return { rank: 3, matched: 0 };
   }
@@ -176,6 +176,24 @@ function offerBetter(next: ProductHit, current: ProductHit) {
   const currentPriced = current.priceCents != null;
   if (nextPriced !== currentPriced) return nextPriced;
   return next.reviewCount > current.reviewCount;
+}
+
+/** The hall this offer is actually open at, then one that opens later today. */
+function offerPlace(hit: ProductHit) {
+  const market =
+    hit.markets.find((item) => item.session === "open") ??
+    hit.markets.find((item) => item.session === "later") ??
+    hit.markets[0] ??
+    null;
+  const badge =
+    market?.session === "open" ? "Open now" : market?.session === "later" ? "Later today" : null;
+  return { market, badge };
+}
+
+function placeRank(session: ProductHit["markets"][number]["session"]) {
+  if (session === "open") return 0;
+  if (session === "later") return 1;
+  return session ? 2 : 3;
 }
 
 export async function suggestListings(q: string) {
@@ -253,10 +271,11 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
   if (!parsed.success) return emptyHeaderSearch();
   const query = parsed.data.trim().slice(0, 80);
   if (query.length < 2) return emptyHeaderSearch();
+  if (headerWords(query).every((word) => HEADER_STOPWORDS.has(word))) return emptyHeaderSearch();
   const guides = headerGuides(query);
   const [directory, products] = await Promise.all([
-    searchDirectory({ q: query }, new Date()).catch(() => null),
-    searchProducts({ q: query }).catch(() => []),
+    searchDirectory({ q: query }, new Date()),
+    searchProducts({ q: query }),
   ]);
   const guideNames = new Set(guides.map((guide) => foldHeaderName(guide.name)));
   const matchedOffers = products.flatMap((hit) => {
@@ -287,24 +306,27 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     badge: string | null;
     nameRank: number;
     openToday: boolean;
+    placeRank: number;
   };
   const vendors = new Map<string, VendorPick>();
-  for (const vendor of directory?.vendors ?? []) {
+  for (const vendor of directory.vendors) {
     const score = headerNameScore(vendor.name, query);
     if (score.rank === 3) continue;
     vendors.set(vendor.slug, {
       slug: vendor.slug,
       name: vendor.name,
       logoUrl: vendor.logo_url,
-      market: directory?.halls.get(vendor.id)?.[0]?.name ?? null,
+      market: null,
       badge: null,
       nameRank: score.rank,
       openToday: false,
+      placeRank: 3,
     });
   }
   for (const offer of matchedOffers) {
     const hit = offer.hit;
-    const market = hit.markets[0];
+    const place = offerPlace(hit);
+    const rank = placeRank(place.market?.session);
     const current = vendors.get(hit.vendorSlug);
     const nameRank = headerNameScore(hit.vendorName, query).rank;
     if (!current) {
@@ -312,21 +334,26 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
         slug: hit.vendorSlug,
         name: hit.vendorName,
         logoUrl: hit.logoUrl,
-        market: market?.name ?? null,
-        badge: hit.badge,
+        market: place.market?.name ?? null,
+        badge: place.badge,
         nameRank,
-        openToday: hit.openToday,
+        openToday: place.market?.session === "open",
+        placeRank: rank,
       });
       continue;
     }
     if (nameRank < current.nameRank) current.nameRank = nameRank;
-    if (!current.market && market?.name) current.market = market.name;
-    if (hit.openToday && !current.openToday) {
-      current.openToday = true;
-      current.badge = hit.badge;
-      if (market?.name) current.market = market.name;
-    } else if (!current.badge && hit.badge) {
-      current.badge = hit.badge;
+    if (place.market && rank < current.placeRank) {
+      current.placeRank = rank;
+      current.market = place.market.name;
+      current.badge = place.badge;
+      current.openToday = place.market.session === "open";
+    }
+  }
+  for (const vendor of directory.vendors) {
+    const pick = vendors.get(vendor.slug);
+    if (pick && !pick.market) {
+      pick.market = directory.halls.get(vendor.id)?.[0]?.name ?? null;
     }
   }
   const vendorHits = [...vendors.values()]
@@ -344,10 +371,10 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     city: string | null;
     logoUrl: string | null;
     nameRank: number;
-    offers: number;
+    vendorSlugs: Set<string>;
   };
   const markets = new Map<string, MarketPick>();
-  for (const market of directory?.markets ?? []) {
+  for (const market of directory.markets) {
     const nameRank = Math.min(
       headerNameScore(market.name, query).rank,
       headerNameScore(market.city, query).rank,
@@ -359,7 +386,7 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       city: market.city || null,
       logoUrl: market.logo_url,
       nameRank,
-      offers: 0,
+      vendorSlugs: new Set(),
     });
   }
   for (const offer of matchedOffers) {
@@ -369,11 +396,11 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       seen.add(market.slug);
       const current = markets.get(market.slug);
       if (!current) {
-        const known = directory?.markets.find((item) => item.slug === market.slug);
+        const known = directory.markets.find((item) => item.slug === market.slug);
         markets.set(market.slug, {
           slug: market.slug,
           name: market.name,
-          city: known?.city || null,
+          city: market.city || known?.city || null,
           logoUrl: market.logoUrl ?? known?.logo_url ?? null,
           nameRank: known
             ? Math.min(
@@ -381,11 +408,12 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
                 headerNameScore(known.city, query).rank,
               )
             : 3,
-          offers: 1,
+          vendorSlugs: new Set([offer.hit.vendorSlug]),
         });
         continue;
       }
-      current.offers += 1;
+      current.vendorSlugs.add(offer.hit.vendorSlug);
+      if (!current.city && market.city) current.city = market.city;
       if (!current.logoUrl && market.logoUrl) current.logoUrl = market.logoUrl;
     }
   }
@@ -393,20 +421,23 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     .sort(
       (a, b) =>
         a.nameRank - b.nameRank ||
-        b.offers - a.offers ||
+        b.vendorSlugs.size - a.vendorSlugs.size ||
         a.name.localeCompare(b.name),
     )
     .slice(0, 4);
 
   return {
     guides,
-    products: productHits.map(({ hit }) => ({
-      href: `/vendors/${hit.vendorSlug}`,
-      name: hit.itemName,
-      detail: joinDetail([hit.vendorName, hit.markets[0]?.name, hit.badge]),
-      logoUrl: hit.logoUrl,
-      priceCents: hit.priceCents,
-    })),
+    products: productHits.map(({ hit }) => {
+      const place = offerPlace(hit);
+      return {
+        href: `/vendors/${hit.vendorSlug}`,
+        name: hit.itemName,
+        detail: joinDetail([hit.vendorName, place.market?.name, place.badge]),
+        logoUrl: hit.logoUrl,
+        priceCents: hit.priceCents,
+      };
+    }),
     vendors: vendorHits.map((vendor) => ({
       href: `/vendors/${vendor.slug}`,
       name: vendor.name,
