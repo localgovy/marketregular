@@ -211,7 +211,7 @@ ${decideClaimSql}
 ${extractFunction("supabase/migrations/20261002190443_vendor_owner_onboarding.sql", "auth_user_id_for_email")}
 ${extractFunction(atomicAssignment, "assign_vendor_listing", "private")}
 ${extractFunction(atomicAssignment, "assign_vendor_owner")}
-${extractFunction("supabase/migrations/20261005180000_market_portal.sql", "protect_vendor_privilege_columns")}
+${extractFunction("supabase/migrations/20261206120000_postgres_session_listing_columns.sql", "protect_vendor_privilege_columns")}
 ${extractFunction("supabase/migrations/20261005215839_account_security_fixes.sql", "my_vendor_portal")}
 
 create trigger guard_listing_hrefs
