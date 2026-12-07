@@ -35,11 +35,11 @@ function published(listing: NamedListing | undefined) {
   return listing?.status === "published" ? listing : null;
 }
 
-function PortalHowItWorks({ kind }: { kind: ClaimTarget }) {
+function PortalHowItWorks({ kind, signedIn }: { kind: ClaimTarget; signedIn: boolean }) {
   const stall = kind === "vendor";
   const portalCopy = stall ? siteCopy["/vendor"] : siteCopy["/market"];
   const steps = [
-    portalCopy.stepAccount,
+    signedIn ? portalCopy.stepAccountIn : portalCopy.stepAccount,
     copyText(portalCopy.stepWait),
     portalCopy.stepEdit,
   ];
@@ -114,7 +114,7 @@ export async function PortalHome({
             </div>
           </section>
         </div>
-        <PortalHowItWorks kind={kind} />
+        <PortalHowItWorks kind={kind} signedIn={false} />
       </div>
     );
   }
@@ -194,14 +194,12 @@ export async function PortalHome({
   return (
     <div className={stall ? "mx-auto w-full max-w-3xl px-4 py-10" : "mx-auto w-full max-w-3xl px-4 py-10"}>
       <h1>{title}</h1>
-      {stall ? null : (
       <nav aria-label="Account and portals" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium">
         <Link href="/account#portals" className="underline underline-offset-4">Account</Link>
         <Link href={stall ? "/market" : "/vendor"} className="underline underline-offset-4">
           {stall ? "Market portal" : "Vendor portal"}
         </Link>
       </nav>
-      )}
       {params.error === "access" ? (
         <p role="status" className="mt-4 text-base">{stall ? "You can’t edit that page. See your pages below." : "This account can’t edit that listing. Check your listings and requests below."}</p>
       ) : null}
@@ -244,9 +242,9 @@ export async function PortalHome({
           <>
             {waiting ? (
               <>
-                <h2>{stall ? "Waiting for approval" : "Awaiting review"}</h2>
+                <h2>Awaiting review</h2>
                 <p className="text-muted-foreground">
-                  We received the request for {waitingLabel}. When it’s approved, {stall ? "the page" : "the listing"} will appear here. {afterAssign}
+                  We received the {stall ? "vendor" : "market"} request for {waitingLabel}. When it’s approved, {stall ? "the page" : "the listing"} will appear here. {afterAssign}
                 </p>
               </>
             ) : showRequest ? (
@@ -273,7 +271,7 @@ export async function PortalHome({
         )}
       </section>
 
-      {portal.listings.length || applicationsFailed ? null : <PortalHowItWorks kind={kind} />}
+      {portal.listings.length || applicationsFailed || waiting ? null : <PortalHowItWorks kind={kind} signedIn />}
     </div>
   );
 }

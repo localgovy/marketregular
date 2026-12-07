@@ -45,9 +45,9 @@ export function PortalSignupForm({
 
   return (
     <div className="grid gap-8">
-      <AuthLegalNote mode="signup" />
       <div className="grid gap-3">
         <GoogleSignIn next={next} />
+        <AuthLegalNote mode="signup" />
       </div>
 
       <p className="text-sm text-muted-foreground">or use email</p>
@@ -117,7 +117,6 @@ export function PortalSignupForm({
             autoComplete="section-create new-password"
           />
         </div>
-        <AuthLegalNote mode="signup" />
         <Button type="submit" disabled={pending}>
           {pending ? "Creating…" : "Create account"}
         </Button>

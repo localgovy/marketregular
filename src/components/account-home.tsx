@@ -536,7 +536,7 @@ export function AccountHome({
                         <span className="min-w-0 font-medium">{name}</span>
                       )}
                       <span className="flex shrink-0 flex-col items-end gap-1 text-sm text-muted-foreground">
-                        <span>{next.status}</span>
+                        <span>{application.kind === "market" ? "Market" : "Vendor"} · {next.status}</span>
                         <Link href={next.href} className="font-medium text-foreground hover:underline">
                           {next.label}
                         </Link>

@@ -21,7 +21,6 @@ export function PortalRequestForm({
   organizationDefault?: string | null;
   instead?: boolean;
 }) {
-  const stall = kind === "vendor";
   const [state, action, pending] = useActionState(
     async (_prev: Result, formData: FormData) => submitPortalApplication(formData),
     undefined,
@@ -38,7 +37,7 @@ export function PortalRequestForm({
         <>
           <input type="hidden" name="request_id" value={request.id} />
           <p className="text-base">
-            {instead ? "Request " : "This account is for "}
+            {instead ? "The request would be to edit " : "The request is to edit "}
             <span className="font-medium">{request.name}</span>
             {instead ? " instead." : "."}
           </p>
@@ -58,17 +57,7 @@ export function PortalRequestForm({
       )}
       <AuthLegalNote mode="request" />
       <Button type="submit" disabled={pending}>
-        {pending
-          ? "Sending…"
-          : request
-            ? instead
-              ? stall
-                ? "Request this vendor instead"
-                : "Request this market instead"
-              : stall
-                ? "Request this vendor"
-                : "Request this market"
-            : "Request access"}
+        {pending ? "Sending…" : instead ? "Request access instead" : "Request access"}
       </Button>
       {state?.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
     </form>

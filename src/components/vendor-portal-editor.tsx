@@ -1453,7 +1453,7 @@ export function VendorPortalEditor({
                     </div>
                     {todayStall.stall ? <p className="mt-3 text-base">{todayStall.stall}</p> : null}
                     <Button type="button" variant="outline" className={cn(actionButton, "mt-4 text-foreground")} onClick={() => go("markets")}>
-                      Edit market
+                      Your markets
                     </Button>
                   </section>
                 ) : listing.stalls.length > 0 ? (
@@ -1551,7 +1551,12 @@ export function VendorPortalEditor({
             <MarketOpportunitiesPanel opportunities={opportunities} />
           </>
         ) : null}
-        {view === "inbox" ? <VendorInbox vendorId={listing.id} invites={invites} error={inboxError} /> : null}
+        {view === "inbox" ? (
+          <div className="grid gap-4">
+            <VendorInbox vendorId={listing.id} invites={invites} error={inboxError} />
+            {invitesKnown ? <VendorInvitePause vendorId={listing.id} invitesOpen={invitesOpen} /> : null}
+          </div>
+        ) : null}
         {view === "profile" ? (
           <>
             <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
@@ -1577,11 +1582,6 @@ export function VendorPortalEditor({
                 <h2>Logo</h2>
                 <div className="mt-4"><LogoForm listing={listing} /></div>
               </section>
-              {invitesKnown ? (
-                <VendorInvitePause vendorId={listing.id} invitesOpen={invitesOpen} />
-              ) : inboxError ? (
-                <p className="text-base text-destructive">{inboxError}</p>
-              ) : null}
               <section className="border border-border bg-card p-4">
                 <MaintenanceOptOutForm kind="vendor" listingId={listing.id} selected={listing.maintenance_opt_outs} />
               </section>

@@ -1162,9 +1162,9 @@ function RejectedScreen() {
           }}
         >
           <p className="text-base">
-            This account is for <span className="font-medium">St. Lawrence Farmers’ Market</span>.
+            The request is to edit <span className="font-medium">St. Lawrence Farmers’ Market</span>.
           </p>
-          <Button type="submit" className={cn(actionButton, "w-fit")}>Request this market</Button>
+          <Button type="submit" className={cn(actionButton, "w-fit")}>Request access</Button>
         </form>
       </section>
     </div>
