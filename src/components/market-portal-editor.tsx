@@ -20,7 +20,8 @@ import {
 } from "@/app/actions/market-portal";
 import { ListingMark } from "@/components/listing-mark";
 import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
-import { AccountMark, BangMark, CaretRightMark, SignMark, StallMark, WeekMark, type MarkProps } from "@/components/marks";
+import { MarketVendorSearch } from "@/components/market-vendor-search";
+import { AccountMark, BangMark, CaretRightMark, SearchMark, SignMark, StallMark, WeekMark, type MarkProps } from "@/components/marks";
 import { SearchField } from "@/components/search-field";
 import { StallEmblem } from "@/components/stall-emblem";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -978,6 +979,7 @@ const NAV: { view: DeskView; label: string; icon: ComponentType<MarkProps> }[] =
   { view: "week", label: "This week", icon: WeekMark },
   { view: "hours", label: "Hours", icon: SignMark },
   { view: "vendors", label: "Vendors", icon: StallMark },
+  { view: "find", label: "Find vendors", icon: SearchMark },
   { view: "listing", label: "Listing", icon: AccountMark },
 ];
 
@@ -1161,6 +1163,9 @@ export function MarketPortalEditor({
         ) : null}
         {view === "vendors" ? (
           <VendorsScreen listing={listing} openDays={openDays} notice={notice} onAdd={() => setDialog({ kind: "add", mode: "choose" })} onEdit={(id) => setDialog({ kind: "vendor", id })} />
+        ) : null}
+        {view === "find" ? (
+          <MarketVendorSearch marketId={listing.id} marketName={listing.name} openDays={openDays} preview={preview} />
         ) : null}
         {view === "listing" ? <ListingScreen listing={listing} notice={notice} /> : null}
       </main>

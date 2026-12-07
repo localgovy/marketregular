@@ -69,7 +69,7 @@ type FloorItem = {
   nameLower: string;
   href: string;
   priceCents: number | null;
-  saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
+  saleOffer: { href: string; label: "Buy" | "Reserve" } | null;
 };
 
 type FloorStall = {
@@ -148,7 +148,7 @@ type SearchOffer = {
   open: boolean;
   reviewCount: number;
   rank: number;
-  saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
+  saleOffer: { href: string; label: "Buy" | "Reserve" } | null;
 };
 
 type SearchProduct = {

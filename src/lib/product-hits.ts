@@ -35,7 +35,7 @@ export type ProductHit = {
   imageUrl: string | null;
   saleOffer: {
     href: string;
-    label: "Add to cart" | "Reserve";
+    label: "Buy" | "Reserve";
   } | null;
 };
 

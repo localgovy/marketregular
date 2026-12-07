@@ -22,6 +22,7 @@ import {
   feeAfterRefund,
   feeCreditAfterReturn,
   futurePickupStart,
+  INTERNET_AGREEMENT_CENTS,
   cartRefundIdempotencyKey,
   pendingLineRefundAction,
   REFUND_PENDING_GRACE_MS,
@@ -1401,6 +1402,8 @@ type Sellable = {
   can_buy: boolean;
   vendor_name: string;
   vendor_slug: string;
+  vendor_phone: string | null;
+  vendor_email: string | null;
   stripe_account_id: string;
   image_url: string | null;
   product_category: string | null;
@@ -1450,11 +1453,14 @@ export async function loadStallMarkets(vendorId: string) {
     ),
   ];
   if (!ids.length) return [];
-  const { data: markets } = await db.from("published_markets").select("id, name").in("id", ids);
+  const { data: markets } = await db.from("published_markets").select("id, name, address, city").in("id", ids);
   return (markets ?? [])
     .flatMap((row) => {
       if (typeof row.id !== "string" || typeof row.name !== "string" || !row.name.trim()) return [];
-      return [{ id: row.id, name: row.name.trim() }];
+      const place = [row.address, row.city]
+        .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+        .join(", ");
+      return [{ id: row.id, name: row.name.trim(), place: place || null }];
     })
     .sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
@@ -1528,16 +1534,35 @@ async function orderMailContext(order: OrderRow) {
   if (!db) return null;
   const { data: vendor } = await db
     .from("vendors")
-    .select("name, slug, email, claimed_by")
+    .select("name, slug, email, phone, claimed_by")
     .eq("id", order.vendor_id)
     .maybeSingle();
   if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return null;
   const listed = typeof vendor.email === "string" ? vendor.email : null;
+  const phone = typeof vendor.phone === "string" && vendor.phone.trim() ? vendor.phone.trim() : null;
+  let place = order.market_name?.trim() || null;
+  if (order.market_id) {
+    const { data: market } = await db
+      .from("markets")
+      .select("name, address, city")
+      .eq("id", order.market_id)
+      .maybeSingle();
+    const address = [market?.name, market?.address, market?.city]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .join(", ");
+    if (address) place = address;
+  }
   const confirmBy = order.confirmed_at ? null : confirmationDeadline(orderConfirmAnchor(order));
   return {
     vendorId: order.vendor_id,
     vendorName: vendor.name,
     vendorSlug: vendor.slug,
+    record: {
+      phone,
+      email: listed,
+      place,
+      enteredOn: order.paid_at ?? order.created_at ?? null,
+    },
     stallEmails: stallMailTo(await ownerEmail(vendor.claimed_by), listed),
     confirmBy: confirmBy && order.web_checkout_request_hash &&
       order.pickup_ends_at && Date.parse(order.pickup_ends_at) < Date.parse(confirmBy)
@@ -1574,6 +1599,9 @@ export async function loadSellable(slug: string, itemId: string): Promise<Sellab
     .select("id, name, slug")
     .eq("slug", slug)
     .maybeSingle();
+  const { data: contact } = vendor
+    ? await db.from("vendors").select("phone, email").eq("id", vendor.id).maybeSingle()
+    : { data: null };
   if (!vendor || vendor.slug !== slug) return null;
   const menuColumns =
     "id, vendor_id, name, price_cents, product_category, contains_alcohol, offer_delivery, offer_pickup, offer_preorder, offer_terms, can_buy";
@@ -1636,6 +1664,8 @@ export async function loadSellable(slug: string, itemId: string): Promise<Sellab
     can_buy: true,
     vendor_name: vendor.name,
     vendor_slug: vendor.slug,
+    vendor_phone: typeof contact?.phone === "string" && contact.phone.trim() ? contact.phone.trim() : null,
+    vendor_email: typeof contact?.email === "string" && contact.email.trim() ? contact.email.trim() : null,
     stripe_account_id: typeof account?.stripe_account_id === "string" ? account.stripe_account_id : "",
     image_url: menuItemPhotoUrl(
       "image_url" in item ? item.image_url : null,
@@ -1661,6 +1691,11 @@ export async function startStallCheckout(input: {
   const { details, sellable, buyerId } = input;
   if (details.fulfillment === "delivery") return { error: "Delivery is not available." as const };
   if (!details.marketId) return { error: "Choose a market for pickup." as const };
+  const owed = sellable.price_cents * details.quantity +
+    (sellable.reserve ? 0 : serviceFeeCents(sellable.price_cents * details.quantity));
+  if (owed > INTERNET_AGREEMENT_CENTS && !sellable.vendor_phone) {
+    return { error: "This vendor needs a phone number on the public page before an order over $50." as const };
+  }
   const { data: existing, error: existingError } = await db.from("orders").select("*")
     .eq("buyer_id", buyerId).eq("vendor_id", sellable.vendor_id)
     .eq("menu_item_id", sellable.id).eq("web_checkout_attempt_id", input.attemptId).maybeSingle();

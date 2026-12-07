@@ -3,6 +3,7 @@
 import { type ComponentType, useActionState, useEffect, useState } from "react";
 import { shrinkLogoInput } from "@/lib/shrink-logo";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   beginStallPayments,
@@ -20,6 +21,7 @@ import {
   deleteOwnedStall,
   moveOwnedMenuSection,
   renameOwnedMenuSection,
+  acceptCurrentTerms,
   saveOwnedMenuItem,
   saveOwnedStall,
   saveOwnedVendor,
@@ -34,6 +36,7 @@ import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
 import {
   AccountMark,
   BasketMark,
+  BookmarkMark,
   CrateMark,
   KeyMark,
   SignMark,
@@ -41,6 +44,8 @@ import {
   WeekMark,
   type MarkProps,
 } from "@/components/marks";
+import { VendorInbox, VendorInvitePause } from "@/components/vendor-inbox";
+import type { VendorInboxInvite } from "@/lib/vendor-invite";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -83,7 +88,7 @@ import { formatPrice } from "@/lib/format";
 const stallEditor = siteCopy["/vendor/[id]"];
 const actionButton = "h-11 px-4";
 
-type WorkspaceView = "today" | "orders" | "products" | "markets" | "opportunities" | "profile" | "payments";
+type WorkspaceView = "today" | "orders" | "products" | "markets" | "opportunities" | "inbox" | "profile" | "payments";
 
 const WORKSPACE_NAV: { view: WorkspaceView; label: string; icon: ComponentType<MarkProps> }[] = [
   { view: "today", label: "Today", icon: StallMark },
@@ -91,6 +96,7 @@ const WORKSPACE_NAV: { view: WorkspaceView; label: string; icon: ComponentType<M
   { view: "products", label: "Menu", icon: CrateMark },
   { view: "markets", label: "Markets", icon: WeekMark },
   { view: "opportunities", label: "Opportunities", icon: SignMark },
+  { view: "inbox", label: "Inbox", icon: BookmarkMark },
   { view: "profile", label: "About", icon: AccountMark },
   { view: "payments", label: "Payments", icon: KeyMark },
 ];
@@ -658,6 +664,11 @@ function SaleFields({
         <input type="checkbox" name="for_sale" defaultChecked={forSale} className="accent-primary" />
         <span>Offer this item for sale</span>
       </label>
+      <p className="text-sm text-muted-foreground">
+        Offering it for sale states that you are registered for GST/HST and any tax you must collect
+        is in the price, or that the item is a zero-rated grocery and no tax is due. Keep a phone
+        number on the public page. An order over $50 cannot be paid without it.
+      </p>
       <div className="flex flex-wrap gap-4">
         <label className="flex items-baseline gap-2 text-sm">
           <input type="checkbox" name="offer_pickup" defaultChecked={pickup} className="accent-primary" />
@@ -1088,9 +1099,14 @@ export function VendorPortalEditor({
   feeNote,
   view = "today",
   opportunities = [],
+  invites = [],
+  invitesOpen = true,
+  invitesKnown = false,
+  inboxError = null,
   fee = null,
   setupError = null,
   now,
+  termsAccepted = false,
 }: {
   listing: PortalListing;
   staysWithoutHall: boolean;
@@ -1098,12 +1114,21 @@ export function VendorPortalEditor({
   feeNote: string | null;
   view?: WorkspaceView;
   opportunities?: MarketOpportunity[];
+  invites?: VendorInboxInvite[];
+  invitesOpen?: boolean;
+  invitesKnown?: boolean;
+  inboxError?: string | null;
   fee?: string | null;
   setupError?: string | null;
   now: string;
+  termsAccepted?: boolean;
 }) {
   const menuSections = menuSectionsFromItems(listing.menus);
   const full = listing.stalls.length >= 40;
+  const [agreeState, agree, agreePending] = useActionState(
+    async () => acceptCurrentTerms(),
+    undefined,
+  );
   const [setupState, setup, setupPending] = useActionState(startPayments, undefined);
   const [dashboardState, dashboard, dashboardPending] = useActionState(
     (_prev: { error: string | null } | undefined, formData: FormData) => openStallDashboard(formData),
@@ -1121,7 +1146,7 @@ export function VendorPortalEditor({
   const pageOnSite = listing.status === "published";
   const setupSteps = [
     { title: "Market", done: marketOnSite, view: "markets" as const, body: marketOnSite ? listing.stalls.filter((stall) => stall.market_published).map((stall) => stall.market_name).join(", ") : hasMarket ? "This market isn’t on the site yet." : staysWithoutHall ? "Your page stays up without a market. Add one before shoppers can order." : "Add the market you sell at." },
-    { title: "Something to sell", done: hasSellable, view: "products" as const, body: "Add a price of at least $1, and pickup or preorder. Alcohol is paid at the stall." },
+    { title: "Something to sell", done: hasSellable, view: "products" as const, body: "Add a price of at least $1, and pickup or preorder. Pickup charges only while that market is open. Preorder is how shoppers pay before then. Alcohol is paid at the stall." },
     { title: "Payments", done: paymentsReady, view: "payments" as const, body: !listing.selling_approved ? "Card payments are off." : paymentsReady && !listing.card_payments_active ? "Alcohol is paid at the stall." : listing.payments_started && !listing.card_payments_active ? "Stripe is still checking." : paymentsConfigured ? "Stripe checks who you are and where to send the money." : "Card payments aren’t open yet." },
     { title: "About", done: aboutReady, view: "profile" as const, body: aboutReady ? "Shoppers can see your name and how to reach you." : "Add your name and a phone or email." },
     { title: "On the site", done: pageOnSite, view: "profile" as const, body: pageOnSite ? "Shoppers can open this page." : "This page isn’t on the site yet, so a Buy or Reserve button can’t show." },
@@ -1139,6 +1164,9 @@ export function VendorPortalEditor({
   ].filter(Boolean);
   const todayStall = stallForToday(listing.stalls);
   const todayWeekday = torontoWeekday();
+  useEffect(() => {
+    if (agreeState?.message) router.refresh();
+  }, [agreeState, router]);
   useEffect(() => {
     if (window.location.hash !== "#selling") return;
     const params = new URLSearchParams(window.location.search);
@@ -1352,12 +1380,32 @@ export function VendorPortalEditor({
                 {item.view === "orders" && freshOrders > 0 ? (
                   <span className="stall-chip-sm type-nums ml-1 inline-flex min-w-6 justify-center bg-stamp px-1.5 text-sm text-receipt md:ml-auto">{freshOrders}</span>
                 ) : null}
+                {item.view === "inbox" && invites.some((invite) => invite.status === "pending") ? (
+                  <span className="stall-chip-sm type-nums ml-1 inline-flex min-w-6 justify-center bg-stamp px-1.5 text-sm text-receipt md:ml-auto">
+                    {invites.filter((invite) => invite.status === "pending").length}
+                  </span>
+                ) : null}
               </button>
             );
           })}
         </nav>
       </aside>
       <main id="vendor-portal-main" className="min-w-0 px-4 py-6 sm:px-6">
+        {termsAccepted ? null : (
+          <form action={agree} className="mb-6 grid gap-3 border border-border bg-card px-4 py-4">
+            <p className="text-base">
+              Agree to the{" "}
+              <Link href="/terms" className="font-medium underline">Terms</Link>
+              {" "}and the{" "}
+              <Link href="/privacy" className="font-medium underline">Privacy policy</Link>
+              {" "}before you offer an item or set up payments.
+            </p>
+            <Button type="submit" disabled={agreePending} className="w-fit">
+              {agreePending ? "Saving…" : "I agree"}
+            </Button>
+            {agreeState?.error ? <p role="alert" className="text-sm text-destructive">{agreeState.error}</p> : null}
+          </form>
+        )}
         {view === "today" ? (
           showSetup ? (
             <>
@@ -1503,6 +1551,7 @@ export function VendorPortalEditor({
             <MarketOpportunitiesPanel opportunities={opportunities} />
           </>
         ) : null}
+        {view === "inbox" ? <VendorInbox vendorId={listing.id} invites={invites} error={inboxError} /> : null}
         {view === "profile" ? (
           <>
             <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
@@ -1528,6 +1577,11 @@ export function VendorPortalEditor({
                 <h2>Logo</h2>
                 <div className="mt-4"><LogoForm listing={listing} /></div>
               </section>
+              {invitesKnown ? (
+                <VendorInvitePause vendorId={listing.id} invitesOpen={invitesOpen} />
+              ) : inboxError ? (
+                <p className="text-base text-destructive">{inboxError}</p>
+              ) : null}
               <section className="border border-border bg-card p-4">
                 <MaintenanceOptOutForm kind="vendor" listingId={listing.id} selected={listing.maintenance_opt_outs} />
               </section>

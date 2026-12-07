@@ -175,6 +175,16 @@ export function dbPublicError(error: DbLike | null | undefined, fallback: string
       ["That vendor is missing", "That vendor is missing."],
       ["That name needs letters or numbers", "That name needs letters or numbers."],
       ["That section is not allowed", "That section is not on this page."],
+      ["Write an invitation", "Write an invitation."],
+      ["Keep the invitation shorter", "Keep the invitation shorter."],
+      ["That vendor is not taking invitations", "That vendor is not taking invitations."],
+      ["There is no way to reach this vendor", "There is no way to reach this vendor."],
+      ["That vendor is already at this market", "That vendor is already at this market."],
+      ["You already invited this vendor", "You already invited this vendor."],
+      ["That invitation is missing", "That invitation is missing."],
+      ["That invitation is already decided", "That invitation is already decided."],
+      ["Keep the invitation note shorter", "Keep the invitation note shorter."],
+      ["That category is not allowed", "That category is not allowed."],
     ];
     for (const [needle, copy] of portalCopy) {
       if (message.includes(needle)) return copy;

@@ -19,6 +19,7 @@ import {
   type PortalSignupIntent,
 } from "@/lib/portal-application";
 import { sendPortalApplicationNotice } from "@/lib/portal-application-mail";
+import { recordTermsAcceptance } from "@/lib/record-terms-acceptance";
 import { savePortalApplication, type PortalApplicationResult } from "@/lib/save-portal-application";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
@@ -147,6 +148,8 @@ async function fileForUser(
   if (saved.error || saved.message) return { error: saved.error, message: saved.message };
 
   if (saved.changed) {
+    const agreed = await recordTermsAcceptance(user.id);
+    if (agreed.error) console.error("terms acceptance", agreed.error);
     const { listing } = prepared;
     const { data: profile } = await supabase
       .from("profiles")

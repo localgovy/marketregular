@@ -1,4 +1,4 @@
-import { SITE_NAME } from "@/lib/constants";
+import { LEGAL_EFFECTIVE, SITE_NAME } from "@/lib/constants";
 import { LAUNCH_CITY } from "@/lib/launch";
 import { validSaveSlug } from "@/lib/listing-saves";
 import { menuCategoryLabel } from "@/lib/product-categories";
@@ -46,6 +46,16 @@ export const SERVICE_FEE_AT_LEAST_CENTS = 99;
 /** Reserved if small orders dominate. Not charged. */
 export const SERVICE_FEE_FALLBACK_CENTS = 70;
 export const MIN_CHARGE_CENTS = 100;
+
+/** True when this account agreed on or after the date at the top of the terms. */
+export function termsAreCurrent(acceptedAt: string | null | undefined, effective = LEGAL_EFFECTIVE) {
+  if (!acceptedAt) return false;
+  const accepted = Date.parse(acceptedAt);
+  const start = Date.parse(effective);
+  return Number.isFinite(accepted) && Number.isFinite(start) && accepted >= start;
+}
+/** O. Reg. 17/05, s. 31. The internet-agreement rules apply above this total. */
+export const INTERNET_AGREEMENT_CENTS = 5000;
 export const MAX_QUANTITY = 20;
 export const MAX_TERMS = 4000;
 export const MAX_NOTE = 500;
@@ -600,7 +610,9 @@ export function stallCardStatusCopy(input: {
   const cards = input.menus.some((item) => menuOffered(item) && !item.alcohol);
   const alcohol = input.menus.some((item) => menuOffered(item) && item.alcohol);
   if (input.cardPaymentsActive) {
-    if (cards) return "Card payments are on. Buyers can pay this vendor.";
+    if (cards) {
+      return "Card payments are on. Buyers can pay this vendor. Pickup charges only while that market is open. Preorder is how shoppers pay before then.";
+    }
     if (alcohol) {
       return "Card payments are on. Alcohol can be reserved. A Buy button shows once another item is offered for sale.";
     }
@@ -1154,7 +1166,7 @@ const SALE_ITEM_ID =
 
 export type SaleOffer = {
   href: string;
-  label: "Add to cart" | "Reserve";
+  label: "Buy" | "Reserve";
 };
 
 /**
@@ -1170,8 +1182,10 @@ export function saleOffer(input: {
   containsAlcohol: boolean;
   priceCents: number | null;
   cardSalesOpen: boolean;
+  /** Stall and market pages pass this. Search leaves it unset and the buy page decides. */
+  canStart?: boolean;
 }): SaleOffer | null {
-  if (!VENDOR_SALES_OPEN || input.canBuy !== true) return null;
+  if (!VENDOR_SALES_OPEN || input.canBuy !== true || input.canStart === false) return null;
   if (!SALE_ITEM_ID.test(input.id) || !validSaveSlug(input.vendorSlug)) return null;
   const href = `/vendors/${input.vendorSlug}/buy/${input.id}`;
   if (reservesAtStall(input.category, input.containsAlcohol)) {
@@ -1180,7 +1194,7 @@ export function saleOffer(input: {
   if (!input.cardSalesOpen) return null;
   const price = visiblePriceCents(input.category, input.priceCents, input.containsAlcohol);
   if (price == null) return null;
-  return { href, label: "Add to cart" };
+  return { href, label: "Buy" };
 }
 
 export type PricedMenuSale = {

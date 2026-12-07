@@ -12,7 +12,7 @@ export function SaleOfferLink({
   onClick,
 }: {
   href: string;
-  label: "Add to cart" | "Reserve";
+  label: "Buy" | "Reserve";
   className?: string;
   onClick?: () => void;
 }) {
@@ -26,7 +26,7 @@ export function SaleOfferLink({
         className,
       )}
     >
-      {label === "Add to cart" ? <BasketMark size="chip" /> : null}
+      {label === "Buy" ? <BasketMark size="chip" /> : null}
       <span>{label}</span>
     </Link>
   );

@@ -256,7 +256,7 @@ export type HeaderSearchHit = {
   priceCents: number | null;
   saleOffer?: {
     href: string;
-    label: "Add to cart" | "Reserve";
+    label: "Buy" | "Reserve";
   } | null;
 };
 
@@ -338,7 +338,7 @@ export type MenuVendorHit = {
   href: string;
   saleOffer: {
     href: string;
-    label: "Add to cart" | "Reserve";
+    label: "Buy" | "Reserve";
   } | null;
 };
 

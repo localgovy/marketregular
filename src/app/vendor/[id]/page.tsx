@@ -3,6 +3,7 @@ import { BackButton } from "@/components/back-button";
 import { VendorPortalEditor } from "@/components/vendor-portal-editor";
 import { settleStallFeeReturn } from "@/app/actions/selling";
 import { loadVendorPortal } from "@/app/actions/vendor-portal";
+import { loadVendorInviteInbox } from "@/app/actions/vendor-invites";
 import { loadOpenMarketOpportunities } from "@/lib/load-market-opportunities";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { refreshStallCapabilities, sweepOrderDeadlines } from "@/lib/stall-payments";
@@ -12,6 +13,8 @@ import { pageMeta } from "@/lib/seo";
 import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
 import { isUuid } from "@/lib/vendor-portal";
 import { SITE_NAME } from "@/lib/constants";
+import { vendorTermsCurrent } from "@/lib/record-terms-acceptance";
+import { createAuthedServerClient } from "@/lib/supabase/server";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +90,7 @@ export default async function VendorEditorPage({
     query.view === "products" ||
     query.view === "markets" ||
     query.view === "opportunities" ||
+    query.view === "inbox" ||
     query.view === "profile" ||
     query.view === "payments"
       ? query.view
@@ -97,6 +101,9 @@ export default async function VendorEditorPage({
           listing.menus.flatMap((item) => (item.product_category ? [item.product_category] : [])),
         )
       : [];
+  const inbox = await loadVendorInviteInbox(id);
+  const { user } = await createAuthedServerClient();
+  const termsAccepted = user ? await vendorTermsCurrent(user.id) : false;
 
   return (
     <VendorPortalEditor
@@ -106,9 +113,14 @@ export default async function VendorEditorPage({
       feeNote={feeNote}
       view={view}
       opportunities={opportunities}
+      invites={inbox.invites}
+      invitesOpen={inbox.invitesOpen}
+      invitesKnown={inbox.known}
+      inboxError={inbox.error}
       fee={query.fee ?? null}
       setupError={setupError}
       now={new Date().toISOString()}
+      termsAccepted={termsAccepted}
     />
   );
 }

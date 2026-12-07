@@ -20,10 +20,11 @@ import { listingMarkSrc } from "@/lib/format";
 import { toGeoMarket, type GeoMarket } from "@/lib/geo";
 import { listingIsClaimed } from "@/lib/listing-claimed";
 import type { ListingContactFields } from "@/lib/listing-substance";
-import { visiblePriceCents } from "@/lib/product-hits";
+import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import type { ScheduleRow } from "@/lib/schedule";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
+import { saleCanStart } from "@/lib/web-pickup";
 import { applyVendorClock, clockScheduleRow } from "@/lib/vendor-atlas-clock";
 import { rankVendorMarkets } from "@/lib/vendor-markets";
 import {
@@ -340,17 +341,25 @@ export async function buildVendorAtlasData({
     const compareVendorsCount = matchedFindPage?.vendors ?? null;
 
     const priceCents = visiblePriceCents(rawCategory, item.price_cents, item.contains_alcohol === true);
+    const pickup = Boolean(item.offer_pickup);
+    const preorder = Boolean(item.offer_preorder);
+    const containsAlcohol = item.contains_alcohol === true;
     const offer = saleOffer({
       id: item.id,
       vendorSlug: resolvedVendor.slug,
       canBuy: item.can_buy === true,
       category: rawCategory,
-      containsAlcohol: item.contains_alcohol === true,
+      containsAlcohol,
       priceCents: item.price_cents,
       cardSalesOpen: liveSalesEnabled,
+      canStart: saleCanStart({
+        pickup,
+        preorder,
+        reserve: reservesAtStall(rawCategory, containsAlcohol),
+        now,
+        markets: resolvedVendor.markets,
+      }),
     });
-    const pickup = Boolean(item.offer_pickup);
-    const preorder = Boolean(item.offer_preorder);
     const delivery = false;
 
     const namedSection = item.menu_section?.trim() || null;

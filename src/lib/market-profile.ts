@@ -25,8 +25,9 @@ import type { MapMarket } from "@/lib/directory-page";
 import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
 import { publishedMenuSelectMissingSections } from "@/lib/menu-sections";
 import { menuCategoryLabel } from "@/lib/product-categories";
-import { visiblePriceCents } from "@/lib/product-hits";
+import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
+import { saleCanStart } from "@/lib/web-pickup";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { serverNowMs } from "@/lib/clock";
 import { formatSeasonRange, orderWeekdays } from "@/lib/schedule";
@@ -204,6 +205,8 @@ function menuLines(
   items: MenuItem[],
   vendorSlug: string,
   cardSalesOpen: boolean,
+  roster: { days: number[]; schedules: MarketSchedule[] },
+  now: Date,
 ): MarketProfileMenuItem[] {
   return [...items]
     .filter((item) => item.name?.trim())
@@ -214,10 +217,11 @@ function menuLines(
     })
     .map((item) => {
       const category = item.product_category ?? null;
+      const containsAlcohol = item.contains_alcohol === true;
       return {
         id: item.id,
         name: item.name.trim(),
-        priceCents: visiblePriceCents(category, item.price_cents, item.contains_alcohol === true),
+        priceCents: visiblePriceCents(category, item.price_cents, containsAlcohol),
         imageUrl: menuItemPhotoUrl(item.image_url, item.id),
         category,
         categoryLabel: category ? menuCategoryLabel(category) : null,
@@ -226,9 +230,16 @@ function menuLines(
           vendorSlug,
           canBuy: item.can_buy === true,
           category,
-          containsAlcohol: item.contains_alcohol === true,
+          containsAlcohol,
           priceCents: item.price_cents,
           cardSalesOpen,
+          canStart: saleCanStart({
+            pickup: item.offer_pickup === true,
+            preorder: item.offer_preorder === true,
+            reserve: reservesAtStall(category, containsAlcohol),
+            now,
+            markets: [roster],
+          }),
         }),
       };
     });
@@ -320,7 +331,13 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
   const vendors: MarketProfileVendor[] = market.vendors.map((vendor) => {
     const place = formatStallPlace(vendor.stall, placeWord);
     const days = vendor.days.map(Number).filter((day) => day >= 0 && day <= 6);
-    const menu = menuLines(menusByVendor.get(vendor.id) ?? [], vendor.slug, cardSalesOpen);
+    const menu = menuLines(
+      menusByVendor.get(vendor.id) ?? [],
+      vendor.slug,
+      cardSalesOpen,
+      { days, schedules: market.schedules },
+      new Date(nowMs),
+    );
     return {
       id: vendor.id,
       slug: vendor.slug,

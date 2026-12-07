@@ -46,6 +46,7 @@ export default async function BuyItemPage({
   if (!item.reserve && !stripeChargesConfigured()) notFound();
   const markets = (await loadStallPickupOptions(item.vendor_id, item.reserve)).map((market) => ({
     ...market,
+    place: market.place,
     // Send the rendered label once; Chrome and Node can format the same range differently.
     pickup: market.pickup ? {
       ...market.pickup,
@@ -84,6 +85,12 @@ export default async function BuyItemPage({
           ) : null}
         </>
       )}
+      <p className="mt-6 text-base text-muted-foreground">
+        Sold by {item.vendor_name}.
+        {item.vendor_phone ? <> Phone {item.vendor_phone}.</> : " This vendor has not published a phone number. An order over $50 cannot be paid until they do."}
+        {item.vendor_email ? <> {item.vendor_email}.</> : null}
+        {" "}Pickup is at the market you choose. That market is the place of this sale. Prices are in Canadian dollars.
+      </p>
       <BuyForm
         key={`${item.id}:${cancelled}`}
         vendorSlug={slug}

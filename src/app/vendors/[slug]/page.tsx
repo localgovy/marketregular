@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { notFound, permanentRedirect } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
 import { VendorAtlas } from "@/components/vendor-atlas";
@@ -20,9 +21,16 @@ export const revalidate = 86400;
 export const maxDuration = 60;
 // A dynamic segment stays uncached until this is set.
 export const dynamic = "force-static";
-// Unknown slugs 404 in the layout, the same way a missing post does. On-demand
-// rendering of a missing slug is what cached the error document that reloaded.
-export const dynamicParams = false;
+// A stall published after the last build still renders. A missing slug waits
+// for the request and is not stored, so a typo is not cached for the day.
+export const dynamicParams = true;
+
+async function absentVendor(slug: string): Promise<never> {
+  const retired = await retiredVendorTarget(slug);
+  if (retired) permanentRedirect(retired);
+  await connection();
+  notFound();
+}
 
 export async function generateStaticParams() {
   await requireBuildSnapshot();
@@ -40,11 +48,7 @@ export async function generateMetadata({
     getVendorBySlug(slug),
     getListingContact("vendor", slug),
   ]);
-  if (!vendor) {
-    const retired = await retiredVendorTarget(slug);
-    if (retired) permanentRedirect(retired);
-    notFound();
-  }
+  if (!vendor) await absentVendor(slug);
   const now = new Date();
   const marketNames = vendor.markets.map((market) => market.name);
   return pageMeta({
@@ -78,11 +82,7 @@ export default async function VendorPage({
     getVendorBySlug(slug),
     getListingContact("vendor", slug),
   ]);
-  if (!vendor) {
-    const retired = await retiredVendorTarget(slug);
-    if (retired) permanentRedirect(retired);
-    notFound();
-  }
+  if (!vendor) await absentVendor(slug);
   const taken = await listingIsClaimed("vendor", vendor.id);
 
   const nowMs = serverNowMs();

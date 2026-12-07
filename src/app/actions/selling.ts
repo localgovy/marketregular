@@ -26,6 +26,7 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import { isUuid, parseVendorPortal } from "@/lib/vendor-portal";
 import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
+import { vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { sendSellingReadyMail } from "@/lib/vendor-portal-mail";
 import { redirect } from "next/navigation";
 
@@ -98,6 +99,7 @@ export async function beginStallPayments(formData: FormData) {
   if (!gate.listing.selling_approved) return { error: "Selling is not approved for this vendor." };
   if (!stripeConnectConfigured()) return { error: "Payments are not available yet." };
   if (!gate.user.email) return { error: "This account needs an email before payments can start." };
+  if (!(await vendorTermsCurrent(gate.user.id))) return { error: "Agree to the terms on this page first." };
   try {
     const created = await createStallAccount({
       vendorId,

@@ -74,6 +74,18 @@ test("the portal signup RPC passes the Data API gate only as an authenticated us
     await check("authenticated", "stamp_onboarded_at");
     await assert.rejects(() => check("anon", "insert_portal_application"), { code: "42501" });
     await assert.rejects(() => check("authenticated", "assign_vendor_listing"), { code: "42501" });
+
+    const invites = readFileSync(
+      new URL("../supabase/migrations/20261207200000_vendor_invites.sql", import.meta.url),
+      "utf8",
+    );
+    const allowlist = invites.slice(invites.indexOf("do $migration$"), invites.indexOf("notify pgrst"));
+    await db.exec(allowlist);
+    await check("authenticated", "search_vendors_for_market");
+    await check("authenticated", "send_market_vendor_invite");
+    await check("authenticated", "vendor_invite_inbox");
+    await assert.rejects(() => check("anon", "send_market_vendor_invite"), { code: "42501" });
+    await assert.rejects(() => check("authenticated", "assign_vendor_listing"), { code: "42501" });
   } finally {
     await db.close();
   }

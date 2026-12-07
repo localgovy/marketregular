@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import Link from "next/link";
 import { placeStallOrder } from "@/app/actions/selling";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { checkoutTotalCents, MAX_QUANTITY, serviceFeeCents } from "@/lib/selling
 type MarketOption = {
   id: string;
   name: string;
+  place: string | null;
   pickup: { startsAt: string; endsAt: string; label: string } | null;
 };
 
@@ -160,6 +162,7 @@ export function BuyForm({
           <input type="hidden" name="market_id" value={selectedMarket.id} />
           <p className="font-medium">{fulfillment === "pickup" ? "Pickup window (Toronto time)" : "Market"}</p>
           <p>{selectedMarket.name}</p>
+          {selectedMarket.place ? <p className="text-muted-foreground">{selectedMarket.place}</p> : null}
           {fulfillment === "pickup" ? <MarketWindow pickup={selectedMarket.pickup} /> : null}
         </div>
       ) : markets.length > 1 ? (
@@ -183,6 +186,7 @@ export function BuyForm({
                 />
                 <span>
                   {market.name}
+                  {market.place ? <span className="block text-muted-foreground">{market.place}</span> : null}
                   {fulfillment === "pickup" ? <MarketWindow pickup={market.pickup} /> : null}
                 </span>
               </label>
@@ -203,6 +207,15 @@ export function BuyForm({
       ) : null}
       <p className="type-nums text-base">
         {reserve ? total : `${formatPrice(subtotal)} plus ${formatPrice(service)} service fee · ${total}`}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        You can change these fields before you continue.{" "}
+        {reserve ? "Reserving" : "Paying the vendor"} is acceptance. Leaving without{" "}
+        {reserve ? "reserving" : "paying"} is declining. You agree to the{" "}
+        <Link href="/terms" className="font-medium text-foreground hover:underline">
+          Terms
+        </Link>{" "}
+        and to any vendor terms on this page.
       </p>
       {state?.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
       <Button type="submit" disabled={pending} className="w-fit">

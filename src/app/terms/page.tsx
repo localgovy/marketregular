@@ -32,13 +32,19 @@ export default function TermsPage() {
         <h2>{siteCopy["/terms"].agreement}</h2>
         <p className={body}>
           These terms are between you and {LEGAL_ENTITY}, a corporation in {LEGAL_JURISDICTION},
-          for the {SITE_NAME} website. If you open a vendor or market account, you are agreeing for
-          that business as well as for yourself. The vendor fee below is billed by {LEGAL_ENTITY}. How
-          we handle personal information is in the{" "}
+          for the {SITE_NAME} website. Using the site, creating an account, signing in, paying a
+          vendor, and reserving an item are acceptance. If you open a vendor or market account, you
+          are agreeing for that business as well as for yourself. The vendor fee below is billed by{" "}
+          {LEGAL_ENTITY} How we handle personal information is in the{" "}
           <Link href="/privacy" className="font-medium text-foreground hover:underline">
             {siteCopy["/terms"].privacyPolicy}
           </Link>
           .
+        </p>
+        <p className={body}>
+          Vendor text shown before you pay is part of that purchase, and we store it on the order.
+          If that text disagrees with these terms on who sells, the fees, or the refund rules, these
+          terms win. The vendor can still add instructions about their own goods.
         </p>
       </section>
 
@@ -55,10 +61,19 @@ export default function TermsPage() {
           We do not sell a higher place in the list. The public score on a listing is an outside
           rating we store. It is not a score calculated from posts on this site.
         </p>
+        <p className={body}>
+          Saving a market, vendor, product, or post keeps it on your account. It does not hold an
+          item. A call a market posts for vendors is an invitation to apply with that market. It is
+          not a contract with {LEGAL_ENTITY}
+        </p>
       </section>
 
       <section className="mt-10">
         <h2>{siteCopy["/terms"].accounts}</h2>
+        <p className={body}>
+          You need an account to buy. {SITE_NAME} is not for children under 13. A person who buys,
+          or who opens a vendor or market account, confirms they are allowed to enter a contract.
+        </p>
         <p className={body}>
           Creating a vendor or market account is a request. It does not hand you the listing. We
           look at it and may assign the vendor or market, or decline. One account can hold more than
@@ -123,42 +138,130 @@ export default function TermsPage() {
       <section className="mt-10">
         <h2>{siteCopy["/terms"].orders}</h2>
         <p className={body}>
-          A vendor sells its own items. {SITE_NAME} hosts the page and is the platform, not the seller.
-          When selling is open, MarketRegular has approved that vendor, and Stripe has approved card
-          payments, a shopper pays that vendor&apos;s Stripe account. The vendor&apos;s name is what can
-          show on the card statement. {LEGAL_ENTITY} does not hold that money. Card numbers stay with
-          Stripe. The money sits in the vendor&apos;s Stripe account and is paid out on Stripe&apos;s
-          schedule. The vendor accepts Stripe&apos;s terms when it sets up payments. You need an account
-          to buy. Pickup is at the stall during market hours. Preorder is a later pickup, not a delivery.
-          Delivery is not offered. The vendor is responsible for the price, the description, having the
-          item, food safety, licences, permits, and any sales tax included in the menu price. The vendor
-          shows up at the stated market and time. MarketRegular can turn selling off, including for
+          A vendor sells its own items. {SITE_NAME} hosts the page and is the platform. Paying, or
+          reserving, makes the purchase with that vendor. The charge is on that vendor&apos;s Stripe
+          account, in Canadian dollars. {LEGAL_ENTITY} does not hold the item price. Card numbers stay
+          with Stripe. Stripe collects its card processing fee and covers card losses on that account.
+          The site does not see the vendor&apos;s bank account. The money sits in the vendor&apos;s
+          Stripe account, and payouts follow the schedule Stripe shows the vendor. The vendor&apos;s
+          name is what can show on the card statement. The vendor accepts Stripe&apos;s terms when it
+          sets up payments.
+        </p>
+        <p className={body}>
+          Website checkout is one item, in a quantity from 1 to 20, at a price of at least $1. You pay
+          by card. Bank debit and pay-later are not offered. Pickup is at the stall during the selected
+          market&apos;s hours, in Toronto time. Preorder is a later pickup. Delivery is not offered. A
+          checkout for pickup closes when that market&apos;s hours end, and no later than two hours
+          after it starts. A preorder checkout closes two hours after it starts.
+        </p>
+        <p className={body}>
+          You pay the menu price plus the service fee. Both are shown before you pay. The menu price
+          includes any GST or HST that belongs in it. {SITE_NAME} does not add a tax line.
+        </p>
+        <p className={body}>
+          Selling is open only when {SITE_NAME} has approved that vendor, the item is for sale, and a
+          published market is on the vendor&apos;s roster. We can turn selling off, including for
           repeated no-shows or complaints.
+        </p>
+        <p className={body}>
+          The vendor confirms or declines within 24 hours, or before the pickup window closes if
+          sooner. For a preorder, the vendor sets a pickup time inside the market&apos;s hours before
+          confirming. The vendor can mark the order ready, and can mark it picked up. The vendor shows
+          up with the item as described, and is responsible for the price, the description, having the
+          item, food safety, labels, permits, and licences.
         </p>
         <p className={body}>
           Alcohol is reserved on the site, then paid at the vendor when you show ID. There is no card
           charge for alcohol.
         </p>
+      </section>
+
+      <section className="mt-10">
+        <h2>{siteCopy["/terms"].internet}</h2>
         <p className={body}>
-          {LEGAL_ENTITY} keeps 4% of the item subtotal plus $0.25 on each paid order. Both come out of
-          the vendor&apos;s charge. The shopper also pays a service fee of $0.50 CAD when that subtotal
-          is under $15, or $0.99 CAD when it is $15 or more, once per checkout. The service fee is its
-          own line. The 4% is not charged on the service fee. The shopper pays the menu price plus the service fee.
-          Any GST or HST the vendor has to collect is included in that price. The vendor pays
-          Stripe&apos;s card processing fee. Stripe usually keeps that processing fee on a refund, and
-          that cost stays with the vendor.
+          When the amount you may pay is more than $50, the purchase of the goods is an internet
+          agreement under the Consumer Protection Act, 2002. The vendor is the supplier of those
+          goods. The service fee is a charge by {LEGAL_ENTITY} It is under $50, so that fee on its
+          own is not that kind of agreement.
         </p>
         <p className={body}>
-          The vendor confirms or declines within 24 hours, or before the pickup window closes if sooner.
-          If the vendor does not confirm in that time,
-          the order is cancelled and the shopper is refunded in full, including the service fee, and the
-          4% and $0.25 come back. A shopper can cancel until the vendor confirms and is refunded the item
-          price and the service fee. The 4% and $0.25 stay with {LEGAL_ENTITY}. After the vendor confirms,
-          a further refund is up to the vendor. If the vendor cancels, or the shopper reports before the
-          pickup window closes that the vendor was not there, the shopper is refunded in full, including the
-          service fee, and the 4% and $0.25 come back. An order the shopper does not collect is treated as
-          picked up when the pickup window closes. There is no refund, and the vendor keeps the payment. A
-          quality problem goes to the vendor first. If it is not resolved, write {CONTACT_EMAIL}.
+          Before you pay, the page shows the vendor&apos;s name, and the phone and email the vendor
+          has published, the item, the menu price, the service fee, the total, that payment is by
+          card in Canadian dollars, and the market and time for pickup. The market on the order is
+          the place of that sale and the place you pick the goods up. Any other address the vendor
+          uses for the business is in the vendor terms on that page. The vendor keeps a phone number
+          on the public page. An order over $50 cannot be paid until that number is there. You can
+          change the quantity, your name, the note, and the market before you pay. Paying, or
+          reserving, is acceptance. Leaving without paying is declining.
+        </p>
+        <p className={body}>
+          The email that confirms the order is the copy of that purchase. It goes to the email on
+          the order, with your name and the date. A right to cancel that the Act gives a shopper is
+          not limited by these terms. The vendor deals with that cancellation.
+        </p>
+        <p className={body}>
+          Offering an item for card sale is the vendor&apos;s statement that the vendor is registered
+          for GST/HST and any tax the vendor must collect is included in the menu price, or that the
+          item is a zero-rated grocery and no tax is due. We rely on that statement. A registered
+          vendor charges and remits the tax on its own goods. A zero-rated grocery is not a sale
+          this site is treated as making. A vendor that is not registered does not offer taxable
+          goods for card sale. If that statement is false, the vendor is responsible for the tax
+          that was not collected. Any tax we must charge on the service fee is included in the fee
+          shown.
+        </p>
+      </section>
+
+      <section className="mt-10">
+        <h2>{siteCopy["/terms"].fees}</h2>
+        <p className={body}>
+          {LEGAL_ENTITY} keeps 4% of the item subtotal plus $0.25 on each paid order, unless that
+          vendor&apos;s account shows a different rate. The rate on the account when the order is paid
+          is the one that applies. Both come out of the vendor&apos;s charge, and neither is charged on
+          the service fee. The shopper also pays a service fee of $0.50 CAD when that subtotal is under
+          $15, or $0.99 CAD when it is $15 or more, once per checkout. The service fee is its own line.
+          The vendor pays Stripe&apos;s card processing fee. Stripe usually keeps that processing fee
+          on a refund, and that cost stays with the vendor.
+        </p>
+      </section>
+
+      <section className="mt-10">
+        <h2>{siteCopy["/terms"].refunds}</h2>
+        <p className={body}>
+          A shopper can cancel until the vendor confirms, and is refunded the item price and the
+          service fee. The percent and the flat amount stay with {LEGAL_ENTITY} If the vendor does
+          not confirm in time, or the vendor declines or cancels, or the shopper reports before the
+          pickup window closes that the vendor was not there, the shopper is refunded in full,
+          including the service fee, and the percent and the flat amount come back. A reservation is
+          cancelled, and nothing was charged.
+        </p>
+        <p className={body}>
+          After the vendor confirms, a further refund is up to the vendor, and it returns what is left
+          of the charge. The vendor marks whether the cause is the shopper or the vendor. A vendor
+          cause returns the percent and the flat amount. A shopper cause, or no cause recorded, keeps
+          them with {LEGAL_ENTITY} An order the shopper does not collect is treated as picked up when
+          the pickup window closes. There is no refund, and the vendor keeps the payment.
+        </p>
+        <p className={body}>
+          A smaller return can still arrive from Stripe. On a return that is not the whole charge, the
+          percent is recalculated on what is left, and the flat amount stays. The service fee comes
+          back only when the return covers it. A quality problem goes to the vendor first. If it is
+          not resolved, write {CONTACT_EMAIL}.
+        </p>
+      </section>
+
+      <section className="mt-10">
+        <h2>{siteCopy["/terms"].disputes}</h2>
+        <p className={body}>
+          While a card dispute is open, the order cannot be cancelled, confirmed, marked ready, or
+          refunded on the site. The vendor answers the dispute in Stripe.
+        </p>
+        <p className={body}>
+          If the card bank returns the money, the order is treated as refunded. When that return
+          covers the whole charge, the service fee comes back. The percent and the flat amount stay
+          with {LEGAL_ENTITY}, unless the refund was already marked as the vendor&apos;s. A dispute
+          for part of the charge follows the smaller-return rule above. {LEGAL_ENTITY} does not cover
+          a lost dispute. Stripe collects that loss on the vendor&apos;s account. If the vendor wins,
+          the order continues. If it was still waiting to be confirmed, the 24 hours start again.
         </p>
       </section>
 
@@ -225,6 +328,10 @@ export default function TermsPage() {
           This limit does not apply to fraud, or to anything the law does not allow us to limit.
         </p>
         <p className={body}>
+          A problem with the goods, or with the pickup, is the vendor&apos;s, apart from the refunds
+          these terms require, and apart from anything the law does not allow us to limit.
+        </p>
+        <p className={body}>
           If someone brings a claim against us because of what this account adds or keeps on a
           listing it controls, or because of an order from its vendor, that vendor or market will
           deal with the claim, including reasonable legal costs. If you opened the account without
@@ -232,7 +339,8 @@ export default function TermsPage() {
           claim is caused by our fraud, or when the law does not allow us to shift it to you.
         </p>
         <p className={body}>
-          These terms do not take away rights a shopper has under Ontario consumer law.
+          These terms do not take away rights a shopper has under the Consumer Protection Act, 2002,
+          or under other Ontario consumer law.
         </p>
       </section>
 
@@ -250,13 +358,19 @@ export default function TermsPage() {
         <p className={body}>
           If these terms change in a way that matters, we update the date at the top of this page.
           If the change affects a vendor or market account, we email that account. Using the site
-          after the new date is acceptance. You can close the account if you do not want the
-          change.
+          after the new date is acceptance, including a purchase or a reservation made after that
+          date. You can close the account if you do not want the change.
         </p>
       </section>
 
       <section className="mt-10">
         <h2>{siteCopy["/terms"].theRest}</h2>
+        <p className={body}>
+          The site, the wordmark, and the directory compilation belong to {LEGAL_ENTITY} A
+          vendor&apos;s name, text, menu, photos, and logo stay under the permission in the accounts
+          section. Order records stay as the privacy policy describes, including after the shopper
+          deletes the account.
+        </p>
         <p className={body}>
           These terms and the privacy policy are the whole agreement for the site. If a court sets
           one sentence aside, the rest stays. We can assign this agreement if someone else takes

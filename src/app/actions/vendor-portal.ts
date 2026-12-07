@@ -3,6 +3,7 @@
 import { dbPublicError } from "@/lib/public-error";
 import { takeOwnerSaveSlot } from "@/lib/mail-limit";
 import { refreshStallCapabilities, syncStallPublicProfile } from "@/lib/stall-payments";
+import { revalidatePath } from "next/cache";
 import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createAuthedServerClient } from "@/lib/supabase/server";
@@ -26,6 +27,7 @@ import {
   type PortalResult,
 } from "@/lib/vendor-portal";
 import { mustSetPassword } from "@/lib/password-gate";
+import { recordTermsAcceptance, vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { saleReady, VENDOR_SALES_OPEN } from "@/lib/selling";
 const LOGO_BYTES = 5 * 1024 * 1024;
 const LOGO_CONTENT: Record<"jpg" | "png" | "webp", string> = {
@@ -139,10 +141,19 @@ export async function saveOwnedVendor(formData: FormData): Promise<PortalResult>
   return { error: null, message: "Saved." };
 }
 
+export async function acceptCurrentTerms(): Promise<PortalResult> {
+  const { user } = await session();
+  if (!user) return { error: "Sign in first." };
+  const saved = await recordTermsAcceptance(user.id);
+  if (saved.error) return { error: saved.error };
+  revalidatePath("/vendor", "layout");
+  return { error: null, message: "Agreed." };
+}
+
 export async function saveOwnedMenuItem(formData: FormData): Promise<PortalResult> {
   const vendorId = text(formData, "vendor_id");
   const gate = await requireOwned(vendorId);
-  if (!gate.supabase) return { error: gate.error };
+  if (!gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
   const itemId = text(formData, "item_id").trim();
   const cents = priceCents(text(formData, "price"));
   if (cents === "bad") return { error: "That price is not allowed." };
@@ -152,6 +163,9 @@ export async function saveOwnedMenuItem(formData: FormData): Promise<PortalResul
   const offerPreorder = VENDOR_SALES_OPEN && formData.get("offer_preorder") === "on";
   const terms = VENDOR_SALES_OPEN ? text(formData, "offer_terms") : "";
   if (VENDOR_SALES_OPEN && terms.trim().length > 4000) return { error: "Keep the terms shorter." };
+  if (VENDOR_SALES_OPEN && forSale && !(await vendorTermsCurrent(gate.user.id))) {
+    return { error: "Agree to the terms on this page first." };
+  }
   if (VENDOR_SALES_OPEN) {
     const saleError = saleReady({
       forSale,

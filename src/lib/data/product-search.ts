@@ -68,7 +68,7 @@ export type FindVendor = {
     name: string;
     priceCents: number | null;
     imageUrl: string | null;
-    saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
+    saleOffer: { href: string; label: "Buy" | "Reserve" } | null;
   }>;
   markets: FindMarket[];
   badge: "Open now" | "Later today" | "Selling this weekend" | null;

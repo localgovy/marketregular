@@ -40,6 +40,45 @@ export function checkoutExpiresAt(now: Date, pickup: PickupWindow | null) {
   return new Date(expiry).toISOString();
 }
 
+export type SaleRoster = {
+  days: number[];
+  schedules: Array<{
+    weekday: number;
+    opens_at: string;
+    closes_at: string;
+    season_start: string | null;
+    season_end: string | null;
+  }>;
+};
+
+/** Preorder can start any day. Pickup can start only while a rostered window still has time to pay. A reservation needs the window, not the pay buffer. */
+export function saleCanStart(input: {
+  pickup: boolean;
+  preorder: boolean;
+  reserve: boolean;
+  now: Date;
+  markets: SaleRoster[];
+}) {
+  if (input.preorder) return true;
+  if (!input.pickup) return false;
+  return input.markets.some((market) => {
+    const days = new Set(market.days.map(Number).filter((day) => day >= 0 && day <= 6));
+    const sessions = market.schedules.flatMap((row): MarketPickupSession[] => {
+      if (!days.has(row.weekday)) return [];
+      return [{
+        weekday: row.weekday,
+        opensAt: row.opens_at,
+        closesAt: row.closes_at,
+        seasonStart: row.season_start,
+        seasonEnd: row.season_end,
+      }];
+    });
+    const window = marketPickupWindow(input.now, sessions);
+    if (!window) return false;
+    return input.reserve || Boolean(checkoutExpiresAt(input.now, window));
+  });
+}
+
 export function checkoutCanStillOpen(expiresAt: string, now = new Date()) {
   return Date.parse(expiresAt) - now.getTime() > MIN_CHECKOUT_MS;
 }

@@ -1,7 +1,8 @@
 /**
  * Public 308s for renamed or retired listings. next.config.ts serves these at
- * the edge so unknown slugs never render (vendor/market pages set
- * `dynamicParams = false` and must not probe live drafts).
+ * the edge so unknown slugs never render (market pages set
+ * `dynamicParams = false` and must not probe live drafts). A vendor page
+ * renders a published slug on request and does not keep a missing slug.
  *
  * In-place slug edits after `listing_slug_aliases` is applied are captured by
  * a database trigger and merged into next.config at build time. Merges that

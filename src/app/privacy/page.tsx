@@ -90,10 +90,11 @@ export default function PrivacyPage() {
         </p>
         <p className={body}>
           If a vendor is approved to sell, we also store that selling is on, which menu items are
-          for sale, and the delivery, pickup, or preorder terms the vendor writes. An order stores
-          the item, quantity, price, how the buyer asked for it, the buyer&apos;s email, and, for
-          delivery, a name and address so the vendor can hand it over. Card numbers stay with
-          Stripe. We do not store them.
+          for sale, and the pickup or preorder terms the vendor writes. An order stores the item,
+          quantity, prices and fees, whether it is pickup or a preorder, the market, the pickup
+          window, the pickup name, an optional note, the buyer&apos;s email, and the vendor terms
+          shown at checkout. It does not store a delivery address. Card numbers stay with Stripe. We
+          do not store them.
         </p>
         <p className={body}>
           When we assign a vendor or market, we email a link to that portal. We do not replace the
@@ -142,13 +143,20 @@ export default function PrivacyPage() {
           email. If you ask for this week&apos;s markets from a signed-in account, Resend sends that
           mail to the address on the account. We do not run a separate advertising list.
         </p>
+        <p className={body}>
+          An order also sends mail through Resend. Shopper mail uses the email on the order. It
+          covers a paid order, a reservation, a confirmation, a ready order, a pickup-time change, a
+          decline, a cancellation, and a refund. Vendor mail uses the account email, then the public
+          listing email. It covers those same notes except a ready order and a pickup-time change,
+          and it includes the reminder before an unconfirmed order is cancelled.
+        </p>
       </section>
 
       <section className="mt-10">
         <h2>{siteCopy["/privacy"].whoElse}</h2>
         <p className={body}>
           Vercel hosts the site. Supabase holds accounts, the directory, and logo and post files.
-          Stripe handles card numbers for vendor checkout and for the vendor fee, when those are on.
+          Stripe handles card numbers for the vendor&apos;s card checkout.
           Google handles Analytics and, if you choose it, sign-in. Resend sends the mail above.
           OpenFreeMap serves map tiles. Those companies process information for us, and we use them
           to run the site. They may store it outside Canada, including in the United States. While

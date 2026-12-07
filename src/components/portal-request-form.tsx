@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { submitPortalApplication } from "@/app/actions/portal-application";
+import { AuthLegalNote } from "@/components/auth-legal-note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,6 +56,7 @@ export function PortalRequestForm({
           />
         </div>
       )}
+      <AuthLegalNote mode="request" />
       <Button type="submit" disabled={pending}>
         {pending
           ? "Sending…"

@@ -53,6 +53,7 @@ import {
   pickupCounted,
   shopperNoShowAllowed,
   stallCardStatusCopy,
+  termsAreCurrent,
   torontoDateTimeLocal,
   futurePickupStart,
   pendingLineRefundAction,
@@ -71,6 +72,7 @@ import {
   checkoutRequestHash,
   marketPickupWindow,
   pickupWindowOpen,
+  saleCanStart,
   webConfirmationCause,
 } from "../src/lib/web-pickup.ts";
 
@@ -89,6 +91,24 @@ test("website pickup uses an actual rostered Toronto session, never a midnight f
   assert.equal(marketPickupWindow(new Date("2026-07-04T13:00:00Z"), sessions)?.startsAt, "2026-07-04T15:00:00.000Z");
   assert.equal(marketPickupWindow(new Date("2026-12-05T16:00:00Z"), []), null);
   assert.equal(marketPickupWindow(new Date("2026-12-05T20:00:00Z"), sessions, "15:00"), null);
+});
+
+test("a stall sale starts on preorder, or during a rostered window that can still be paid", () => {
+  const markets = [{
+    days: [6],
+    schedules: [
+      { weekday: 6, opens_at: "11:00", closes_at: "14:00", season_start: null, season_end: null },
+    ],
+  }];
+  const open = new Date("2026-12-05T16:30:00Z");
+  const closing = new Date("2026-12-05T18:26:00Z");
+  const shut = new Date("2026-12-06T16:30:00Z");
+  assert.equal(saleCanStart({ pickup: true, preorder: true, reserve: false, now: shut, markets }), true);
+  assert.equal(saleCanStart({ pickup: true, preorder: false, reserve: false, now: open, markets }), true);
+  assert.equal(saleCanStart({ pickup: true, preorder: false, reserve: false, now: closing, markets }), false);
+  assert.equal(saleCanStart({ pickup: true, preorder: false, reserve: true, now: closing, markets }), true);
+  assert.equal(saleCanStart({ pickup: true, preorder: false, reserve: false, now: shut, markets }), false);
+  assert.equal(saleCanStart({ pickup: false, preorder: false, reserve: false, now: open, markets }), false);
 });
 
 test("website Checkout expiry fits within pickup and leaves room for Stripe's minimum", () => {
@@ -117,6 +137,12 @@ test("Stripe profile updates skip placeholder and local URLs", () => {
   );
   assert.equal(stripeProfileUrl("https://example.com"), null);
   assert.equal(stripeProfileUrl("http://127.0.0.1:3418/vendors/river-fruit"), null);
+});
+
+test("terms acceptance counts from the date on the terms page", () => {
+  assert.equal(termsAreCurrent(null), false);
+  assert.equal(termsAreCurrent("2026-12-06T23:59:00.000Z"), false);
+  assert.equal(termsAreCurrent("2026-12-07T17:00:00.000Z"), true);
 });
 
 test("listing an item for sale is open", () => {
@@ -188,6 +214,22 @@ test("vendor order mail links to the portal and gives the confirm deadline", () 
   const shopper = orderLetter({ ...input, kind: "paid" }, "shopper");
   assert.match(shopper.text, /\/vendors\/river-fruit\/orders\/11111111-1111-4111-8111-111111111111/);
   assert.doesNotMatch(shopper.text, /Confirm or decline/);
+  const recorded = orderLetter({
+    ...input,
+    kind: "paid",
+    record: {
+      phone: "416-555-0100",
+      email: "stall@example.com",
+      place: "YUM! Market, 123 Market St, Toronto",
+      enteredOn: "2026-11-13T15:00:00.000Z",
+    },
+  }, "shopper");
+  assert.match(recorded.text, /Sold by River Fruit/);
+  assert.match(recorded.text, /416-555-0100/);
+  assert.match(recorded.text, /YUM! Market, 123 Market St, Toronto/);
+  assert.match(recorded.text, /Canadian dollars/);
+  assert.match(recorded.text, /\/terms/);
+  assert.doesNotMatch(stall.text, /Sold by River Fruit/);
   const reminder = orderLetter({ ...input, kind: "reminder" }, "stall");
   assert.equal(reminder.subject, `Confirm Rye by ${by}`);
   assert.match(reminder.text, /An order for Rye is waiting for you to confirm/);
@@ -639,7 +681,8 @@ test("a sale offer is add to cart or reserve", () => {
     cardSalesOpen: true,
   };
   const href = "/vendors/river-fruit/buy/11111111-1111-4111-8111-111111111111";
-  assert.deepEqual(saleOffer(item), { href, label: "Add to cart" });
+  assert.deepEqual(saleOffer(item), { href, label: "Buy" });
+  assert.equal(saleOffer({ ...item, canStart: false }), null);
   assert.equal(saleOffer({ ...item, canBuy: false }), null);
   assert.equal(saleOffer({ ...item, cardSalesOpen: false }), null);
   assert.equal(saleOffer({ ...item, priceCents: null }), null);
@@ -662,7 +705,7 @@ test("a sale offer is add to cart or reserve", () => {
 });
 
 test("a shared menu name keeps the price the shopper was shown", () => {
-  const cart = { href: "/vendors/river-fruit/buy/11111111-1111-4111-8111-111111111111", label: "Add to cart" as const };
+  const cart = { href: "/vendors/river-fruit/buy/11111111-1111-4111-8111-111111111111", label: "Buy" as const };
   const reserve = { href: "/vendors/river-fruit/buy/22222222-2222-4222-8222-222222222222", label: "Reserve" as const };
   const rows = [
     { priceCents: 1500, visibleCents: 1500, offer: cart },

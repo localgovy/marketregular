@@ -90,9 +90,9 @@ export function LoginForm({
 
   return (
     <div className="grid gap-8">
+      <AuthLegalNote mode="signin" />
       <div className="grid gap-3">
         <GoogleSignIn next={next} />
-        <AuthLegalNote mode="signin" />
       </div>
 
       <p className="text-sm text-muted-foreground">{siteCopy["/login"].orEmail}</p>
@@ -113,6 +113,7 @@ export function LoginForm({
             autoComplete="section-login current-password"
           />
         </div>
+        <AuthLegalNote mode="signin" />
         <Button type="submit" disabled={passPending}>
           {passPending ? siteCopy["/login"].signingIn : siteCopy["/login"].submit}
         </Button>

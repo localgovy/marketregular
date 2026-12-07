@@ -13,7 +13,8 @@ export type MailKind =
   | "signin_ip"
   | "mail_site"
   | "reset"
-  | "owner_save";
+  | "owner_save"
+  | "invite";
 
 export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   claim: { hour: 3, day: 10 },
@@ -32,6 +33,8 @@ export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   reset: { hour: 5, day: 10 },
   /** Owner edits refresh the public directory cache. */
   owner_save: { hour: 30, day: 150 },
+  /** Invitations from one market. */
+  invite: { hour: 20, day: 60 },
 };
 
 export function hashMailKey(value: string) {

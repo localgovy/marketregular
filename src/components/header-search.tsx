@@ -50,7 +50,7 @@ type ResultRow = {
   detail: string | null;
   logoUrl: string | null;
   price: string | null;
-  saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
+  saleOffer: { href: string; label: "Buy" | "Reserve" } | null;
 };
 
 function headerSearchPlaceholder(compact: boolean) {

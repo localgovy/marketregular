@@ -47,7 +47,30 @@ export type OrderMailInput = {
   stallEmails: string[];
   /** When an unconfirmed order is cancelled. */
   confirmBy?: string | null;
+  /** Supplier details for the shopper's copy of a paid order or a reservation. */
+  record?: {
+    phone?: string | null;
+    email?: string | null;
+    place?: string | null;
+    enteredOn?: string | null;
+  } | null;
 };
+
+function purchaseRecord(input: OrderMailInput, audience: "shopper" | "stall") {
+  if (audience !== "shopper" || (input.kind !== "paid" && input.kind !== "reserved") || !input.record) {
+    return [];
+  }
+  const contact = [input.record.phone?.trim(), input.record.email?.trim()].filter(Boolean).join(" · ");
+  const entered = input.record.enteredOn?.trim() ? formatTorontoStamp(input.record.enteredOn) : null;
+  return [
+    `Sold by ${input.vendorName}.`,
+    ...(contact ? [contact] : []),
+    ...(input.record.place?.trim() ? [`Pickup is at ${input.record.place.trim()}. That is the place of this sale.`] : []),
+    "Prices are in Canadian dollars.",
+    ...(entered ? [`Entered on ${entered}.`] : []),
+    `The refund rules are at ${SITE_URL}/terms.`,
+  ];
+}
 
 function orderUrl(vendorSlug: string, orderId: string) {
   return `${SITE_URL}/vendors/${vendorSlug}/orders/${orderId}`;
@@ -155,6 +178,7 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
               : `Your reservation at ${input.vendorName} is in. Pay at the vendor and show ID. There is no card charge.`,
             ...(deadline ? [deadline] : []),
             priceLine,
+            ...purchaseRecord(input, audience),
             url,
           ]
         : [
@@ -163,6 +187,7 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
               : `Your order at ${input.vendorName} is paid.`,
             ...(deadline ? [deadline] : []),
             priceLine,
+            ...purchaseRecord(input, audience),
             url,
           ];
   const subject =

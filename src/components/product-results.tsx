@@ -63,7 +63,7 @@ type ListingItem = {
   href?: string;
   priceCents: number | null;
   imageUrl?: string | null;
-  saleOffer?: { href: string; label: "Add to cart" | "Reserve" } | null;
+  saleOffer?: { href: string; label: "Buy" | "Reserve" } | null;
 };
 
 type ListingMarket = {
