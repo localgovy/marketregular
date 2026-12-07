@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { supabaseApiKeyHeaders } from "./src/lib/supabase/api-key-headers";
 import { dataApiGateHeaders } from "./src/lib/supabase/data-api-gate";
 import { FIND_SLUGS_AT_PRODUCTS } from "./src/data/find-redirects";
+import { productionAliasRedirect } from "./src/lib/production-alias-redirect";
 import {
   flattenListingRedirects,
   LISTING_REDIRECTS,
@@ -82,6 +83,8 @@ const nextConfig: NextConfig = {
       (row) => ({ ...row, permanent: true as const }),
     );
     return [
+      // Leave the production alias before any same-host path redirect.
+      productionAliasRedirect(),
       { source: "/contact", destination: "/", permanent: true },
       { source: "/admin/claims", destination: "/admin/applications", permanent: false },
       ...listing,
@@ -126,6 +129,10 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    // Legal pages stay linked from the footer. noindex drops them from search;
+    // follow lets Google keep crawling the links. Do not Disallow them in
+    // robots.txt, or Google never sees this header.
+    const noindexFollow = [{ key: "X-Robots-Tag", value: "noindex, follow" }];
     const dev = process.env.NODE_ENV !== "production";
     const csp = [
       "default-src 'self'",
@@ -178,6 +185,8 @@ const nextConfig: NextConfig = {
       { source: "/kept", headers: noindex },
       { source: "/preview", headers: noindex },
       { source: "/preview/:path*", headers: noindex },
+      { source: "/terms", headers: noindexFollow },
+      { source: "/privacy", headers: noindexFollow },
     ];
   },
 };
