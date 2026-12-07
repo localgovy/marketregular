@@ -157,7 +157,7 @@ export async function namedMenuSales(
     const names = match === "exact" ? [...new Set(chunk.map(({ pair }) => pair.name))] : null;
     const rows = await readMenus([...vendorSlugById.keys()], names);
     rows.sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
-    const grouped = new Map<string, ReturnType<typeof rowSale>[]>();
+    const grouped = new Map<string, NonNullable<ReturnType<typeof rowSale>>[]>();
     for (const row of rows) {
       if (typeof row.vendor_id !== "string" || typeof row.name !== "string") continue;
       const vendorSlug = vendorSlugById.get(row.vendor_id);

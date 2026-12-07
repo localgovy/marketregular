@@ -15,7 +15,6 @@ const chalkButton =
   "inline-flex h-11 w-full items-center justify-center rounded-sm bg-chalk px-3.5 text-sm font-semibold text-board hover:bg-white";
 
 export function HomeSignupCard({ signedIn = false }: { signedIn?: boolean }) {
-  const nameId = useId();
   const emailId = useId();
   const passwordId = useId();
   const confirmId = useId();
@@ -58,12 +57,6 @@ export function HomeSignupCard({ signedIn = false }: { signedIn?: boolean }) {
       />
       <p className="my-2.5 text-sm text-chalk/80">or use email</p>
       <form action={submit} className="grid gap-2">
-        <div className="grid gap-1">
-          <label htmlFor={nameId} className="text-sm font-semibold">
-            Name on posts
-          </label>
-          <input id={nameId} name="display_name" autoComplete="nickname" className={fieldClass} />
-        </div>
         <div className="grid gap-1">
           <label htmlFor={emailId} className="text-sm font-semibold">
             Email

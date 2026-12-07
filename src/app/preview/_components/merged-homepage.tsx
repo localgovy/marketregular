@@ -391,7 +391,7 @@ export function MergedHomepage({
               ) : null}
               <h1 id="home-title">Find your next market.</h1>
               <p className="mt-3 max-w-[34ch] text-lg leading-snug text-[#38342f]">
-                Browse real stall menus from Ontario farmers&apos; markets and holiday markets, then see when and where to go.
+                Buy products from vendors at Ontario farmers&apos; markets and holiday markets, then see when and where to go.
               </p>
               <form action="/products" method="get" role="search" className="mt-4 grid gap-1.5">
                 <label htmlFor={searchId} className="text-sm font-semibold">
@@ -731,17 +731,17 @@ export function MergedHomepage({
           <div className="mt-6 grid gap-5 rounded-sm bg-board p-4 text-chalk min-[900px]:grid-cols-[1.15fr_0.85fr] min-[900px]:items-center min-[900px]:gap-9 min-[900px]:p-8">
             <div>
               <h2 id="pickup-title" className="mb-2 text-chalk">
-                Pickup and Pre-Order
+                Buy for pickup or preorder
               </h2>
               <p className="max-w-[46ch]">
-                Save a stall on your account, then go when the market is open.
+                Pay the vendor on {SITE_NAME}. Collect the order at the market.
               </p>
               <ol className="mt-3.5 grid gap-2">
                 {(
                   [
-                    ["Find something good", "Browse a vendor's real menu."],
-                    ["Save the stall", "Keep it on your account, with the market and the hours."],
-                    ["Go when it's open", "Show up during the market's hours."],
+                    ["Choose a product", "Add it from a vendor's menu."],
+                    ["Pay the vendor", "Checkout here. The order stays on your account."],
+                    ["Pick it up", "Collect it in the pickup window, or preorder and go once the vendor sets a time."],
                   ] as const
                 ).map(([title, line], index) => (
                   <li key={title} className="grid grid-cols-[30px_minmax(0,1fr)] items-start gap-2.5">
