@@ -2,7 +2,13 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { heroPlates, homeMarketLists } from "@/app/preview/_lib/merged-home-clock";
+import {
+  heroPlates,
+  homeMarketLists,
+  soonestVisit,
+  visitChip,
+  visitWhereLine,
+} from "@/app/preview/_lib/merged-home-clock";
 import type {
   MergedChipKind,
   MergedHeroPlate,
@@ -237,13 +243,14 @@ export function MergedHomepage({
   const railRef = useRef<HTMLUListElement>(null);
   const nearRequest = useRef(0);
   const nowMs = useNow(data.renderedAt);
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
   const markets = useMemo(
-    () => homeMarketLists(data.clockMarkets, new Date(nowMs)),
-    [data.clockMarkets, nowMs],
+    () => homeMarketLists(data.clockMarkets, now),
+    [data.clockMarkets, now],
   );
   const plates = useMemo(
-    () => heroPlates(data.hero.byDay, data.products, new Date(nowMs)),
-    [data.hero.byDay, data.products, nowMs],
+    () => heroPlates(data.hero.byDay, data.products, now),
+    [data.hero.byDay, data.products, now],
   );
   const cookieSignedIn = useAuthCookie(signedIn);
   const viewerSignedIn = signedIn || cookieSignedIn;
@@ -654,7 +661,17 @@ export function MergedHomepage({
               aria-label="Products at local market stalls"
               className="grid snap-x snap-mandatory grid-flow-col auto-cols-[minmax(222px,68%)] gap-2.5 overflow-x-auto pb-3.5 min-[900px]:auto-cols-[calc((100%-40px)/5)]"
             >
-              {data.products.map((product) => (
+              {data.products.map((product) => {
+                const chosen = soonestVisit(product.visits, now);
+                const when = (chosen && visitChip(chosen, now)) || {
+                  chip: "See hours",
+                  chipKind: "next" as const,
+                  when: "See the vendor's markets",
+                };
+                const marketName = chosen?.marketName ?? null;
+                const marketHref = chosen?.marketHref ?? null;
+                const stall = chosen?.stall ?? null;
+                return (
                 <li
                   key={`${product.href}-${product.name}`}
                   className="flex snap-start flex-col rounded-sm border border-border bg-card"
@@ -700,20 +717,20 @@ export function MergedHomepage({
                       </span>
                       {product.vendorName}
                     </Link>
-                    {product.marketName && product.marketHref ? (
+                    {marketName && marketHref ? (
                       <p className="text-sm text-muted-foreground">
-                        <Link href={product.marketHref} className="text-muted-foreground hover:underline">
-                          {product.marketName}
+                        <Link href={marketHref} className="text-muted-foreground hover:underline">
+                          {marketName}
                         </Link>
-                        {product.stall ? ` · ${product.stall}` : null}
+                        {stall ? ` · ${stall}` : null}
                       </p>
                     ) : null}
                     <p className="flex flex-col items-start gap-1 text-sm font-semibold">
-                      <span className={chipClass(product.chipKind)}>
-                        <ChipDot kind={product.chipKind} />
-                        {product.chip}
+                      <span className={chipClass(when.chipKind)}>
+                        <ChipDot kind={when.chipKind} />
+                        {when.chip}
                       </span>
-                      <WhenLine when={product.when} />
+                      <WhenLine when={when.when} />
                     </p>
                     <div className="mt-auto flex flex-wrap items-center gap-2 pt-1.5">
                       <Link
@@ -731,7 +748,8 @@ export function MergedHomepage({
                     </div>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <p className="text-muted-foreground">Those menu items are not in the directory right now.</p>
@@ -821,7 +839,10 @@ export function MergedHomepage({
           </div>
           {data.vendors.length ? (
             <ul className="grid snap-x snap-mandatory grid-flow-col auto-cols-[minmax(272px,86%)] gap-2.5 overflow-x-auto pb-3 min-[900px]:grid-flow-row min-[900px]:auto-cols-auto min-[900px]:grid-cols-3 min-[900px]:overflow-visible">
-              {data.vendors.map((vendor) => (
+              {data.vendors.map((vendor) => {
+                const chosen = soonestVisit(vendor.visits, now);
+                const where = chosen ? visitWhereLine(chosen, now) : null;
+                return (
                 <li
                   key={vendor.href}
                   className="flex snap-start flex-col gap-2.5 rounded-sm border border-border border-t-[3px] border-t-primary bg-card p-3"
@@ -856,7 +877,7 @@ export function MergedHomepage({
                       ) : null}
                     </div>
                   </div>
-                  {vendor.where ? <p className="text-sm text-muted-foreground">{vendor.where}</p> : null}
+                  {where ? <p className="text-sm text-muted-foreground">{where}</p> : null}
                   {vendor.photos.length ? (
                     <div className="grid grid-cols-2 gap-1.5">
                       {vendor.photos.map((photo) => (
@@ -900,7 +921,8 @@ export function MergedHomepage({
                     See all {tally(vendor.menuCount)} {vendor.menuCount === 1 ? "menu item" : "menu items"}
                   </Link>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <p className="text-muted-foreground">Those vendors are not in the directory right now.</p>

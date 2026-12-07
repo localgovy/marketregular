@@ -431,6 +431,64 @@ export function platesFromProducts(products: readonly HeroPlateProduct[], now: D
   }));
 }
 
+/** One stall's next session. The browser picks the soonest again as the clock moves. */
+export type HomeVisitClock = {
+  marketName: string;
+  marketHref: string;
+  province: string;
+  stall: string | null;
+  schedules: ScheduleRow[];
+};
+
+export function soonestVisit(visits: readonly HomeVisitClock[], now: Date): HomeVisitClock | null {
+  let best: { visit: HomeVisitClock; wait: number } | null = null;
+  for (const visit of visits) {
+    const slot = nextOpenSlot(visit.schedules, visit.province, now);
+    if (!slot) continue;
+    if (!best || slot.waitMinutes < best.wait) best = { visit, wait: slot.waitMinutes };
+  }
+  return best?.visit ?? null;
+}
+
+export function visitChip(
+  visit: HomeVisitClock,
+  now: Date,
+): { chip: string; chipKind: MergedChipKind; when: string } | null {
+  const slot = nextOpenSlot(visit.schedules, visit.province, now);
+  if (!slot) return null;
+  const hours = hoursPhrase(slot.opensAt, slot.closesAt);
+  if (slot.waitMinutes === 0) {
+    const openRow = todaySession(visit.schedules, visit.province, now);
+    const last = openRow != null && seasonEndsToday(openRow, visit.province, now);
+    return {
+      chip: last ? "Last day" : "Open today",
+      chipKind: "open",
+      when: `Today · ${hours}`,
+    };
+  }
+  if (slot.offset === 0) {
+    return {
+      chip: `Opens ${formatTime(slot.opensAt)}`,
+      chipKind: "later",
+      when: `Today · ${hours}`,
+    };
+  }
+  const label = datePhrase(slot.offset, visit.province, now);
+  return { chip: "Next market day", chipKind: "next", when: `${label} · ${hours}` };
+}
+
+export function visitWhereLine(visit: HomeVisitClock, now: Date): string | null {
+  const slot = nextOpenSlot(visit.schedules, visit.province, now);
+  if (!slot) return null;
+  if (slot.waitMinutes === 0) {
+    const row = todaySession(visit.schedules, visit.province, now);
+    if (row && seasonEndsToday(row, visit.province, now)) return `${visit.marketName} · Today, last day`;
+    return `${visit.marketName} · Today`;
+  }
+  if (slot.offset === 0) return `${visit.marketName} · Today, opens ${formatTime(slot.opensAt)}`;
+  return `${visit.marketName} · Next: ${datePhrase(slot.offset, visit.province, now)}`;
+}
+
 /** Sampled photos for this Toronto day, or the product fallback when that day was not cached. */
 export function heroPlates(
   byDay: Readonly<Record<string, MergedHeroPlate[]>>,

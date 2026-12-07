@@ -23,8 +23,11 @@ import {
   heroPlates,
   homeMarketLists,
   nextCivilInstant,
+  soonestVisit,
   torontoYmd,
+  visitChip,
   type HomeClockMarket,
+  type HomeVisitClock,
 } from "../src/app/preview/_lib/merged-home-clock.ts";
 import { isInjectionProbe } from "../src/lib/injection-probe.ts";
 import {
@@ -166,6 +169,33 @@ test("open now and the daily hero follow the Toronto clock", () => {
   };
   assert.equal(heroPlates(byDay, products, monday)[0]?.title, "Monday loaf");
   assert.equal(heroPlates(byDay, products, tuesday)[0]?.title, "Sourdough");
+
+  const early: HomeVisitClock = {
+    marketName: "Morning market",
+    marketHref: "/markets/morning",
+    province: "ON",
+    stall: null,
+    schedules: [
+      { weekday: 1, opens_at: "08:00", closes_at: "12:00", season_start: null, season_end: null },
+    ],
+  };
+  const late: HomeVisitClock = {
+    marketName: "Evening market",
+    marketHref: "/markets/evening",
+    province: "ON",
+    stall: null,
+    schedules: [
+      { weekday: 1, opens_at: "16:00", closes_at: "19:00", season_start: null, season_end: null },
+    ],
+  };
+  const morning = new Date("2026-12-07T14:30:00Z");
+  const afternoon = new Date("2026-12-07T18:30:00Z");
+  const evening = new Date("2026-12-07T21:30:00Z");
+  assert.equal(soonestVisit([early, late], morning)?.marketName, "Morning market");
+  assert.equal(visitChip(early, morning)?.chip, "Open today");
+  assert.equal(soonestVisit([early, late], afternoon)?.marketName, "Evening market");
+  assert.equal(visitChip(early, afternoon)?.chip, "Next market day");
+  assert.equal(visitChip(late, evening)?.chip, "Open today");
 });
 
 test("the homepage is cached and reads open now on the browser clock", () => {

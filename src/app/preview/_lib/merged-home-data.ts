@@ -18,31 +18,30 @@ import {
 import { visiblePriceCents } from "@/lib/product-hits";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
-import { formatTime, nextOpenSlot, type NextOpenSlot } from "@/lib/schedule";
+import { formatStallNote } from "@/lib/stall-note";
+import { createServiceClient } from "@/lib/supabase/admin";
+import type { Market, MarketSchedule, StallRef, Vendor } from "@/types/database";
 import {
-  datePhrase,
   daySeed,
-  hoursPhrase,
   nextCivilInstant,
   platesFromProducts,
   HERO_PLATE_COUNT,
   mulberry32,
   preferDistinctVendors,
-  seasonEndsToday,
   shuffleRows,
+  soonestVisit,
   todayLabel,
-  todaySession,
   torontoYmd,
+  visitChip,
+  visitWhereLine,
   type HomeClockMarket,
+  type HomeVisitClock,
   type MergedChipKind,
   type MergedHeroPlate,
   type MergedMarketCard,
 } from "@/app/preview/_lib/merged-home-clock";
 
-export type { HomeClockMarket, MergedChipKind, MergedHeroPlate, MergedMarketCard };
-import { formatStallNote } from "@/lib/stall-note";
-import { createServiceClient } from "@/lib/supabase/admin";
-import type { Market, MarketSchedule, StallRef, Vendor } from "@/types/database";
+export type { HomeClockMarket, HomeVisitClock, MergedChipKind, MergedHeroPlate, MergedMarketCard };
 
 const CITY_CAP = 6;
 
@@ -117,6 +116,8 @@ export type MergedProductCard = {
   chip: string;
   chipKind: MergedChipKind;
   when: string;
+  /** Every stall this product can be collected from. The browser picks the soonest. */
+  visits: HomeVisitClock[];
   saleOffer: SaleOffer | null;
 };
 
@@ -128,6 +129,8 @@ export type MergedVendorCard = {
   rating: string | null;
   reviewCount: number;
   where: string | null;
+  /** Every stall this vendor works. The browser picks the soonest. */
+  visits: HomeVisitClock[];
   photos: Array<{
     name: string;
     price: string | null;
@@ -165,13 +168,6 @@ type MenuRow = {
   product_category: string | null;
   contains_alcohol: boolean;
   can_buy: boolean;
-};
-
-type Visit = {
-  market: Market;
-  stall: StallRef;
-  schedules: MarketSchedule[];
-  slot: NextOpenSlot;
 };
 
 function normalizeName(value: string) {
@@ -213,59 +209,39 @@ function stallSchedules(stall: StallRef, schedules: MarketSchedule[]) {
   return schedules.filter((row) => days.has(Number(row.weekday)));
 }
 
-function pickVisit(
+function visitClocks(
   stalls: StallRef[],
   marketsById: Map<string, Market>,
   schedulesByMarket: Map<string, MarketSchedule[]>,
-  now: Date,
-): Visit | null {
-  let best: Visit | null = null;
+): HomeVisitClock[] {
+  const visits: HomeVisitClock[] = [];
   for (const stall of stalls) {
     const market = marketsById.get(stall.market_id);
     if (!market) continue;
     const schedules = stallSchedules(stall, schedulesByMarket.get(market.id) ?? []);
-    const slot = nextOpenSlot(schedules, market.province, now);
-    if (!slot) continue;
-    if (!best || slot.waitMinutes < best.slot.waitMinutes) {
-      best = { market, stall, schedules, slot };
-    }
+    if (!schedules.length) continue;
+    visits.push({
+      marketName: market.name,
+      marketHref: `/markets/${market.slug}`,
+      province: market.province,
+      stall: formatStallNote(stall.stall ?? null),
+      schedules: schedules.map((row) => ({
+        weekday: Number(row.weekday),
+        opens_at: row.opens_at,
+        closes_at: row.closes_at,
+        season_start: row.season_start,
+        season_end: row.season_end,
+      })),
+    });
   }
-  return best;
+  return visits;
 }
 
-function visitWhen(visit: Visit, now: Date) {
-  const { slot, schedules, market } = visit;
-  const hours = hoursPhrase(slot.opensAt, slot.closesAt);
-  if (slot.waitMinutes === 0) {
-    const openRow = todaySession(schedules, market.province, now);
-    const last = openRow != null && seasonEndsToday(openRow, market.province, now);
-    return {
-      chip: last ? "Last day" : "Open today",
-      chipKind: "open" as const,
-      when: `Today · ${hours}`,
-    };
-  }
-  if (slot.offset === 0) {
-    return {
-      chip: `Opens ${formatTime(slot.opensAt)}`,
-      chipKind: "later" as const,
-      when: `Today · ${hours}`,
-    };
-  }
-  const label = datePhrase(slot.offset, market.province, now);
-  return { chip: "Next market day", chipKind: "next" as const, when: `${label} · ${hours}` };
-}
-
-function visitWhere(visit: Visit, now: Date) {
-  const { slot, market, schedules } = visit;
-  if (slot.waitMinutes === 0) {
-    const row = todaySession(schedules, market.province, now);
-    if (row && seasonEndsToday(row, market.province, now)) return `${market.name} · Today, last day`;
-    return `${market.name} · Today`;
-  }
-  if (slot.offset === 0) return `${market.name} · Today, opens ${formatTime(slot.opensAt)}`;
-  return `${market.name} · Next: ${datePhrase(slot.offset, market.province, now)}`;
-}
+const SEE_HOURS = {
+  chip: "See hours",
+  chipKind: "next" as const,
+  when: "See the vendor's markets",
+};
 
 
 function selectMissingColumn(
@@ -660,15 +636,13 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
     if (!vendor) continue;
     const menu = findMenu(menusByVendor.get(vendor.id) ?? [], pick.names);
     if (!menu?.image_url) continue;
-    const visit = pickVisit(
+    const visits = visitClocks(
       stallsByVendor.get(vendor.id) ?? [],
       marketsById,
       schedulesByMarket,
-      now,
     );
-    const when = visit
-      ? visitWhen(visit, now)
-      : { chip: "See hours", chipKind: "next" as const, when: "See the vendor's markets" };
+    const chosen = soonestVisit(visits, now);
+    const when = (chosen && visitChip(chosen, now)) || SEE_HOURS;
     const card: MergedProductCard = {
       name: menu.name,
       href: `/vendors/${vendor.slug}#menu`,
@@ -678,10 +652,11 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
       vendorName: vendor.name,
       vendorHref: `/vendors/${vendor.slug}`,
       logoUrl: vendor.logo_url,
-      marketName: visit?.market.name ?? null,
-      marketHref: visit ? `/markets/${visit.market.slug}` : null,
-      stall: formatStallNote(visit?.stall.stall ?? null),
+      marketName: chosen?.marketName ?? null,
+      marketHref: chosen?.marketHref ?? null,
+      stall: chosen?.stall ?? null,
       ...when,
+      visits,
       saleOffer: offerForMenu(menu, vendor.slug),
     };
     products.push(card);
@@ -708,12 +683,12 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
         ];
       });
     if (highlights.length < 2) continue;
-    const visit = pickVisit(
+    const visits = visitClocks(
       stallsByVendor.get(vendor.id) ?? [],
       marketsById,
       schedulesByMarket,
-      now,
     );
+    const chosen = soonestVisit(visits, now);
     const rating =
       vendor.rating_avg != null && Number.isFinite(vendor.rating_avg)
         ? vendor.rating_avg.toFixed(1)
@@ -725,7 +700,8 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
       logoUrl: vendor.logo_url,
       rating,
       reviewCount: vendor.review_count,
-      where: visit ? visitWhere(visit, now) : null,
+      where: chosen ? visitWhereLine(chosen, now) : null,
+      visits,
       photos: highlights,
       menuCount: row.menuCount,
     });
