@@ -56,8 +56,8 @@ function HeroPlateRotator({
 }) {
   const [index, setIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
-  const [linkFocused, setLinkFocused] = useState(false);
-  const paused = hovered || linkFocused;
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
   const { reduced, ready } = useReducedMotion();
   const hasPrice = plates.some((item) => item.price);
   useEffect(() => {
@@ -81,37 +81,35 @@ function HeroPlateRotator({
   if (!plate) return null;
   return (
     <div
-      className="relative isolate min-h-[230px] overflow-hidden rounded-sm bg-secondary text-white"
+      className="group relative isolate flex min-h-[230px] flex-col justify-end overflow-hidden rounded-sm bg-secondary text-white"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Node) || !event.currentTarget.contains(next)) setFocused(false);
+      }}
     >
-      <Link
-        href={plate.href}
-        className="block min-h-[230px] text-white"
-        onFocus={() => setLinkFocused(true)}
-        onBlur={() => setLinkFocused(false)}
-      >
-        <img
-          key={plate.imageUrl}
-          src={plate.imageUrl}
-          alt=""
-          className={cn(
-            "absolute inset-0 -z-20 size-full object-cover",
-            zoom && "transition-transform duration-500 hover:scale-[1.03]",
-          )}
-        />
-        <span className="absolute inset-x-0 bottom-0 -z-10 h-[62%] bg-gradient-to-t from-[rgba(18,22,16,0.88)] to-transparent" />
+      <img
+        key={plate.imageUrl}
+        src={plate.imageUrl}
+        alt=""
+        className={cn(
+          "absolute inset-0 -z-20 size-full object-cover",
+          zoom && "transition-transform duration-500 group-hover:scale-[1.03]",
+        )}
+      />
+      <span className="absolute inset-x-0 bottom-0 -z-10 h-[62%] bg-gradient-to-t from-[rgba(18,22,16,0.88)] to-transparent" />
+      <Link href={plate.href} className="relative flex min-h-[230px] flex-col justify-end p-3 text-white">
         {plate.price ? (
           <span className="absolute top-2.5 left-2.5 rounded-sm bg-card px-2 py-1 font-heading text-sm font-semibold text-foreground">
             {plate.price}
           </span>
         ) : null}
-        <span className="absolute inset-x-3 bottom-3">
-          <b className="line-clamp-2 block font-heading text-xl leading-tight font-semibold tracking-[-0.03em]">
-            {plate.title}
-          </b>
-          <small className="mt-0.5 block text-sm">{plate.caption}</small>
-        </span>
+        <b className="block break-words font-heading text-xl leading-tight font-semibold tracking-[-0.03em]">
+          {plate.title}
+        </b>
+        <small className="mt-0.5 block break-words text-sm">{plate.caption}</small>
       </Link>
       {plates.length > 1 ? (
         <div
@@ -181,6 +179,26 @@ function ChipDot({ kind }: { kind: MergedChipKind }) {
   );
 }
 
+function weekendSample(cards: MergedMarketCard[], cap: number) {
+  const saturday = cards.filter((card) => card.chip === "Saturday");
+  const sunday = cards.filter((card) => card.chip === "Sunday");
+  const mixed: MergedMarketCard[] = [];
+  for (let index = 0; index < 5 && mixed.length < cap; index += 1) {
+    const sat = saturday[index];
+    const sun = sunday[index];
+    if (sat) mixed.push(sat);
+    if (mixed.length < cap && sun) mixed.push(sun);
+  }
+  if (mixed.length >= cap) return mixed;
+  const used = new Set(mixed.map((card) => card.id));
+  for (const card of [...saturday, ...sunday]) {
+    if (mixed.length >= cap) break;
+    if (used.has(card.id)) continue;
+    mixed.push(card);
+  }
+  return mixed;
+}
+
 function kmBetween(origin: { lat: number; lng: number }, card: MergedMarketCard) {
   if (card.lat == null || card.lng == null) return Number.POSITIVE_INFINITY;
   const toRad = (value: number) => (value * Math.PI) / 180;
@@ -215,13 +233,12 @@ export function MergedHomepage({
     const cap = 10;
     if (tab === "open") return data.markets.open.slice(0, cap);
     if (tab === "later") return data.markets.later.slice(0, cap);
-    if (tab === "weekend" || !origin) return data.markets.weekend.slice(0, cap);
-    const byId = new Map<string, MergedMarketCard>();
-    for (const card of [...data.markets.open, ...data.markets.later, ...data.markets.weekend]) {
-      if (card.lat == null || card.lng == null) continue;
-      byId.set(card.id, card);
+    if (tab === "near" && origin) {
+      return [...data.markets.near]
+        .sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b))
+        .slice(0, cap);
     }
-    return [...byId.values()].sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b)).slice(0, cap);
+    return weekendSample(data.markets.weekend, cap);
   }, [data.markets, origin, tab]);
 
   useEffect(() => {
@@ -507,7 +524,7 @@ export function MergedHomepage({
             </div>
             {tab === "near" && locating ? (
               <p className="mb-2 rounded-sm border border-dashed border-[#cfc6b6] bg-secondary px-2.5 py-2 text-sm text-muted-foreground">
-                Finding markets near you.
+                Finding markets near you. Showing this weekend&apos;s markets for now.
               </p>
             ) : null}
             {tab === "near" && nearNote && !origin ? (
@@ -816,26 +833,27 @@ export function MergedHomepage({
                   {vendor.photos.length ? (
                     <div className="grid grid-cols-2 gap-1.5">
                       {vendor.photos.map((photo) => (
-                        <Link
-                          key={photo.imageUrl}
-                          href={vendor.menuHref}
-                          className={cn(
-                            "relative isolate block aspect-square overflow-hidden rounded-sm bg-secondary text-white",
-                            photo.contain && "bg-white",
-                          )}
-                        >
-                          <img
-                            src={photo.imageUrl}
-                            alt=""
+                        <Link key={photo.imageUrl} href={vendor.menuHref} className="block text-foreground">
+                          <span
                             className={cn(
-                              "absolute inset-0 -z-20 size-full object-cover",
-                              photo.contain && "object-contain p-1",
+                              "relative block aspect-square overflow-hidden rounded-sm bg-secondary",
+                              photo.contain && "bg-white",
                             )}
-                          />
-                          <span className="absolute inset-x-0 bottom-0 -z-10 h-1/2 bg-gradient-to-t from-[rgba(18,22,16,0.85)] to-transparent" />
-                          <span className="absolute inset-x-1.5 bottom-1.5 text-sm leading-tight">
-                            <b className="block font-semibold">{photo.name}</b>
-                            {photo.price ? <i className="font-heading text-sm font-semibold not-italic">{photo.price}</i> : null}
+                          >
+                            <img
+                              src={photo.imageUrl}
+                              alt=""
+                              className={cn(
+                                "absolute inset-0 size-full object-cover",
+                                photo.contain && "object-contain p-1",
+                              )}
+                            />
+                          </span>
+                          <span className="mt-1.5 block text-sm leading-tight">
+                            <b className="block break-words font-semibold">{photo.name}</b>
+                            {photo.price ? (
+                              <i className="font-heading text-sm font-semibold not-italic">{photo.price}</i>
+                            ) : null}
                           </span>
                         </Link>
                       ))}

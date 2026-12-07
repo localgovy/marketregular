@@ -145,25 +145,28 @@ function pluralOf(stem: string) {
   return `${stem}s`;
 }
 
-/** asparagus, hummus, plus, and glass are not plurals. */
-function addPluralStem(forms: Set<string>, word: string) {
-  if (/(?:us|is|as|ss)$/.test(word)) return;
+/** The singular when the plural rule rebuilds this word. pies → pie. asparagus stays null. */
+function realPluralStem(word: string) {
+  if (/(?:us|is|as|ss)$/.test(word)) return null;
   if (word.length > 4 && word.endsWith("ies")) {
     const stem = `${word.slice(0, -3)}y`;
-    if (pluralOf(stem) === word) forms.add(stem);
-    return;
+    return pluralOf(stem) === word ? stem : null;
   }
   if (word.endsWith("es") && word.length > 2) {
     const stem = word.slice(0, -2);
-    if (pluralOf(stem) === word) {
-      forms.add(stem);
-      return;
-    }
+    if (pluralOf(stem) === word) return stem;
   }
   if (word.length > 3 && word.endsWith("s")) {
     const stem = word.slice(0, -1);
-    if (pluralOf(stem) === word) forms.add(stem);
+    if (pluralOf(stem) === word) return stem;
   }
+  return null;
+}
+
+/** asparagus, hummus, plus, and glass are not plurals. */
+function addPluralStem(forms: Set<string>, word: string) {
+  const stem = realPluralStem(word);
+  if (stem) forms.add(stem);
 }
 
 function wordForms(word: string) {
@@ -178,32 +181,42 @@ function wordForms(word: string) {
 
 type MatchKind = "word" | "inflection" | "prefix" | "none";
 
-function matchKind(word: string, queryWord: string): MatchKind {
-  if (word === queryWord) return "word";
+function matchKind(word: string, queryWord: string): { kind: MatchKind; extra: number } {
+  if (word === queryWord) return { kind: "word", extra: 0 };
   // One word has to be a form of the other. Comparing every generated form
   // would treat "car" and "card" as the same word, because both grow a "cards".
   // Both directions, so a fake stem like "asparagu" cannot claim "asparagus"
   // just by growing an s. A real plural still round-trips (pie ↔ pies).
-  if (wordForms(queryWord).has(word) && wordForms(word).has(queryWord)) return "inflection";
+  if (wordForms(queryWord).has(word) && wordForms(word).has(queryWord)) {
+    return { kind: "inflection", extra: 0 };
+  }
+  // "pies" is the plural of pie, not a prefix of a longer word.
   if (
+    realPluralStem(queryWord) == null &&
     queryWord.length >= 4 &&
     word.startsWith(queryWord) &&
     !(word === `${queryWord}s` && /(?:us|is|as|ss)$/.test(word))
   ) {
-    return "prefix";
+    return { kind: "prefix", extra: word.length - queryWord.length };
   }
-  return "none";
+  return { kind: "none", extra: 0 };
 }
 
-function bestKind(nameWords: string[], queryWord: string): MatchKind {
+function bestKind(nameWords: string[], queryWord: string) {
   let best: MatchKind = "none";
+  let extra = 0;
   for (const word of nameWords) {
-    const kind = matchKind(word, queryWord);
-    if (kind === "word") return "word";
-    if (kind === "inflection") best = "inflection";
-    else if (kind === "prefix" && best === "none") best = "prefix";
+    const match = matchKind(word, queryWord);
+    if (match.kind === "word") return match;
+    if (match.kind === "inflection") {
+      best = "inflection";
+      extra = 0;
+    } else if (match.kind === "prefix" && (best === "none" || match.extra < extra)) {
+      best = "prefix";
+      extra = match.extra;
+    }
   }
-  return best;
+  return { kind: best, extra };
 }
 
 /** 0 exact string, 1 every word is whole or inflected, 2 a prefix or a partial, 3 none. */
@@ -213,15 +226,19 @@ function headerNameScore(name: string, query: string) {
   const nameWords = headerWords(name);
   const queryWords = headerWords(query).filter((word) => !HEADER_STOPWORDS.has(word));
   if (!foldedName || !foldedQuery || !nameWords.length || !queryWords.length) {
-    return { rank: 3, matched: 0 };
+    return { rank: 3, matched: 0, extra: 0 };
   }
-  const kinds = queryWords.map((queryWord) => bestKind(nameWords, queryWord));
-  const matched = kinds.filter((kind) => kind !== "none").length;
-  if (matched === 0) return { rank: 3, matched: 0 };
-  if (foldedName === foldedQuery) return { rank: 0, matched };
-  const firm = kinds.every((kind) => kind === "word" || kind === "inflection");
-  if (firm) return { rank: 1, matched };
-  return { rank: 2, matched };
+  const parts = queryWords.map((queryWord) => bestKind(nameWords, queryWord));
+  const matched = parts.filter((part) => part.kind !== "none").length;
+  const extra = parts.reduce(
+    (max, part) => (part.kind === "none" ? max : Math.max(max, part.extra)),
+    0,
+  );
+  if (matched === 0) return { rank: 3, matched: 0, extra: 0 };
+  if (foldedName === foldedQuery) return { rank: 0, matched, extra: 0 };
+  const firm = parts.every((part) => part.kind === "word" || part.kind === "inflection");
+  if (firm) return { rank: 1, matched, extra: 0 };
+  return { rank: 2, matched, extra };
 }
 
 function joinDetail(parts: Array<string | null | undefined>) {
@@ -495,6 +512,7 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       (a, b) =>
         a.rank - b.rank ||
         b.matched - a.matched ||
+        a.extra - b.extra ||
         placeRank(offerPlace(a.hit).market?.session) - placeRank(offerPlace(b.hit).market?.session) ||
         a.hit.itemName.localeCompare(b.hit.itemName),
     );
@@ -572,6 +590,7 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     city: string | null;
     logoUrl: string | null;
     nameRank: number;
+    placeRank: number;
     vendorSlugs: Set<string>;
   };
   const markets = new Map<string, MarketPick>();
@@ -587,6 +606,7 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       city: market.city || null,
       logoUrl: market.logo_url,
       nameRank,
+      placeRank: 3,
       vendorSlugs: new Set(),
     });
   }
@@ -595,6 +615,16 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     for (const hall of directory.halls.get(offer.hit.vendorId) ?? []) {
       if (seen.has(hall.slug)) continue;
       seen.add(hall.slug);
+      const sessionRank = placeRank(
+        hallSession(
+          {
+            days: hall.days,
+            province: hall.province,
+            schedules: directory.schedulesByMarket[hall.marketId] ?? [],
+          },
+          now,
+        ),
+      );
       const current = markets.get(hall.slug);
       const known = directory.markets.find((item) => item.slug === hall.slug);
       if (!current) {
@@ -609,11 +639,13 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
                 headerNameScore(known.city, query).rank,
               )
             : 3,
+          placeRank: sessionRank,
           vendorSlugs: new Set([offer.hit.vendorSlug]),
         });
         continue;
       }
       current.vendorSlugs.add(offer.hit.vendorSlug);
+      if (sessionRank < current.placeRank) current.placeRank = sessionRank;
       if (!current.city && known?.city) current.city = known.city;
       if (!current.logoUrl && known?.logo_url) current.logoUrl = known.logo_url;
     }
@@ -622,6 +654,7 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     .sort(
       (a, b) =>
         a.nameRank - b.nameRank ||
+        a.placeRank - b.placeRank ||
         b.vendorSlugs.size - a.vendorSlugs.size ||
         a.name.localeCompare(b.name),
     )

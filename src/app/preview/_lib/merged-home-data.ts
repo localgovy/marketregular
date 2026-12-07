@@ -165,6 +165,7 @@ export type MergedHomeData = {
     open: MergedMarketCard[];
     later: MergedMarketCard[];
     weekend: MergedMarketCard[];
+    near: MergedMarketCard[];
   };
   products: MergedProductCard[];
   aisles: Array<{ slug: string; label: string; href: string; imageUrl: string | null; alt: string }>;
@@ -393,16 +394,20 @@ function describeMarket(market: Market, schedules: MarketSchedule[], now: Date):
   const shown = upcoming ?? [...candidates].sort((a, b) => b.offset - a.offset)[0];
   let weekend: { card: MergedMarketCard; offset: number } | null = null;
   if (shown) {
-    const hours = hoursPhrase(shown.row.opens_at, shown.row.closes_at);
+    const hoursRow = shown.offset === 0 && row ? row : shown.row;
+    const hours = hoursPhrase(hoursRow.opens_at, hoursRow.closes_at);
     const past = shown.offset < 0 || (shown.offset === 0 && today === "done");
     const label = shown.offset === 0 ? "Today" : datePhrase(shown.offset, market.province, now);
-    const back = past ? backPhrase(schedules, market.province, now, Number(shown.row.weekday)) : null;
+    const back = past ? backPhrase(schedules, market.province, now, Number(hoursRow.weekday)) : null;
+    const last = !past && shown.offset === 0 && seasonEndsToday(hoursRow, market.province, now);
     const when = past
       ? back
         ? `${hours}, back ${back}`
         : `${hours}, last one this season`
       : shown.offset === 0
-        ? `Today · ${hours}`
+        ? last
+          ? `Today, last day · ${hours}`
+          : `Today · ${hours}`
         : `${label} · ${hours}`;
     const chipKind: MergedChipKind = past
       ? "done"
@@ -419,6 +424,23 @@ function describeMarket(market: Market, schedules: MarketSchedule[], now: Date):
 
   if (!open && !later && !weekend) return null;
   return { open, later, weekend };
+}
+
+function describeNear(market: Market, schedules: MarketSchedule[], now: Date): MergedMarketCard | null {
+  if (market.lat == null || market.lng == null || !schedules.length) return null;
+  const slot = nextOpenSlot(schedules, market.province, now);
+  if (!slot) return null;
+  const hours = hoursPhrase(slot.opensAt, slot.closesAt);
+  if (slot.waitMinutes === 0) {
+    const row = todaySession(schedules, market.province, now);
+    const last = row != null && seasonEndsToday(row, market.province, now);
+    return marketCard(market, last ? "Last day" : "Open now", "open", `Today · ${hours}`);
+  }
+  if (slot.offset === 0) {
+    return marketCard(market, `Opens ${formatTime(slot.opensAt)}`, "later", `Today · ${hours}`);
+  }
+  const label = datePhrase(slot.offset, market.province, now);
+  return marketCard(market, WEEKDAYS[slot.weekday] ?? label, "next", `${label} · ${hours}`);
 }
 
 function stallSchedules(stall: StallRef, schedules: MarketSchedule[]) {
@@ -451,7 +473,13 @@ function visitWhen(visit: Visit, now: Date) {
   const { slot, schedules, market } = visit;
   const hours = hoursPhrase(slot.opensAt, slot.closesAt);
   if (slot.waitMinutes === 0) {
-    return { chip: "Open today", chipKind: "open" as const, when: `Today · ${hours}` };
+    const openRow = todaySession(schedules, market.province, now);
+    const last = openRow != null && seasonEndsToday(openRow, market.province, now);
+    return {
+      chip: last ? "Last day" : "Open today",
+      chipKind: "open" as const,
+      when: `Today · ${hours}`,
+    };
   }
   if (slot.offset === 0) {
     return {
@@ -879,12 +907,15 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
   const open: MergedMarketCard[] = [];
   const later: MergedMarketCard[] = [];
   const weekendRanked: Array<{ card: MergedMarketCard; offset: number }> = [];
+  const near: MergedMarketCard[] = [];
   for (const market of markets) {
-    const described = describeMarket(market, schedulesByMarket.get(market.id) ?? [], now);
-    if (!described) continue;
-    if (described.open) open.push(described.open);
-    if (described.later) later.push(described.later);
-    if (described.weekend) weekendRanked.push(described.weekend);
+    const schedules = schedulesByMarket.get(market.id) ?? [];
+    const described = describeMarket(market, schedules, now);
+    if (described?.open) open.push(described.open);
+    if (described?.later) later.push(described.later);
+    if (described?.weekend) weekendRanked.push(described.weekend);
+    const nearby = describeNear(market, schedules, now);
+    if (nearby) near.push(nearby);
   }
   open.sort(compareMarkets);
   later.sort(compareMarkets);
@@ -1043,6 +1074,7 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
       open,
       later,
       weekend,
+      near,
     },
     products,
     aisles: AISLES.map((aisle) => {
