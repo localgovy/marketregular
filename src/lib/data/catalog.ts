@@ -962,11 +962,58 @@ let directorySnapshotMemory: DirectorySnapshot | null = null;
 let directorySnapshotTask: Promise<DirectorySnapshot> | null = null;
 let directorySnapshotGeneration = 0;
 
+const headerSearchCache = new Map<string, { expires: number; value: unknown }>();
+const headerSearchInflight = new Map<string, Promise<unknown>>();
+
+/**
+ * One header search at a time per query. A finished read stays for 10 seconds
+ * so the next keystroke can recompute open and later from the same halls.
+ */
+export function shareHeaderSearch<T>(query: string, load: () => Promise<T>): Promise<T> {
+  const cached = headerSearchCache.get(query);
+  if (cached && cached.expires > Date.now()) return Promise.resolve(cached.value as T);
+  const pending = headerSearchInflight.get(query);
+  if (pending) return pending as Promise<T>;
+  const generation = directorySnapshotGeneration;
+  const promise = load()
+    .then((value) => {
+      if (generation === directorySnapshotGeneration) {
+        headerSearchCache.set(query, { expires: Date.now() + 10_000, value });
+      }
+      return value;
+    })
+    .finally(() => {
+      if (headerSearchInflight.get(query) === promise) headerSearchInflight.delete(query);
+    });
+  headerSearchInflight.set(query, promise);
+  return promise;
+}
+
+export type DirectorySnapshotPeek = {
+  vendors: Vendor[];
+  markets: Market[];
+  halls: Map<string, VendorHall[]>;
+  schedulesByMarket: Record<string, MarketSchedule[]>;
+};
+
+/** The directory already in this process. Does not start a load. */
+export function peekDirectorySnapshot(): DirectorySnapshotPeek | null {
+  if (!directorySnapshotMemory || directorySnapshotMemory.expires <= Date.now()) return null;
+  return {
+    vendors: directorySnapshotMemory.vendors,
+    markets: directorySnapshotMemory.markets,
+    halls: directorySnapshotMemory.halls,
+    schedulesByMarket: directorySnapshotMemory.schedulesRecord,
+  };
+}
+
 /** Drop the in-process directory copy after a publish. The data cache tag still expires on its own. */
 export function clearDirectoryMemory() {
   directorySnapshotGeneration += 1;
   directorySnapshotMemory = null;
   directorySnapshotTask = null;
+  headerSearchCache.clear();
+  headerSearchInflight.clear();
 }
 
 async function buildDirectorySnapshot(generation: number): Promise<DirectorySnapshot> {

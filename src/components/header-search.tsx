@@ -183,26 +183,23 @@ export function HeaderSearch({
   useEffect(() => {
     if (!showPanel || settled === query) return;
     let cancelled = false;
-    const id = window.setTimeout(() => {
-      void suggestHeaderSearch(query)
-        .then((next) => {
-          if (cancelled) return;
-          setSuggestions(next);
-          setFailedQuery("");
-          setSettled(query);
-          setActiveIndex(-1);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setSuggestions(EMPTY_SUGGESTIONS);
-          setFailedQuery(query);
-          setSettled(query);
-          setActiveIndex(-1);
-        });
-    }, 180);
+    void suggestHeaderSearch(query)
+      .then((next) => {
+        if (cancelled) return;
+        setSuggestions(next);
+        setFailedQuery("");
+        setSettled(query);
+        setActiveIndex(-1);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSuggestions(EMPTY_SUGGESTIONS);
+        setFailedQuery(query);
+        setSettled(query);
+        setActiveIndex(-1);
+      });
     return () => {
       cancelled = true;
-      window.clearTimeout(id);
     };
   }, [query, settled, showPanel]);
 
