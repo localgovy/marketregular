@@ -203,9 +203,21 @@ test("the homepage keeps the approved brand title and one consistent site name",
   assert.deepEqual(metadata.title, { absolute: "MarketRegular — Find Toronto Farmers’ Market Vendors" });
   assert.equal(metadata.description, "Find vendors and products at Toronto farmers’ markets with MarketRegular. See what vendors sell, where to find them and when markets are open.");
   assert.equal(copyText(siteCopy["/"].heading), "MarketRegular: Toronto farmers’ markets");
-  const website = websiteJsonLd()["@graph"].find((node) => node["@type"] === "WebSite");
+  const graph = websiteJsonLd()["@graph"];
+  const organizations = graph.filter((node) => node["@type"] === "Organization");
+  const websites = graph.filter((node) => node["@type"] === "WebSite");
+  assert.equal(organizations.length, 1);
+  assert.equal(websites.length, 1);
+  const organization = organizations[0];
+  const website = websites[0];
   assert.equal(website?.name, "MarketRegular");
-  assert.equal(website && "alternateName" in website, false);
+  assert.equal(organization?.name, "MarketRegular");
+  assert.equal(website?.alternateName, "Market Regular");
+  assert.equal(organization?.alternateName, "Market Regular");
+  assert.equal(organization?.legalName, "LocalGovy Inc.");
+  assert.equal("sameAs" in (organization ?? {}), false);
+  assert.equal("legalName" in (website ?? {}), false);
+  assert.notEqual(website?.alternateName, SITE_TITLE);
 });
 
 test("vendor snippet overrides affect only the reviewed listings", () => {
