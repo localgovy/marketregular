@@ -12,8 +12,9 @@ import { inSeason } from "@/lib/schedule";
  * The 4% and $0.25 come back only when the vendor causes the cancellation.
  * A shopper cancel, or a refund with no recorded cause, leaves them in place.
  *
- * Public Buy also needs published_menus.can_buy, selling turned on, and an active
- * card account. Selling is approved separately from assigning an owner.
+ * Public Buy also needs published_menus.can_buy, selling turned on, a published
+ * roster market, and an active card account. A new owner turns selling on.
+ * Assigning that same owner again leaves an admin's off switch in place.
  * Alcohol reservations do not charge a card.
  */
 export const VENDOR_SALES_OPEN = true;
@@ -580,9 +581,11 @@ function menuOffered(item: SaleMenu) {
 /** What the stall editor can honestly say about a public Buy or Reserve button. */
 export function stallCardStatusCopy(input: {
   published: boolean;
+  hasMarket: boolean;
   cardPaymentsActive: boolean;
   menus: SaleMenu[];
 }) {
+  if (!input.hasMarket) return "Add a market before a Buy or Reserve button can show.";
   const cards = input.menus.some((item) => menuOffered(item) && !item.alcohol);
   const alcohol = input.menus.some((item) => menuOffered(item) && item.alcohol);
   if (input.cardPaymentsActive) {

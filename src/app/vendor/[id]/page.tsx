@@ -3,6 +3,7 @@ import { BackButton } from "@/components/back-button";
 import { VendorPortalEditor } from "@/components/vendor-portal-editor";
 import { settleStallFeeReturn } from "@/app/actions/selling";
 import { loadVendorPortal } from "@/app/actions/vendor-portal";
+import { loadOpenMarketOpportunities } from "@/lib/load-market-opportunities";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { refreshStallCapabilities, sweepOrderDeadlines } from "@/lib/stall-payments";
 import { VENDOR_SALES_OPEN } from "@/lib/selling";
@@ -85,10 +86,17 @@ export default async function VendorEditorPage({
     query.view === "orders" ||
     query.view === "products" ||
     query.view === "markets" ||
+    query.view === "opportunities" ||
     query.view === "profile" ||
     query.view === "payments"
       ? query.view
       : "today";
+  const opportunities =
+    view === "opportunities"
+      ? await loadOpenMarketOpportunities(
+          listing.menus.flatMap((item) => (item.product_category ? [item.product_category] : [])),
+        )
+      : [];
 
   return (
     <VendorPortalEditor
@@ -97,8 +105,10 @@ export default async function VendorEditorPage({
       paymentsConfigured={stripeConnectConfigured()}
       feeNote={feeNote}
       view={view}
+      opportunities={opportunities}
       fee={query.fee ?? null}
       setupError={setupError}
+      now={new Date().toISOString()}
     />
   );
 }

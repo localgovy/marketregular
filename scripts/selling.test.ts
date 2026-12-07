@@ -805,6 +805,7 @@ test("checkout returns use the public site, not the request host", () => {
   assert.equal(
     stallCardStatusCopy({
       published: false,
+      hasMarket: true,
       cardPaymentsActive: true,
       menus: [],
     }),
@@ -813,10 +814,29 @@ test("checkout returns use the public site, not the request host", () => {
   assert.equal(
     stallCardStatusCopy({
       published: true,
+      hasMarket: true,
       cardPaymentsActive: false,
       menus: [{ forSale: true, priceCents: 800, pickup: true, preorder: false, alcohol: true }],
     }),
     "Finish the payment setup before a Buy button can show. Alcohol can still be reserved.",
+  );
+  assert.equal(
+    stallCardStatusCopy({
+      published: true,
+      hasMarket: false,
+      cardPaymentsActive: true,
+      menus: [{ forSale: true, priceCents: 800, pickup: true, preorder: false, alcohol: false }],
+    }),
+    "Add a market before a Buy or Reserve button can show.",
+  );
+  assert.equal(
+    stallCardStatusCopy({
+      published: true,
+      hasMarket: false,
+      cardPaymentsActive: false,
+      menus: [{ forSale: true, priceCents: 800, pickup: true, preorder: false, alcohol: true }],
+    }),
+    "Add a market before a Buy or Reserve button can show.",
   );
   assert.equal(chosenMarket([{ id: "m1", name: "Wychwood" }], "").name, "Wychwood");
   assert.equal(chosenMarket([{ id: "m1", name: "Wychwood" }, { id: "m2", name: "Evergreen" }], "").error, "Pick a market.");

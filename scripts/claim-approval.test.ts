@@ -725,6 +725,10 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(once.text.includes(`Password: ${password}`), true);
     assert.equal(once.html.includes("a&lt;b&gt;&amp;&quot;c"), true);
     assert.equal(once.html.includes(password), false);
+    const stallId = "11111111-1111-4111-8111-111111111111";
+    const assigned = vendorPortalLetter(password, stallId);
+    assert.equal(new URL(assigned.url).searchParams.get("next"), `/vendor/${stallId}?view=payments`);
+    assert.equal(assigned.html.includes(password), false);
     const open = vendorPortalLetter();
     assert.equal(new URL(open.url).pathname, "/vendor");
     assert.equal(open.text.includes("Password:"), false);

@@ -36,6 +36,7 @@ import {
   BasketMark,
   CrateMark,
   KeyMark,
+  SignMark,
   StallMark,
   WeekMark,
   type MarkProps,
@@ -63,6 +64,11 @@ import {
 } from "@/lib/vendor-portal";
 import { SITE_NAME } from "@/lib/constants";
 import {
+  formatOpportunityDate,
+  opportunityCategoryLabel,
+  type MarketOpportunity,
+} from "@/lib/market-opportunities";
+import {
   formatTorontoStamp,
   fulfillmentLabel,
   orderStatusLabel,
@@ -77,14 +83,14 @@ import { formatPrice } from "@/lib/format";
 const stallEditor = siteCopy["/vendor/[id]"];
 const actionButton = "h-11 px-4";
 
-const WORKSPACE_VIEWS = ["today", "orders", "products", "markets", "profile", "payments"] as const;
-type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
+type WorkspaceView = "today" | "orders" | "products" | "markets" | "opportunities" | "profile" | "payments";
 
 const WORKSPACE_NAV: { view: WorkspaceView; label: string; icon: ComponentType<MarkProps> }[] = [
   { view: "today", label: "Today", icon: StallMark },
   { view: "orders", label: "Orders", icon: BasketMark },
   { view: "products", label: "Menu", icon: CrateMark },
   { view: "markets", label: "Markets", icon: WeekMark },
+  { view: "opportunities", label: "Opportunities", icon: SignMark },
   { view: "profile", label: "About", icon: AccountMark },
   { view: "payments", label: "Payments", icon: KeyMark },
 ];
@@ -462,6 +468,7 @@ function StallOrderControls({
   disputedAt,
   pickupStartsAt,
   pickupEndsAt,
+  now,
 }: {
   vendorId: string;
   orderId: string;
@@ -473,6 +480,7 @@ function StallOrderControls({
   disputedAt: string | null;
   pickupStartsAt: string | null;
   pickupEndsAt: string | null;
+  now: number;
 }) {
   const [confirmState, confirm, confirmPending] = useActionState(
     (_prev: PortalResult | undefined, formData: FormData) => confirmStallOrderAction(formData),
@@ -506,7 +514,7 @@ function StallOrderControls({
   usePortalRefresh(timeState);
   const pickupStamp = pickupStartsAt ? formatTorontoStamp(pickupStartsAt) : null;
   const needsPickupBeforeConfirm = fulfillment === "preorder" && !pickupStartsAt;
-  const windowClosed = Boolean(pickupEndsAt && Date.parse(pickupEndsAt) <= Date.now());
+  const windowClosed = Boolean(pickupEndsAt && Date.parse(pickupEndsAt) <= now);
   const open = !pickedUpAt && !disputedAt;
   return (
     <div className="mt-2 flex flex-wrap items-end gap-3">
@@ -1002,22 +1010,82 @@ function AddStall({ vendorId, takenIds }: { vendorId: string; takenIds: string[]
   );
 }
 
+function opportunityDateLine(label: string, iso: string | null) {
+  const date = formatOpportunityDate(iso);
+  if (!date) return null;
+  return (
+    <p className="grid grid-cols-[auto_auto] gap-x-3 text-base">
+      <span>{label}</span>
+      <span className="type-nums whitespace-nowrap">{date}</span>
+    </p>
+  );
+}
+
+function MarketOpportunitiesPanel({ opportunities }: { opportunities: MarketOpportunity[] }) {
+  if (opportunities.length === 0) {
+    return (
+      <section className="border border-border bg-card px-4 py-5">
+        <h2>No openings right now</h2>
+        <p className="mt-2 text-base text-muted-foreground">When a market posts a call for vendors, it shows up here.</p>
+      </section>
+    );
+  }
+  return (
+    <ul className="grid gap-4">
+      {opportunities.map((opening) => {
+        const labels = opening.categories.map((category) => opportunityCategoryLabel(category));
+        return (
+          <li key={opening.id} className="border border-border bg-card px-4 py-4">
+            <a href={`/markets/${opening.marketSlug}`} className="text-base font-medium text-primary">
+              {opening.marketName}
+            </a>
+            <h3 className="mt-2">{opening.title}</h3>
+            <p className="mt-2 text-base">{opening.summary}</p>
+            {labels.length > 0 ? <p className="mt-2 text-base text-muted-foreground">{labels.join(", ")}</p> : null}
+            {opening.opensOn || opening.closesOn ? (
+              <div className="mt-3 grid gap-2">
+                {opportunityDateLine("Opens", opening.opensOn)}
+                {opportunityDateLine("Closes", opening.closesOn)}
+              </div>
+            ) : null}
+            {opening.applyUrl ? (
+              <a
+                href={opening.applyUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Apply at ${opening.marketName}`}
+                className={cn("mt-4 inline-flex items-center border border-border bg-background hover:bg-muted", actionButton)}
+              >
+                Apply
+              </a>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function VendorPortalEditor({
   listing,
   staysWithoutHall,
   paymentsConfigured,
   feeNote,
   view = "today",
+  opportunities = [],
   fee = null,
   setupError = null,
+  now,
 }: {
   listing: PortalListing;
   staysWithoutHall: boolean;
   paymentsConfigured: boolean;
   feeNote: string | null;
   view?: WorkspaceView;
+  opportunities?: MarketOpportunity[];
   fee?: string | null;
   setupError?: string | null;
+  now: string;
 }) {
   const menuSections = menuSectionsFromItems(listing.menus);
   const full = listing.stalls.length >= 40;
@@ -1028,14 +1096,14 @@ export function VendorPortalEditor({
   );
   usePortalRefresh(setupState);
   const router = useRouter();
-  const placed = listing.stalls.length > 0 || staysWithoutHall;
+  const hasMarket = listing.stalls.length > 0;
   const forSale = listing.menus.filter((item) => item.for_sale);
   const alcoholOnly = forSale.length > 0 && forSale.every(reservableAlcoholItem);
   const hasSellable = listing.menus.some((item) => sellableMenuItem(item) || reservableAlcoholItem(item));
   const aboutReady = Boolean(listing.name.trim() && (listing.phone?.trim() || listing.email?.trim()));
   const paymentsReady = listing.card_payments_active || alcoholOnly;
   const setupSteps = [
-    { title: "Market", done: placed, view: "markets" as const, body: placed ? listing.stalls.map((stall) => stall.market_name).join(", ") : staysWithoutHall ? "Your page stays up without a market." : "Add the market you sell at." },
+    { title: "Market", done: hasMarket, view: "markets" as const, body: hasMarket ? listing.stalls.map((stall) => stall.market_name).join(", ") : staysWithoutHall ? "Your page stays up without a market. Add one before shoppers can order." : "Add the market you sell at." },
     { title: "Something to sell", done: hasSellable, view: "products" as const, body: "Add a price of at least $1, and pickup or preorder. Alcohol is paid at the stall." },
     { title: "Payments", done: paymentsReady, view: "payments" as const, body: paymentsReady && !listing.card_payments_active ? "Alcohol is paid at the stall." : listing.payments_started && !listing.card_payments_active ? "Stripe is still checking." : paymentsConfigured ? "Stripe checks who you are and where to send the money." : "Card payments aren’t open yet." },
     { title: "About", done: aboutReady, view: "profile" as const, body: aboutReady ? "Shoppers can see your name and how to reach you." : "Add your name and a phone or email." },
@@ -1057,7 +1125,7 @@ export function VendorPortalEditor({
     if (window.location.hash !== "#selling") return;
     const params = new URLSearchParams(window.location.search);
     if (fee === "paid" || fee === "cancelled") params.set("fee", fee);
-    params.set("view", "orders");
+    params.set("view", "payments");
     router.replace(`/vendor/${listing.id}?${params.toString()}`);
   }, [fee, listing.id, router]);
   function go(next: WorkspaceView) {
@@ -1093,6 +1161,7 @@ export function VendorPortalEditor({
                     <p className="text-base text-muted-foreground">
                       {stallCardStatusCopy({
                         published: listing.status === "published",
+                        hasMarket,
                         cardPaymentsActive: listing.card_payments_active,
                         menus: listing.menus.map((item) => ({
                           forSale: item.for_sale,
@@ -1211,6 +1280,7 @@ export function VendorPortalEditor({
                     pickupStartsAt={order.pickup_starts_at}
                     pickupEndsAt={order.pickup_ends_at}
                     disputedAt={order.disputed_at}
+                    now={Date.parse(now)}
                   />
                 ) : null}
               </li>
@@ -1396,6 +1466,15 @@ export function VendorPortalEditor({
             </section>
           </>
         ) : null}
+        {view === "opportunities" ? (
+          <>
+            <header className="mb-6 border-b border-border pb-4">
+              <h1>Market opportunities</h1>
+              <p className="type-lede mt-2 text-muted-foreground">Openings markets have posted. Apply on the market’s own site.</p>
+            </header>
+            <MarketOpportunitiesPanel opportunities={opportunities} />
+          </>
+        ) : null}
         {view === "profile" ? (
           <>
             <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
@@ -1422,11 +1501,7 @@ export function VendorPortalEditor({
                 <div className="mt-4"><LogoForm listing={listing} /></div>
               </section>
               <section className="border border-border bg-card p-4">
-                <h2>Who updates this page</h2>
-                <p className="mt-2 text-base text-muted-foreground">Leave it with {SITE_NAME}, update it yourself, or choose the parts you keep. {SITE_NAME} still updates the rest.</p>
-                <div className="mt-4">
-                  <MaintenanceOptOutForm kind="vendor" listingId={listing.id} selected={listing.maintenance_opt_outs} />
-                </div>
+                <MaintenanceOptOutForm kind="vendor" listingId={listing.id} selected={listing.maintenance_opt_outs} />
               </section>
             </div>
           </>

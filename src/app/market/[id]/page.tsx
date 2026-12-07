@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
 import { BackButton } from "@/components/back-button";
 import { MarketPortalEditor } from "@/components/market-portal-editor";
 import { loadMarketPortal } from "@/app/actions/market-portal";
@@ -44,25 +44,13 @@ export default async function MarketEditorPage({
   if (!listing) redirect("/market?error=access");
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-10">
-      <BackButton href="/market" />
-      <h1>{listing.name}</h1>
-      <p className="type-lede mt-2 text-muted-foreground">
-        {listing.status === "published" ? (
-          <>
-            {siteCopy["/market/[id]"].published}{" "}
-            <Link href={`/markets/${listing.slug}`} className="font-medium text-foreground hover:underline">
-              {siteCopy["/market/[id]"].viewPublic}
-            </Link>
-            .
-          </>
-        ) : (
-          siteCopy["/market/[id]"].draft
-        )}
-      </p>
-      <div className="mt-8">
-        <MarketPortalEditor listing={listing} />
+    <div className="mx-auto w-full max-w-6xl py-6">
+      <div className="px-4 sm:px-6">
+        <BackButton href="/market" />
       </div>
+      <Suspense fallback={<p className="mt-6 px-4 text-base text-muted-foreground sm:px-6">Loading your market.</p>}>
+        <MarketPortalEditor listing={listing} now={new Date().toISOString()} />
+      </Suspense>
     </div>
   );
 }

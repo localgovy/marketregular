@@ -319,8 +319,8 @@ const openWorkspace = {
   staysWithoutHall: false,
   marketsFull: false,
   menuFull: false,
-  upkeep: "marketregular" as Upkeep,
-  keptSections: [] as string[],
+  upkeep: "sections" as Upkeep,
+  keptSections: ["menu", "halls"],
   sections: daySections,
 };
 

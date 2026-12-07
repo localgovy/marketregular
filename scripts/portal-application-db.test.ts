@@ -8,7 +8,7 @@ import { PGlite } from "@electric-sql/pglite";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const migration = "supabase/migrations/20261005192933_portal_applications.sql";
 const atomicAssignment = "supabase/migrations/20261204001628_atomic_vendor_assignment.sql";
-const sellingOptIn = readFileSync(join(root, "supabase/migrations/20261205154756_vendor_selling_requires_admin_opt_in.sql"), "utf8");
+const sellingOptIn = readFileSync(join(root, "supabase/migrations/20261207101900_claimed_vendor_selling.sql"), "utf8");
 const fixes = "supabase/migrations/20261005211604_portal_account_editor_fixes.sql";
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -275,7 +275,7 @@ test("creating and assigning a published vendor uses the saved application and c
   assert.equal(created.slug, "river-fruit-2");
   assert.deepEqual(
     (await db.query("select name, slug, status, claimed_by, selling_approved from public.vendors where id = $1", [created.id])).rows,
-    [{ name: "River Fruit", slug: "river-fruit-2", status: "published", claimed_by: OWNER, selling_approved: false }],
+    [{ name: "River Fruit", slug: "river-fruit-2", status: "published", claimed_by: OWNER, selling_approved: true }],
   );
   assert.equal((await application(db, APP))?.status, "approved");
   assert.equal((await application(db, APP))?.assigned_target_id, created.id);
@@ -283,7 +283,7 @@ test("creating and assigning a published vendor uses the saved application and c
   assert.match((await expectRaise(() => create(APP))).message, /already decided/);
   assert.deepEqual(
     (await db.query("select id, selling_approved from public.vendors where slug like 'river-fruit-%'")).rows,
-    [{ id: created.id, selling_approved: false }],
+    [{ id: created.id, selling_approved: true }],
   );
 });
 
@@ -385,7 +385,7 @@ test("assignment requires an available stall and the upgrade preserves existing 
     "select selling_approved from public.vendors where id = $1",
     [VENDOR],
   );
-  assert.equal(sellingOff.rows[0]?.selling_approved, false);
+  assert.equal(sellingOff.rows[0]?.selling_approved, true);
   assert.equal((await application(db, APP))?.status, "approved");
   assert.equal((await application(db, APP))?.assigned_target_id, VENDOR);
 

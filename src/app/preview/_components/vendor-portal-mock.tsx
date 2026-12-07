@@ -46,6 +46,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { siteCopy } from "@/content/site-copy";
 import { PRODUCT_TAGS, SITE_NAME, WEEKDAYS } from "@/lib/constants";
+import { sectionsFor, upkeepFromOptOuts } from "@/lib/maintenance-sections";
 import { formatPhone, formatPrice } from "@/lib/format";
 import { tagLabel } from "@/lib/tag-label";
 import { PORTAL_TAG_CAP } from "@/lib/vendor-portal";
@@ -387,15 +388,6 @@ function listingSentence(state: MockState) {
   return "This is a draft. Shoppers can’t see your page yet.";
 }
 
-const UPDATE_SECTIONS = [
-  ["about", "About"],
-  ["logo", "Logo"],
-  ["contact", "Phone and email"],
-  ["links", "Website and socials"],
-  ["tags", "Tags"],
-  ["menu", "Menu"],
-  ["halls", "Markets"],
-] as const;
 
 function orderedGroups(sections: string[], items: MockState["products"]) {
   const grouped = new Map(productsBySection(items));
@@ -649,60 +641,94 @@ function UnavailableScreen() {
   );
 }
 
+function keptOff(upkeep: Upkeep, kept: readonly string[]) {
+  const sections = sectionsFor("vendor");
+  if (upkeep === "manual") return sections.map((section) => section.key);
+  if (upkeep === "marketregular") return [];
+  return sections.filter((section) => kept.includes(section.key)).map((section) => section.key);
+}
+
 function UpkeepForm() {
   const { state, commit } = usePortal();
-  const [choice, setChoice] = useState<Upkeep>(state.upkeep);
-  const [kept, setKept] = useState<string[]>(state.keptSections);
+  const sections = sectionsFor("vendor");
+  const [off, setOff] = useState<string[]>(() => keptOff(state.upkeep, state.keptSections));
+  const onCount = sections.length - off.length;
 
   function toggle(key: string) {
-    setKept((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
+    setOff((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
   }
 
   return (
     <section id="who-keeps-this" className="mt-4 border border-border bg-card">
       <div className="border-b border-border px-4 py-3">
         <h2 id="who-keeps-this-heading" tabIndex={-1} className="outline-none">
-          Who updates this page
+          Automatic updates
         </h2>
         <p className="mt-2 text-base text-muted-foreground">
-          Leave it with {SITE_NAME}, update it yourself, or choose the parts you keep. {SITE_NAME} still updates the rest.
+          {SITE_NAME} can keep each section current from public sources. Turn a section off when you want to update it yourself.
         </p>
       </div>
       <form
         className="grid gap-3 p-4"
         onSubmit={(event) => {
           event.preventDefault();
+          const upkeep = upkeepFromOptOuts("vendor", off);
           commit(
-            (current) => ({ ...current, upkeep: choice, keptSections: choice === "sections" ? kept : [] }),
+            (current) => ({
+              ...current,
+              upkeep,
+              keptSections: upkeep === "sections" ? off : [],
+            }),
             "Saved.",
           );
         }}
       >
-        <fieldset className="grid gap-3">
-          <label className="flex items-baseline gap-2 text-base">
-            <input type="radio" name="upkeep" checked={choice === "marketregular"} onChange={() => setChoice("marketregular")} className="accent-primary" />
-            <span>{SITE_NAME} keeps this up to date</span>
-          </label>
-          <label className="flex items-baseline gap-2 text-base">
-            <input type="radio" name="upkeep" checked={choice === "manual"} onChange={() => setChoice("manual")} className="accent-primary" />
-            <span>I’ll update it myself</span>
-          </label>
-          <label className="flex items-baseline gap-2 text-base">
-            <input type="radio" name="upkeep" checked={choice === "sections"} onChange={() => setChoice("sections")} className="accent-primary" />
-            <span>I’ll choose which parts I update</span>
-          </label>
-          {choice === "sections" ? (
-            <div className="grid gap-2 pl-6">
-              {UPDATE_SECTIONS.map(([key, label]) => (
-                <label key={key} className="flex items-baseline gap-2 text-base">
-                  <input type="checkbox" checked={kept.includes(key)} onChange={() => toggle(key)} className="accent-primary" />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-          ) : null}
-        </fieldset>
-        <Button type="submit" className={cn(actionButton, "w-fit")}>Save</Button>
+        <div className="divide-y divide-border border border-border" role="group" aria-labelledby="who-keeps-this-heading">
+          {sections.map((section) => {
+            const automatic = !off.includes(section.key);
+            const labelId = `who-keeps-${section.key}`;
+            return (
+              <div key={section.key} className="flex items-center justify-between gap-3 px-3 py-2">
+                <div className="min-w-0">
+                  <p id={labelId} className="text-base font-medium">{section.label}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {automatic ? `${SITE_NAME} updates this` : "You update this"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={automatic}
+                  aria-labelledby={labelId}
+                  onClick={() => toggle(section.key)}
+                  className={cn(
+                    "relative flex h-11 w-16 shrink-0 items-center border border-border px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                    automatic ? "bg-primary" : "bg-secondary",
+                  )}
+                >
+                  <span className={cn("size-8 bg-card", automatic && "ml-auto")} />
+                  <span className="sr-only">{automatic ? "On" : "Off"}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {SITE_NAME} updates {onCount} of {sections.length}.
+        </p>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <button type="button" className="text-base font-medium text-primary underline underline-offset-4" onClick={() => setOff([])}>
+            {SITE_NAME} updates every section
+          </button>
+          <button
+            type="button"
+            className="text-base font-medium text-primary underline underline-offset-4"
+            onClick={() => setOff(sections.map((section) => section.key))}
+          >
+            I’ll update every section
+          </button>
+        </div>
+        <Button type="submit" className={cn(actionButton, "w-fit")}>Save updates</Button>
       </form>
     </section>
   );

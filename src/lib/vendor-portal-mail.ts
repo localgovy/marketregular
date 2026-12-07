@@ -18,9 +18,10 @@ function paymentsNext(vendorId?: string) {
 }
 
 export function vendorPortalLetter(password?: string, vendorId?: string) {
-  const selling = vendorId ? `${SITE_URL}/vendor/${vendorId}?view=payments` : null;
+  const sellingPath = vendorId ? `/vendor/${vendorId}?view=payments` : null;
+  const selling = sellingPath ? `${SITE_URL}${sellingPath}` : null;
   const url = password
-    ? `${SITE_URL}/login?next=${encodeURIComponent("/account/password")}`
+    ? `${SITE_URL}/login?next=${encodeURIComponent(sellingPath ?? "/account/password")}`
     : (selling ?? `${SITE_URL}/vendor`);
   const next = paymentsNext(vendorId);
   const text = password

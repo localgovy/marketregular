@@ -71,6 +71,24 @@ test("the choice saves every key, a subset, or none", () => {
   assert.equal(readUpkeep(null), null);
 });
 
+test("a section switched off is the opt-out the seeder skips", () => {
+  const marketOff = ["hours", "roster"];
+  const marketUpkeep = upkeepFromOptOuts("market", marketOff);
+  assert.equal(marketUpkeep, "sections");
+  assert.deepEqual(optOutsForUpkeep("market", marketUpkeep, marketOff), ["hours", "roster"]);
+
+  const vendorOff = ["menu", "halls"];
+  const vendorUpkeep = upkeepFromOptOuts("vendor", vendorOff);
+  assert.equal(vendorUpkeep, "sections");
+  assert.deepEqual(optOutsForUpkeep("vendor", vendorUpkeep, vendorOff), ["menu", "halls"]);
+
+  assert.deepEqual(optOutsForUpkeep("market", upkeepFromOptOuts("market", []), []), []);
+  const everyMarket = ["about", "logo", "contact", "links", "tags", "place", "hours", "roster"];
+  assert.deepEqual(optOutsForUpkeep("market", upkeepFromOptOuts("market", everyMarket), everyMarket), everyMarket);
+  const everyVendor = ["about", "logo", "contact", "links", "tags", "menu", "halls"];
+  assert.deepEqual(optOutsForUpkeep("vendor", upkeepFromOptOuts("vendor", everyVendor), everyVendor), everyVendor);
+});
+
 test("a patch names only the sections whose fields changed", () => {
   assert.deepEqual(touchedVendorSections(blankVendor, { ...blankVendor, about: "" }), []);
   assert.deepEqual(touchedVendorSections(blankVendor, { ...blankVendor, about: "Peaches" }), ["about"]);

@@ -33,11 +33,6 @@ export const siteCopy = {
     searchPlaceholder: "Search anything {brand}",
     searchPlaceholderShort: "Search MR",
     searchLabel: "Search markets and vendors",
-    headerSearch: {
-      searching: "Searching.",
-      failed: "Couldn't search.",
-      seeAll: "See all results",
-    },
     wordmark: "{brand} home",
     navLabel: "Primary",
     footerNavLabel: "Footer",
@@ -89,7 +84,7 @@ export const siteCopy = {
   },
 
   "/": {
-    heading: "{brand}: Toronto farmers’ markets",
+    heading: "{brand}: Toronto farmers’ market vendors",
     description: "Find vendors and products at Toronto farmers’ markets with {brand}. See what vendors sell, where to find them and when markets are open.",
     ledeBefore:
       "Find everything from the products you enjoy every weekend to the markets and vendors that sell them,",
@@ -531,7 +526,7 @@ export const siteCopy = {
     how: "How this works",
     stepAccount: "Sign in or create an account, then request access to the vendor you run.",
     stepWait: "Check this portal for your request status. Your listing appears here when it’s approved.",
-    stepEdit: "Edit the vendor page. Keep the days, menu, and contact details current.",
+    stepEdit: "Edit the vendor page. Offer items for pickup or preorder, and set up Stripe so shoppers can pay you.",
     unavailable: "The vendor editor is not available yet. Try again in a minute.",
     ledeHasListings:
       "Update the name, menu, and the markets you sell at. Changes show on the public page. Keep the days and the menu current.",

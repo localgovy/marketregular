@@ -179,7 +179,7 @@ test("the homepage keeps the approved brand title and one consistent site name",
   const metadata = pageMeta({ title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/" });
   assert.deepEqual(metadata.title, { absolute: "MarketRegular — Find Toronto Farmers’ Market Vendors" });
   assert.equal(metadata.description, "Find vendors and products at Toronto farmers’ markets with MarketRegular. See what vendors sell, where to find them and when markets are open.");
-  assert.equal(copyText(siteCopy["/"].heading), "MarketRegular: Toronto farmers’ markets");
+  assert.equal(copyText(siteCopy["/"].heading), "MarketRegular: Toronto farmers’ market vendors");
   const website = websiteJsonLd()["@graph"].find((node) => node["@type"] === "WebSite");
   assert.equal(website?.name, "MarketRegular");
   assert.equal(website && "alternateName" in website, false);
