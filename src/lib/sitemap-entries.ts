@@ -39,6 +39,9 @@ function listingStamp(row: SitemapListing) {
  * Public URLs only. Private portal paths never belong here, and anything
  * robots.txt would block is dropped so Search Console cannot see a sitemap
  * URL that Googlebot is forbidden to fetch.
+ *
+ * `/terms` and `/privacy` stay live and crawlable, with noindex. Listing them
+ * here would ask Google to index those pages.
  */
 export function publicSitemapEntries({
   markets,
@@ -90,9 +93,7 @@ export function publicSitemapEntries({
       lastModified: post.date,
       changeFrequency: "monthly" as const,
       priority: 0.6,
-    })),
-    { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
-    { path: "/terms", changeFrequency: "yearly", priority: 0.3 },
+      })),
     ...markets
       .filter((market) => market.slug && !isListingRedirectSource(`/markets/${market.slug}`))
       .map((market) => ({

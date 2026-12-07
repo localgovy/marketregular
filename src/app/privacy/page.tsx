@@ -15,6 +15,8 @@ export const metadata: Metadata = pageMeta({
   title: siteCopy["/privacy"].title,
   path: "/privacy",
   description: copyText(siteCopy["/privacy"].description),
+  index: false,
+  follow: true,
 });
 
 const body = "mt-2 text-base leading-relaxed text-muted-foreground";

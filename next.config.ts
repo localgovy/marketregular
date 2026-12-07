@@ -126,6 +126,10 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    // Legal pages stay linked from the footer. noindex drops them from search;
+    // follow lets Google keep crawling the links. Do not Disallow them in
+    // robots.txt, or Google never sees this header.
+    const noindexFollow = [{ key: "X-Robots-Tag", value: "noindex, follow" }];
     const dev = process.env.NODE_ENV !== "production";
     const csp = [
       "default-src 'self'",
@@ -178,6 +182,8 @@ const nextConfig: NextConfig = {
       { source: "/kept", headers: noindex },
       { source: "/preview", headers: noindex },
       { source: "/preview/:path*", headers: noindex },
+      { source: "/terms", headers: noindexFollow },
+      { source: "/privacy", headers: noindexFollow },
     ];
   },
 };

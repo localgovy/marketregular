@@ -14,6 +14,8 @@ export const metadata: Metadata = pageMeta({
   title: siteCopy["/terms"].title,
   path: "/terms",
   description: copyText(siteCopy["/terms"].description),
+  index: false,
+  follow: true,
 });
 
 const body = "mt-2 text-base leading-relaxed text-muted-foreground";
