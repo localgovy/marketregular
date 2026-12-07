@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { heroPlates, homeMarketLists } from "@/app/preview/_lib/merged-home-clock";
 import type {
   MergedChipKind,
   MergedHeroPlate,
@@ -12,6 +13,8 @@ import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/compone
 import { SaleOfferLink } from "@/components/sale-offer-link";
 import { HomeSignupCard } from "@/components/home-signup-card";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
+import { useAuthCookie } from "@/lib/supabase/use-auth-cookie";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -233,6 +236,17 @@ export function MergedHomepage({
   const searchId = useId();
   const railRef = useRef<HTMLUListElement>(null);
   const nearRequest = useRef(0);
+  const nowMs = useNow(data.renderedAt);
+  const markets = useMemo(
+    () => homeMarketLists(data.clockMarkets, new Date(nowMs)),
+    [data.clockMarkets, nowMs],
+  );
+  const plates = useMemo(
+    () => heroPlates(data.hero.byDay, data.products, new Date(nowMs)),
+    [data.hero.byDay, data.products, nowMs],
+  );
+  const cookieSignedIn = useAuthCookie(signedIn);
+  const viewerSignedIn = signedIn || cookieSignedIn;
   const [tab, setTab] = useState<TabId>("open");
   const [origin, setOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [nearNote, setNearNote] = useState(false);
@@ -242,15 +256,15 @@ export function MergedHomepage({
 
   const marketCards = useMemo(() => {
     const cap = 10;
-    if (tab === "open") return data.markets.open.slice(0, cap);
-    if (tab === "later") return data.markets.later.slice(0, cap);
+    if (tab === "open") return markets.open.slice(0, cap);
+    if (tab === "later") return markets.later.slice(0, cap);
     if (tab === "near" && origin) {
-      return [...data.markets.near]
+      return [...markets.near]
         .sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b))
         .slice(0, cap);
     }
-    return weekendSample(data.markets.weekend, cap);
-  }, [data.markets, origin, tab]);
+    return weekendSample(markets.weekend, cap);
+  }, [markets, origin, tab]);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -447,7 +461,7 @@ export function MergedHomepage({
             <div
               className={cn(
                 "grid gap-2",
-                data.hero.plates.length || data.aisles.some((aisle) => aisle.imageUrl)
+                plates.length || data.aisles.some((aisle) => aisle.imageUrl)
                   ? "grid-cols-[1.12fr_0.88fr]"
                   : "grid-cols-1",
               )}
@@ -471,7 +485,10 @@ export function MergedHomepage({
                   ];
                 })}
               />
-              <HeroPlateRotator plates={data.hero.plates} />
+              <HeroPlateRotator
+                key={plates.map((plate) => plate.imageUrl).join("|")}
+                plates={plates}
+              />
             </div>
           </div>
         </section>
@@ -497,9 +514,9 @@ export function MergedHomepage({
             <div role="group" aria-label="Filter markets" className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
               {(
                 [
-                  ["open", "Open now", data.markets.counts.open],
-                  ["later", "Later today", data.markets.counts.later],
-                  ["weekend", "This weekend", data.markets.counts.weekend],
+                  ["open", "Open now", markets.counts.open],
+                  ["later", "Later today", markets.counts.later],
+                  ["weekend", "This weekend", markets.counts.weekend],
                 ] as const
               ).map(([id, label, count]) => {
                 const selected = tab === id;
@@ -756,7 +773,7 @@ export function MergedHomepage({
                 ))}
               </ol>
             </div>
-            <HomeSignupCard signedIn={signedIn} />
+            <HomeSignupCard signedIn={viewerSignedIn} />
           </div>
         </section>
 
@@ -946,12 +963,12 @@ export function MergedHomepage({
           </div>
           <div className="flex flex-col gap-2.5 rounded-sm border border-dashed border-[#cfc6b6] bg-card p-4 min-[900px]:p-6">
             <p className="text-sm font-medium text-stamp">For shoppers</p>
-            <h2>{signedIn ? "You're signed in." : "Create an account."}</h2>
+            <h2>{viewerSignedIn ? "You're signed in." : "Create an account."}</h2>
             <p className="max-w-[48ch] text-[#38342f]">
               Save markets and come back to them on any browser.
             </p>
             <div className="mt-auto flex flex-wrap gap-2 pt-1">
-              {signedIn ? (
+              {viewerSignedIn ? (
                 <Link
                   href="/saved"
                   className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
