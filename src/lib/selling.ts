@@ -1,6 +1,9 @@
 import { SITE_NAME } from "@/lib/constants";
 import { LAUNCH_CITY } from "@/lib/launch";
+import { validSaveSlug } from "@/lib/listing-saves";
 import { menuCategoryLabel } from "@/lib/product-categories";
+import { menuItemPhotoPairKey } from "@/lib/menu-item-photo-match";
+import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import { inSeason } from "@/lib/schedule";
 
 /**
@@ -1136,4 +1139,73 @@ export function saleReady(input: {
     return "Pick pickup or preorder.";
   }
   return null;
+}
+
+const SALE_ITEM_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type SaleOffer = {
+  href: string;
+  label: "Add to cart" | "Reserve";
+};
+
+/**
+ * The public buy control. Card items need Stripe. Alcohol is reserved and paid
+ * at the stall, so it does not. `canBuy` is published_menus.can_buy.
+ * `cardSalesOpen` is stripeChargesConfigured() while VENDOR_SALES_OPEN is on.
+ */
+export function saleOffer(input: {
+  id: string;
+  vendorSlug: string;
+  canBuy: boolean;
+  category: string | null;
+  containsAlcohol: boolean;
+  priceCents: number | null;
+  cardSalesOpen: boolean;
+}): SaleOffer | null {
+  if (!VENDOR_SALES_OPEN || input.canBuy !== true) return null;
+  if (!SALE_ITEM_ID.test(input.id) || !validSaveSlug(input.vendorSlug)) return null;
+  const href = `/vendors/${input.vendorSlug}/buy/${input.id}`;
+  if (reservesAtStall(input.category, input.containsAlcohol)) {
+    return { href, label: "Reserve" };
+  }
+  if (!input.cardSalesOpen) return null;
+  const price = visiblePriceCents(input.category, input.priceCents, input.containsAlcohol);
+  if (price == null) return null;
+  return { href, label: "Add to cart" };
+}
+
+export type PricedMenuSale = {
+  priceCents: number | null;
+  visibleCents: number | null;
+  offer: SaleOffer | null;
+};
+
+/**
+ * Several menu lines can share a name. Keep the one with this price, and
+ * prefer the line that can actually be bought. A different price is left alone.
+ */
+export function pickNamedSale(
+  rows: readonly PricedMenuSale[],
+  wanted: { priceCents: number | null; visibleCents: number | null },
+): { offer: SaleOffer | null; priceCents: number | null } | null {
+  const cents = (value: number | null) => value ?? null;
+  const rawHits = rows.filter((row) => cents(row.priceCents) === cents(wanted.priceCents));
+  const both = rawHits.filter((row) => cents(row.visibleCents) === cents(wanted.visibleCents));
+  const visibleHits = rows.filter((row) => cents(row.visibleCents) === cents(wanted.visibleCents));
+  const pool = both.length ? both : rawHits.length ? rawHits : visibleHits;
+  if (!pool.length) return null;
+  const chosen = pool.find((row) => row.offer) ?? pool[0];
+  if (!chosen) return null;
+  return { offer: chosen.offer, priceCents: chosen.visibleCents };
+}
+
+export function menuSaleLookupKey(vendorSlug: string, name: string, priceCents: number | null) {
+  return `${vendorSlug}\n${name}\n${priceCents ?? ""}`;
+}
+
+export function savedSaleLookupKey(vendorSlug: string, name: string, priceCents: number | null) {
+  const base = menuItemPhotoPairKey(vendorSlug, name);
+  if (!base) return null;
+  return `${base}\n${priceCents ?? ""}`;
 }

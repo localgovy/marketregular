@@ -17,7 +17,6 @@ import { ListingPortalCta } from "@/components/listing-portal-cta";
 import { ListingReviewGate } from "@/components/listing-review-gate";
 import { ListingScore } from "@/components/listing-score";
 import {
-  BasketMark,
   CaretRightMark,
   CategoryMark,
   CheckMark,
@@ -31,6 +30,7 @@ import {
 import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { ReviewCard } from "@/components/review-card";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { ProductSaveButton, SaveButton } from "@/components/save-button";
 import { directPublicImageSrc, StallEmblem } from "@/components/stall-emblem";
 import { TagList } from "@/components/tag-list";
@@ -863,15 +863,11 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                                       ) : null}
                                     </div>
 
-                                    {item.canBuy || item.canReserve ? (
-                                      <Link
-                                        href={`/vendors/${vendor.slug}/buy/${item.id}`}
-                                        className="stall-chip-sm inline-flex items-center gap-1.5 bg-primary px-3 py-1 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                                      >
-                                        {item.canReserve ? null : <BasketMark size="chip" />}
-                                        <span>{item.canReserve ? "Reserve" : "Buy now"}</span>
-                                        <CaretRightMark size="control" />
-                                      </Link>
+                                    {item.saleOffer ? (
+                                      <SaleOfferLink
+                                        href={item.saleOffer.href}
+                                        label={item.saleOffer.label}
+                                      />
                                     ) : null}
                                   </div>
                                 </div>

@@ -13,6 +13,7 @@ import type {
   MarketsFloorView,
 } from "@/lib/markets-floor-types";
 import { useNow } from "@/lib/use-now";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { StallEmblem, formatCensus } from "@/components/stall-emblem";
 import { AddressLink } from "@/components/address-link";
 import { Hours } from "@/components/hours";
@@ -68,6 +69,7 @@ type FloorItem = {
   nameLower: string;
   href: string;
   priceCents: number | null;
+  saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
 };
 
 type FloorStall = {
@@ -146,6 +148,7 @@ type SearchOffer = {
   open: boolean;
   reviewCount: number;
   rank: number;
+  saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
 };
 
 type SearchProduct = {
@@ -314,6 +317,7 @@ function toStall(entry: FloorRosterEntry, tax: FloorTaxonomy | undefined): Floor
     nameLower: sample.name.toLowerCase(),
     href: sample.href,
     priceCents: sample.priceCents,
+    saleOffer: sample.saleOffer ?? null,
   }));
   const label = aisleIds[0]
     ? categoryLabel(aisleIds[0])
@@ -700,7 +704,27 @@ function menuFloorItem(hit: MenuVendorHit): FloorItem {
     nameLower: hit.itemName.toLowerCase(),
     href: hit.href,
     priceCents: hit.priceCents,
+    saleOffer: hit.saleOffer,
   };
+}
+
+function FloorItemLine({
+  item,
+  className,
+}: {
+  item: { name: string; href: string; priceCents: number | null; saleOffer: FloorItem["saleOffer"] };
+  className?: string;
+}) {
+  const price = formatPrice(item.priceCents);
+  return (
+    <span className={cn("inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1", className)}>
+      <Link href={item.href} className="text-sm font-medium hover:underline">
+        {item.name}
+        {price ? <span className="type-nums ml-1.5">{price}</span> : null}
+      </Link>
+      {item.saleOffer ? <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} /> : null}
+    </span>
+  );
 }
 
 function buildSearchAnswer(
@@ -789,6 +813,7 @@ function buildSearchAnswer(
         open: when.open,
         reviewCount: stall.reviewCount,
         rank: productRank,
+        saleOffer: product.saleOffer,
       };
       const existingOffer = productOffers.get(key);
       if (
@@ -814,6 +839,7 @@ function buildSearchAnswer(
         open: when.open,
         reviewCount: stall.reviewCount,
         rank: menu.rank,
+        saleOffer: menu.saleOffer,
       };
       const existingOffer = productOffers.get(key);
       if (
@@ -1891,8 +1917,8 @@ function SearchAnswer({
               const moreOffers = product.offers.length - 1;
               return (
                 <li key={product.name} className="border-b border-border px-4 py-3">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
-                    <div className="min-w-0">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <div className="min-w-40 flex-1">
                       <Link href={product.href} className="text-base font-medium hover:underline">
                         {product.name}
                       </Link>
@@ -1915,9 +1941,12 @@ function SearchAnswer({
                         </Link>
                       ) : null}
                     </div>
-                    <div className="text-right">
+                    <div className="flex flex-col items-end gap-1.5 text-right">
                       <Hours value={offer.hours} />
                       {price ? <p className="type-nums text-sm">{price}</p> : null}
+                      {offer.saleOffer ? (
+                        <SaleOfferLink href={offer.saleOffer.href} label={offer.saleOffer.label} />
+                      ) : null}
                     </div>
                   </div>
                 </li>
@@ -1941,36 +1970,30 @@ function SearchAnswer({
           <ul>
             {shownShops.map((vendor) => (
               <li key={vendor.slug} className="border-b border-border">
-                <Link
-                  href={`/vendors/${vendor.slug}`}
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-secondary"
-                >
+                <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-secondary">
                   <StallEmblem src={vendor.logoUrl} name={vendor.name} kind="vendor" size="sm" />
-                  <span className="min-w-0">
-                    <span className="block text-base font-medium">
+                  <div className="min-w-0">
+                    <Link href={`/vendors/${vendor.slug}`} className="text-base font-medium hover:underline">
                       <VerifiedName slug={vendor.slug} name={vendor.name} />
-                    </span>
-                    <span className="text-sm text-muted-foreground">
+                    </Link>
+                    <p className="text-sm text-muted-foreground">
                       {vendor.categoryLabel} · {vendor.marketName}
-                    </span>
+                    </p>
                     {vendor.item ? (
-                      <span className="mt-0.5 block text-sm">
-                        {vendor.item.name}
-                        {formatPrice(vendor.item.priceCents) ? (
-                          <span className="type-nums ml-1.5">{formatPrice(vendor.item.priceCents)}</span>
-                        ) : null}
-                      </span>
+                      <p className="mt-1">
+                        <FloorItemLine item={vendor.item} />
+                      </p>
                     ) : null}
-                  </span>
-                  <span className="text-right">
+                  </div>
+                  <div className="text-right">
                     <Hours value={vendor.hours} />
                     {vendor.open ? (
                       <span className="mt-0.5 block">
                         <NowLabel>{siteCopy["every page"].status.open}</NowLabel>
                       </span>
                     ) : null}
-                  </span>
-                </Link>
+                  </div>
+                </div>
               </li>
             ))}
           </ul>
@@ -2114,7 +2137,6 @@ function SearchLanding({
                 ? (stall.items.find((entry) => fieldRank(entry.name.toLowerCase(), needle) != null) ??
                   (menu ? menuFloorItem(menu) : null))
                 : (stall.items[0] ?? null);
-            const price = item ? formatPrice(item.priceCents) : null;
             return (
               <li key={stall.slug} className="border-b border-border px-4 py-3 last:border-b-0">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3">
@@ -2132,10 +2154,7 @@ function SearchLanding({
                     <p className="text-sm text-muted-foreground">{stall.categoryLabel}</p>
                     {item ? (
                       <p className="mt-1">
-                        <Link href={item.href} className="text-sm font-medium hover:underline">
-                          {item.name}
-                          {price ? <span className="type-nums ml-1.5">{price}</span> : null}
-                        </Link>
+                        <FloorItemLine item={item} />
                       </p>
                     ) : null}
                   </div>
@@ -2234,7 +2253,6 @@ function Spotlight({
             <ul className="mt-4 border-t border-border">
               {row.stalls.slice(0, 3).map((stall) => {
                 const item = focusedItems(stall, focusCategory)[0];
-                const price = item ? formatPrice(item.priceCents) : null;
                 return (
                   <li
                     key={stall.slug}
@@ -2256,10 +2274,7 @@ function Spotlight({
                       </Link>
                       {item ? (
                         <p>
-                          <Link href={item.href} className="text-sm hover:underline">
-                            {item.name}
-                            {price ? <span className="type-nums ml-1.5">{price}</span> : null}
-                          </Link>
+                          <FloorItemLine item={item} />
                         </p>
                       ) : (
                         <p className="text-sm text-muted-foreground">
@@ -2571,20 +2586,10 @@ function StallColumn({
                     </p>
                     <p className="text-sm text-muted-foreground">{detail}</p>
                     {items.length > 0 ? (
-                      <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        {items.map((item) => {
-                          const price = formatPrice(item.priceCents);
-                          return (
-                            <Link
-                              key={`${item.href}-${item.name}`}
-                              href={item.href}
-                              className="text-sm font-medium hover:underline"
-                            >
-                              {item.name}
-                              {price ? <span className="type-nums ml-1.5">{price}</span> : null}
-                            </Link>
-                          );
-                        })}
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {items.map((item) => (
+                          <FloorItemLine key={`${item.href}-${item.name}`} item={item} />
+                        ))}
                       </p>
                     ) : null}
                   </div>

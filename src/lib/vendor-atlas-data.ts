@@ -20,9 +20,9 @@ import { listingMarkSrc } from "@/lib/format";
 import { toGeoMarket, type GeoMarket } from "@/lib/geo";
 import { listingIsClaimed } from "@/lib/listing-claimed";
 import type { ListingContactFields } from "@/lib/listing-substance";
-import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
+import { visiblePriceCents } from "@/lib/product-hits";
 import type { ScheduleRow } from "@/lib/schedule";
-import { VENDOR_SALES_OPEN } from "@/lib/selling";
+import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { applyVendorClock, clockScheduleRow } from "@/lib/vendor-atlas-clock";
 import { rankVendorMarkets } from "@/lib/vendor-markets";
@@ -63,8 +63,7 @@ export type VendorAtlasMenuItem = {
   compareVendorsCount: number | null;
   categoryHref: string;
   priceCents: number | null;
-  canBuy: boolean;
-  canReserve: boolean;
+  saleOffer: SaleOffer | null;
   pickup: boolean;
   preorder: boolean;
   delivery: boolean;
@@ -340,10 +339,16 @@ export async function buildVendorAtlasData({
         : `Find ${shortName}`;
     const compareVendorsCount = matchedFindPage?.vendors ?? null;
 
-    const alcohol = reservesAtStall(rawCategory, item.contains_alcohol === true);
     const priceCents = visiblePriceCents(rawCategory, item.price_cents, item.contains_alcohol === true);
-    const canReserve = Boolean(VENDOR_SALES_OPEN && item.can_buy && alcohol);
-    const canBuy = Boolean(liveSalesEnabled && item.can_buy && priceCents != null && !alcohol);
+    const offer = saleOffer({
+      id: item.id,
+      vendorSlug: resolvedVendor.slug,
+      canBuy: item.can_buy === true,
+      category: rawCategory,
+      containsAlcohol: item.contains_alcohol === true,
+      priceCents: item.price_cents,
+      cardSalesOpen: liveSalesEnabled,
+    });
     const pickup = Boolean(item.offer_pickup);
     const preorder = Boolean(item.offer_preorder);
     const delivery = false;
@@ -375,8 +380,7 @@ export async function buildVendorAtlasData({
         ? `/products?aisle=${encodeURIComponent(productCategory)}`
         : compareHref,
       priceCents,
-      canBuy,
-      canReserve,
+      saleOffer: offer,
       pickup,
       preorder,
       delivery,

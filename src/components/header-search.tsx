@@ -8,6 +8,7 @@ import {
   type HeaderSearchSuggestions,
 } from "@/app/actions/directory";
 import { TagMark } from "@/components/marks";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { SearchField } from "@/components/search-field";
 import { StallEmblem } from "@/components/stall-emblem";
 import { buttonVariants } from "@/components/ui/button";
@@ -49,6 +50,7 @@ type ResultRow = {
   detail: string | null;
   logoUrl: string | null;
   price: string | null;
+  saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
 };
 
 function headerSearchPlaceholder(compact: boolean) {
@@ -78,6 +80,7 @@ function suggestionRows(suggestions: HeaderSearchSuggestions, query: string): Re
         detail: floor.everyVendor,
         logoUrl: null,
         price: null,
+        saleOffer: null,
       });
     }
   };
@@ -90,6 +93,7 @@ function suggestionRows(suggestions: HeaderSearchSuggestions, query: string): Re
         detail: hit.detail,
         logoUrl: hit.logoUrl,
         price: formatPrice(hit.priceCents),
+        saleOffer: hit.saleOffer ?? null,
       });
     }
   };
@@ -108,6 +112,7 @@ function suggestionRows(suggestions: HeaderSearchSuggestions, query: string): Re
       detail: hit.detail,
       logoUrl: hit.logoUrl,
       price: null,
+      saleOffer: null,
     });
   }
   for (const hit of suggestions.markets) {
@@ -118,6 +123,7 @@ function suggestionRows(suggestions: HeaderSearchSuggestions, query: string): Re
       detail: hit.detail,
       logoUrl: hit.logoUrl,
       price: null,
+      saleOffer: null,
     });
   }
   if (query.length >= 2) {
@@ -128,6 +134,7 @@ function suggestionRows(suggestions: HeaderSearchSuggestions, query: string): Re
       detail: null,
       logoUrl: null,
       price: null,
+      saleOffer: null,
     });
   }
   return rows;
@@ -360,6 +367,48 @@ export function HeaderSearch({
                       {KIND_LABEL[row.kind]}
                     </p>
                   ) : null}
+                  {row.saleOffer ? (
+                    <div
+                      id={optionId(index)}
+                      role="option"
+                      aria-selected={active}
+                      onMouseEnter={() => {
+                        keyboardMove.current = false;
+                        setActiveIndex(index);
+                      }}
+                      className={cn(
+                        "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2 outline-none",
+                        active
+                          ? "bg-secondary shadow-[inset_3px_0_0_0_var(--primary)]"
+                          : "hover:bg-secondary",
+                      )}
+                    >
+                      <Link
+                        href={row.href}
+                        prefetch={false}
+                        onClick={closePanel}
+                        className="col-span-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3"
+                      >
+                        <StallEmblem src={row.logoUrl} name={row.name} kind="vendor" size="sm" />
+                        <span className="min-w-0">
+                          <span className="block text-base font-medium">{row.name}</span>
+                          {row.detail ? (
+                            <span className="block text-sm text-muted-foreground">{row.detail}</span>
+                          ) : null}
+                        </span>
+                      </Link>
+                      <span className="flex flex-col items-end gap-1">
+                        {row.price ? (
+                          <span className="type-nums text-sm whitespace-nowrap">{row.price}</span>
+                        ) : null}
+                        <SaleOfferLink
+                          href={row.saleOffer.href}
+                          label={row.saleOffer.label}
+                          onClick={closePanel}
+                        />
+                      </span>
+                    </div>
+                  ) : (
                   <ResultLink
                     id={optionId(index)}
                     href={row.href}
@@ -399,6 +448,7 @@ export function HeaderSearch({
                       </>
                     )}
                   </ResultLink>
+                  )}
                 </div>
               );
             })}

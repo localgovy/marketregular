@@ -9,6 +9,7 @@ import type {
   MergedMarketCard,
 } from "@/app/preview/_lib/merged-home-data";
 import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/components/marks";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { HomeSignupCard } from "@/components/home-signup-card";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -59,7 +60,6 @@ function HeroPlateRotator({
   const [focused, setFocused] = useState(false);
   const paused = hovered || focused;
   const { reduced, ready } = useReducedMotion();
-  const hasPrice = plates.some((item) => item.price);
   useEffect(() => {
     if (reduced) setIndex(0);
   }, [reduced]);
@@ -79,6 +79,7 @@ function HeroPlateRotator({
   }, [paused, plates.length, ready, reduced, startDelay]);
   const plate = plates[index] ?? plates[0];
   if (!plate) return null;
+  const showPrice = plates.some((item) => item.price);
   return (
     <div
       className="group relative isolate flex min-h-[230px] flex-col justify-end overflow-hidden rounded-sm bg-secondary text-white"
@@ -100,22 +101,32 @@ function HeroPlateRotator({
         )}
       />
       <span className="absolute inset-x-0 bottom-0 -z-10 h-[62%] bg-gradient-to-t from-[rgba(18,22,16,0.88)] to-transparent" />
-      <Link href={plate.href} className="relative flex min-h-[230px] flex-col justify-end p-3 text-white">
-        {plate.price ? (
-          <span className="absolute top-2.5 left-2.5 rounded-sm bg-card px-2 py-1 font-heading text-sm font-semibold text-foreground">
-            {plate.price}
-          </span>
-        ) : null}
+      <Link
+        href={plate.href}
+        aria-label={plate.title}
+        className="absolute inset-0 z-0"
+      />
+      {plate.price ? (
+        <span className="type-nums pointer-events-none absolute top-2.5 left-2.5 z-10 rounded-sm bg-card px-2 py-1 text-sm text-foreground">
+          {plate.price}
+        </span>
+      ) : null}
+      <div className="pointer-events-none relative z-10 flex min-h-[230px] flex-col justify-end p-3 text-white">
         <b className="block break-words font-heading text-xl leading-tight font-semibold tracking-[-0.03em]">
           {plate.title}
         </b>
         <small className="mt-0.5 block break-words text-sm">{plate.caption}</small>
-      </Link>
+        {plate.saleOffer ? (
+          <div className="pointer-events-auto mt-2">
+            <SaleOfferLink href={plate.saleOffer.href} label={plate.saleOffer.label} />
+          </div>
+        ) : null}
+      </div>
       {plates.length > 1 ? (
         <div
           className={cn(
-            "absolute right-2.5 z-10 flex max-w-[calc(100%-1.25rem)] flex-wrap justify-end gap-1",
-            hasPrice ? "top-12" : "top-2.5",
+            "absolute top-2.5 right-2.5 z-10 flex flex-nowrap justify-end gap-1",
+            showPrice ? "max-w-[calc(100%-4.25rem)]" : "max-w-[calc(100%-1.25rem)]",
           )}
           role="group"
           aria-label="Choose a photo"
@@ -130,7 +141,7 @@ function HeroPlateRotator({
                 aria-current={selected ? "true" : undefined}
                 onClick={() => setIndex(itemIndex)}
                 className={cn(
-                  "size-6 rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(18,22,16,0.45)]",
+                  "size-6 shrink-0 rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(18,22,16,0.45)]",
                   selected ? "bg-white" : "bg-white/40 hover:bg-white/70",
                 )}
               />
@@ -455,6 +466,7 @@ export function MergedHomepage({
                       price: null,
                       title: `Browse ${name}`,
                       caption: "Products and vendors",
+                      saleOffer: null,
                     },
                   ];
                 })}
@@ -647,7 +659,7 @@ export function MergedHomepage({
                       )}
                     />
                     {product.price ? (
-                      <span className="absolute top-2 left-2 rounded-sm border border-border bg-card px-2 py-0.5 font-heading text-base font-semibold tabular-nums">
+                      <span className="type-nums absolute top-2 left-2 rounded-sm border border-border bg-card px-2 py-0.5 text-base">
                         {product.price}
                       </span>
                     ) : null}
@@ -686,20 +698,18 @@ export function MergedHomepage({
                       </span>
                       <WhenLine when={product.when} />
                     </p>
-                    <div className="mt-auto grid gap-1.5 pt-1.5">
+                    <div className="mt-auto flex flex-wrap items-center gap-2 pt-1.5">
                       <Link
                         href={product.href}
-                        className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
+                        className="inline-flex min-h-10 flex-1 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
                       >
                         See menu
                       </Link>
-                      {product.canBuy && product.buyHref ? (
-                        <Link
-                          href={product.buyHref}
-                          className="inline-flex min-h-10 items-center justify-center rounded-sm border border-[#cfc6b6] px-3.5 text-sm font-semibold hover:bg-secondary"
-                        >
-                          Add to cart
-                        </Link>
+                      {product.saleOffer ? (
+                        <SaleOfferLink
+                          href={product.saleOffer.href}
+                          label={product.saleOffer.label}
+                        />
                       ) : null}
                     </div>
                   </div>
@@ -833,29 +843,39 @@ export function MergedHomepage({
                   {vendor.photos.length ? (
                     <div className="grid grid-cols-2 gap-1.5">
                       {vendor.photos.map((photo) => (
-                        <Link key={photo.imageUrl} href={vendor.menuHref} className="block text-foreground">
-                          <span
-                            className={cn(
-                              "relative block aspect-square overflow-hidden rounded-sm bg-secondary",
-                              photo.contain && "bg-white",
-                            )}
-                          >
-                            <img
-                              src={photo.imageUrl}
-                              alt=""
+                        <div key={photo.imageUrl}>
+                          <Link href={vendor.menuHref} className="block text-foreground">
+                            <span
                               className={cn(
-                                "absolute inset-0 size-full object-cover",
-                                photo.contain && "object-contain p-1",
+                                "relative block aspect-square overflow-hidden rounded-sm bg-secondary",
+                                photo.contain && "bg-white",
                               )}
-                            />
-                          </span>
-                          <span className="mt-1.5 block text-sm leading-tight">
-                            <b className="block break-words font-semibold">{photo.name}</b>
-                            {photo.price ? (
-                              <i className="font-heading text-sm font-semibold not-italic">{photo.price}</i>
-                            ) : null}
-                          </span>
-                        </Link>
+                            >
+                              <img
+                                src={photo.imageUrl}
+                                alt=""
+                                className={cn(
+                                  "absolute inset-0 size-full object-cover",
+                                  photo.contain && "object-contain p-1",
+                                )}
+                              />
+                            </span>
+                            <span className="mt-1.5 block text-sm leading-tight">
+                              <b className="block break-words font-semibold">{photo.name}</b>
+                              {photo.price ? (
+                                <span className="type-nums mt-0.5 block text-sm">{photo.price}</span>
+                              ) : null}
+                            </span>
+                          </Link>
+                          {photo.saleOffer ? (
+                            <div className="mt-1.5">
+                              <SaleOfferLink
+                                href={photo.saleOffer.href}
+                                label={photo.saleOffer.label}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
                       ))}
                     </div>
                   ) : null}

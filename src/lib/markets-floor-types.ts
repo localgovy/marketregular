@@ -46,11 +46,17 @@ export type FloorRosterEntry = {
   tags: string[];
 };
 
+export type FloorSaleOffer = {
+  href: string;
+  label: "Add to cart" | "Reserve";
+};
+
 export type FloorTaxonomySample = {
   name: string;
   href: string;
   priceCents: number | null;
   category: string;
+  saleOffer?: FloorSaleOffer | null;
 };
 
 export type FloorTaxonomy = {

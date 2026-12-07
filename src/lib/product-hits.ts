@@ -33,6 +33,10 @@ export type ProductHit = {
   badge: "Open now" | "Later today" | "Selling this weekend" | null;
   href: string;
   imageUrl: string | null;
+  saleOffer: {
+    href: string;
+    label: "Add to cart" | "Reserve";
+  } | null;
 };
 
 export type VendorHit = {

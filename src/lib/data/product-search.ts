@@ -28,7 +28,10 @@ import { isInjectionProbe } from "@/lib/injection-probe";
 import { textListsName } from "@/lib/header-match";
 import { foldSearchText } from "@/lib/search-text";
 import { createServiceClient } from "@/lib/supabase/admin";
+import { namedMenuSales } from "@/lib/data/sale-offers";
 import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
+import { menuSaleLookupKey, saleOffer, VENDOR_SALES_OPEN } from "@/lib/selling";
+import { stripeChargesConfigured } from "@/lib/stripe";
 import type { FindClassifierScope } from "@/lib/product-categories";
 import type { MarketSchedule } from "@/types/database";
 
@@ -60,7 +63,13 @@ export type FindVendor = {
   logoUrl: string | null;
   ratingAvg: number | null;
   reviewCount: number;
-  items: Array<{ id?: string; name: string; priceCents: number | null; imageUrl: string | null }>;
+  items: Array<{
+    id?: string;
+    name: string;
+    priceCents: number | null;
+    imageUrl: string | null;
+    saleOffer: { href: string; label: "Add to cart" | "Reserve" } | null;
+  }>;
   markets: FindMarket[];
   badge: "Open now" | "Later today" | "Selling this weekend" | null;
   /** 0 means open today. Higher means later in the week. 8 means no upcoming day. */
@@ -82,6 +91,8 @@ type MenuRow = {
   price_cents: number | null;
   vendor_id: string;
   image_url?: string | null;
+  can_buy?: boolean | null;
+  contains_alcohol?: boolean | null;
 };
 
 export type FindPageQuery = {
@@ -114,7 +125,8 @@ export function normalizeSearchQuery(q: string) {
   return q.trim().replace(/\s+/g, " ").slice(0, SEARCH_QUERY_MAX);
 }
 
-const MENU_FIND_SELECT = "id, name, product_category, product_slug, price_cents, vendor_id";
+const MENU_FIND_SELECT =
+  "id, name, product_category, product_slug, price_cents, vendor_id, can_buy, contains_alcohol";
 const MENU_FIND_PHOTO_SELECT = `${MENU_FIND_SELECT}, image_url`;
 
 /**
@@ -132,7 +144,7 @@ const loadCachedFindMenus = unstable_cache(
       classifierKey ? classifierKey.split("\n") : [],
     );
   },
-  ["find-page-menus-v2"],
+  ["find-page-menus-v3"],
   { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] },
 );
 
@@ -176,16 +188,31 @@ type FindMenuPage = {
   error: { message?: string; code?: string } | null;
 };
 
+function findColumnsWithoutSale(columns: string) {
+  return columns.replace(", can_buy", "").replace(", contains_alcohol", "");
+}
+
 async function selectFindMenuPage(
   columns: { current: string },
   run: (columns: string) => PromiseLike<FindMenuPage>,
 ): Promise<FindMenuPage> {
-  const first = await run(columns.current);
-  if (!first.error || columns.current === MENU_FIND_SELECT || !publishedMenuSelectMissingPhoto(first.error)) {
-    return first;
+  let result = await run(columns.current);
+  if (!result.error) return result;
+  if (publishedMenuSelectMissingPhoto(result.error) && columns.current.includes("image_url")) {
+    columns.current = columns.current.replace(", image_url", "");
+    result = await run(columns.current);
+    if (!result.error) return result;
   }
-  columns.current = MENU_FIND_SELECT;
-  return run(MENU_FIND_SELECT);
+  const message = (result.error?.message ?? "").toLowerCase();
+  if (
+    result.error &&
+    columns.current.includes("can_buy") &&
+    (message.includes("can_buy") || message.includes("contains_alcohol"))
+  ) {
+    columns.current = findColumnsWithoutSale(columns.current);
+    result = await run(columns.current);
+  }
+  return result;
 }
 
 function pageHead(row: { id?: string; menu_id?: string; classifier_slug?: string } | undefined) {
@@ -303,6 +330,7 @@ export const listFindVendors = cache(async function listFindVendors(
     stallsByVendor.set(stall.id, list);
   }
 
+  const cardOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
   const grouped = new Map<string, FindVendor>();
   for (const menu of menus) {
     const vendor = vendorById.get(menu.vendor_id);
@@ -348,8 +376,24 @@ export const listFindVendors = cache(async function listFindVendors(
     group.items.push({
       id: menu.id,
       name: menu.name,
-      priceCents: visiblePriceCents(menu.product_category, menu.price_cents),
+      priceCents: visiblePriceCents(
+        menu.product_category,
+        menu.price_cents,
+        menu.contains_alcohol === true,
+      ),
       imageUrl: menuItemPhotoUrl(menu.image_url, menu.id),
+      saleOffer:
+        menu.id == null
+          ? null
+          : saleOffer({
+              id: menu.id,
+              vendorSlug: vendor.slug,
+              canBuy: menu.can_buy === true,
+              category: menu.product_category,
+              containsAlcohol: menu.contains_alcohol === true,
+              priceCents: menu.price_cents,
+              cardSalesOpen: cardOpen,
+            }),
     });
   }
 
@@ -482,6 +526,7 @@ export async function searchProducts(args: {
     schedulesByMarket.set(row.market_id, list);
   }
   const rows = (data ?? []) as RpcRow[];
+  const listed: Array<{ vendorId: string; rawCents: number | null } | null> = [];
   const hits = rows.map((row) => {
     const markets = (row.markets ?? []).map((market) => {
       const days = asDays(market.days);
@@ -516,6 +561,14 @@ export async function searchProducts(args: {
     const badge = visitBadge(halls, now);
     const openToday = badge === "Open now" || badge === "Later today";
     const vendor = vendorBySlug.get(row.vendor_slug);
+    listed.push(
+      vendor
+        ? {
+            vendorId: vendor.id,
+            rawCents: typeof row.price_cents === "number" ? row.price_cents : null,
+          }
+        : null,
+    );
     return {
       itemName: row.item_name,
       category: row.product_category,
@@ -530,10 +583,41 @@ export async function searchProducts(args: {
       badge,
       href: productHref(row.product_slug, row.item_name),
       imageUrl: menuItemPhotoUrl(row.image_url),
+      saleOffer: null,
     };
   });
-  if (!args.openToday) return hits;
-  return hits.filter((hit) => hit.openToday);
+  const withSales = await attachSearchSales(hits, listed);
+  if (!args.openToday) return withSales;
+  return withSales.filter((hit) => hit.openToday);
+}
+
+async function attachSearchSales(
+  hits: ProductHit[],
+  listed: Array<{ vendorId: string; rawCents: number | null } | null>,
+): Promise<ProductHit[]> {
+  if (!hits.length) return hits;
+  const sales = await namedMenuSales(
+    hits.flatMap((hit, index) => {
+      const row = listed[index];
+      if (!row) return [];
+      return [
+        {
+          vendorId: row.vendorId,
+          vendorSlug: hit.vendorSlug,
+          name: hit.itemName,
+          priceCents: row.rawCents,
+          visibleCents: hit.priceCents,
+        },
+      ];
+    }),
+  );
+  return hits.map((hit, index) => {
+    const row = listed[index];
+    if (!row) return hit;
+    const named = sales.get(menuSaleLookupKey(hit.vendorSlug, hit.itemName, row.rawCents));
+    if (!named) return hit;
+    return { ...hit, priceCents: named.priceCents, saleOffer: named.offer };
+  });
 }
 
 type NamedVendor = {

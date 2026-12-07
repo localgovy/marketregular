@@ -26,6 +26,8 @@ import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-it
 import { publishedMenuSelectMissingSections } from "@/lib/menu-sections";
 import { menuCategoryLabel } from "@/lib/product-categories";
 import { visiblePriceCents } from "@/lib/product-hits";
+import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
+import { stripeChargesConfigured } from "@/lib/stripe";
 import { serverNowMs } from "@/lib/clock";
 import { formatSeasonRange, orderWeekdays } from "@/lib/schedule";
 import { tagLabel } from "@/lib/tag-label";
@@ -54,6 +56,7 @@ export type MarketProfileMenuItem = {
   imageUrl: string | null;
   category: string | null;
   categoryLabel: string | null;
+  saleOffer: SaleOffer | null;
 };
 
 export type MarketProfileVendor = {
@@ -197,7 +200,11 @@ async function menusForRoster(ids: string[]): Promise<MenuItem[]> {
   });
 }
 
-function menuLines(items: MenuItem[]): MarketProfileMenuItem[] {
+function menuLines(
+  items: MenuItem[],
+  vendorSlug: string,
+  cardSalesOpen: boolean,
+): MarketProfileMenuItem[] {
   return [...items]
     .filter((item) => item.name?.trim())
     .sort((a, b) => {
@@ -214,6 +221,15 @@ function menuLines(items: MenuItem[]): MarketProfileMenuItem[] {
         imageUrl: menuItemPhotoUrl(item.image_url, item.id),
         category,
         categoryLabel: category ? menuCategoryLabel(category) : null,
+        saleOffer: saleOffer({
+          id: item.id,
+          vendorSlug,
+          canBuy: item.can_buy === true,
+          category,
+          containsAlcohol: item.contains_alcohol === true,
+          priceCents: item.price_cents,
+          cardSalesOpen,
+        }),
       };
     });
 }
@@ -300,10 +316,11 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
   }
 
   const placeWord = stallPlaceWord(market.name);
+  const cardSalesOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
   const vendors: MarketProfileVendor[] = market.vendors.map((vendor) => {
     const place = formatStallPlace(vendor.stall, placeWord);
     const days = vendor.days.map(Number).filter((day) => day >= 0 && day <= 6);
-    const menu = menuLines(menusByVendor.get(vendor.id) ?? []);
+    const menu = menuLines(menusByVendor.get(vendor.id) ?? [], vendor.slug, cardSalesOpen);
     return {
       id: vendor.id,
       slug: vendor.slug,

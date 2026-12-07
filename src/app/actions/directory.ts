@@ -1,7 +1,9 @@
 "use server";
 
 import { FIND_PAGES } from "@/data/find-pages";
-import { searchDirectory } from "@/lib/data/catalog";
+import { listVendors, searchDirectory } from "@/lib/data/catalog";
+import { namedMenuSales } from "@/lib/data/sale-offers";
+import { menuSaleLookupKey } from "@/lib/selling";
 import { isInjectionProbe } from "@/lib/injection-probe";
 import { productHref, visiblePriceCents } from "@/lib/product-hits";
 import {
@@ -138,6 +140,7 @@ type HeaderOfferHit = {
   vendorId: string;
   logoUrl: string | null;
   priceCents: number | null;
+  listPriceCents: number | null;
   openToday: boolean;
   reviewCount: number;
   markets: Array<{
@@ -251,6 +254,10 @@ export type HeaderSearchHit = {
   detail: string | null;
   logoUrl: string | null;
   priceCents: number | null;
+  saleOffer?: {
+    href: string;
+    label: "Add to cart" | "Reserve";
+  } | null;
 };
 
 export type HeaderSearchSuggestions = {
@@ -329,6 +336,10 @@ export type MenuVendorHit = {
   priceCents: number | null;
   rank: number;
   href: string;
+  saleOffer: {
+    href: string;
+    label: "Add to cart" | "Reserve";
+  } | null;
 };
 
 /** One matching menu line per stall, for the markets page. A miss keeps the local list. */
@@ -341,11 +352,12 @@ export async function menuVendorsForSearch(q: string): Promise<MenuVendorHit[]> 
   if (isInjectionProbe(query)) return [];
   const supabase = createServiceClient();
   if (!supabase) return [];
-  const { data, error } = await supabase
-    .rpc("header_menu_vendors", { q: query })
-    .abortSignal(AbortSignal.timeout(4000));
+  const [{ data, error }, vendors] = await Promise.all([
+    supabase.rpc("header_menu_vendors", { q: query }).abortSignal(AbortSignal.timeout(4000)),
+    listVendors(),
+  ]);
   if (error || !Array.isArray(data)) return [];
-  const hits: MenuVendorHit[] = [];
+  const hits: Array<MenuVendorHit & { listPriceCents: number | null }> = [];
   for (const row of data) {
     if (!row || typeof row !== "object") continue;
     const item = row as Record<string, unknown>;
@@ -353,19 +365,49 @@ export async function menuVendorsForSearch(q: string): Promise<MenuVendorHit[]> 
     const score = headerNameScore(item.item_name, query);
     if (score.rank > 2) continue;
     const rank = score.rank;
+    const listPriceCents = typeof item.price_cents === "number" ? item.price_cents : null;
     hits.push({
       slug: item.vendor_slug,
       itemName: item.item_name,
       priceCents: visiblePriceCents(
         typeof item.product_category === "string" ? item.product_category : null,
-        typeof item.price_cents === "number" ? item.price_cents : null,
+        listPriceCents,
         item.contains_alcohol === true,
       ),
+      listPriceCents,
       rank,
       href: productHref(typeof item.product_slug === "string" ? item.product_slug : null, item.item_name),
+      saleOffer: null,
     });
   }
-  return hits;
+  if (!hits.length) return hits;
+  const idBySlug = new Map(vendors.map((vendor) => [vendor.slug, vendor.id]));
+  const sales = await namedMenuSales(
+    hits.flatMap((hit) => {
+      const vendorId = idBySlug.get(hit.slug);
+      if (!vendorId) return [];
+      return [
+        {
+          vendorId,
+          vendorSlug: hit.slug,
+          name: hit.itemName,
+          priceCents: hit.listPriceCents,
+          visibleCents: hit.priceCents,
+        },
+      ];
+    }),
+  );
+  return hits.map((hit) => {
+    const named = sales.get(menuSaleLookupKey(hit.slug, hit.itemName, hit.listPriceCents));
+    return {
+      slug: hit.slug,
+      itemName: hit.itemName,
+      priceCents: named ? named.priceCents : hit.priceCents,
+      rank: hit.rank,
+      href: hit.href,
+      saleOffer: named?.offer ?? null,
+    };
+  });
 }
 
 /** Name-index lookup. A timeout or a bad payload rejects the search. */
@@ -394,6 +436,7 @@ function menuOffer(
     vendorId: row.vendor_id,
     logoUrl: row.logo_url,
     priceCents: visiblePriceCents(row.product_category, row.price_cents, row.contains_alcohol),
+    listPriceCents: row.price_cents,
     openToday: session != null,
     reviewCount: 0,
     markets:
@@ -631,18 +674,29 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     productHits.length > 0 &&
     guides.length > 0 &&
     guides.every((guide) => bestProductRank < guide.rank);
+  const productSales = await namedMenuSales(
+    productHits.map(({ hit }) => ({
+      vendorId: hit.vendorId,
+      vendorSlug: hit.vendorSlug,
+      name: hit.itemName,
+      priceCents: hit.listPriceCents,
+      visibleCents: hit.priceCents,
+    })),
+  );
 
   return {
     guides: guides.map(({ href, name }) => ({ href, name })),
     productsFirst,
     products: productHits.map(({ hit }) => {
       const place = offerPlace(hit);
+      const named = productSales.get(menuSaleLookupKey(hit.vendorSlug, hit.itemName, hit.listPriceCents));
       return {
         href: `/vendors/${hit.vendorSlug}`,
         name: hit.itemName,
         detail: joinDetail([hit.vendorName, place.market?.name, place.badge]),
         logoUrl: hit.logoUrl,
-        priceCents: hit.priceCents,
+        priceCents: named ? named.priceCents : hit.priceCents,
+        saleOffer: named?.offer ?? null,
       };
     }),
     vendors: vendorHits.map((vendor) => ({

@@ -17,8 +17,8 @@ import {
   publishedMenuSelectMissingPhoto,
 } from "@/lib/menu-item-photo-url";
 import { WEEKDAYS, provinceTz } from "@/lib/constants";
-import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
-import { VENDOR_SALES_OPEN } from "@/lib/selling";
+import { visiblePriceCents } from "@/lib/product-hits";
+import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import {
   civilDateAtOffset,
@@ -127,8 +127,7 @@ export type MergedProductCard = {
   chip: string;
   chipKind: MergedChipKind;
   when: string;
-  canBuy: boolean;
-  buyHref: string | null;
+  saleOffer: SaleOffer | null;
 };
 
 export type MergedVendorCard = {
@@ -139,7 +138,13 @@ export type MergedVendorCard = {
   rating: string | null;
   reviewCount: number;
   where: string | null;
-  photos: Array<{ name: string; price: string | null; imageUrl: string; contain: boolean }>;
+  photos: Array<{
+    name: string;
+    price: string | null;
+    imageUrl: string;
+    contain: boolean;
+    saleOffer: SaleOffer | null;
+  }>;
   menuCount: number;
 };
 
@@ -150,6 +155,7 @@ export type MergedHeroPlate = {
   price: string | null;
   title: string;
   caption: string;
+  saleOffer: SaleOffer | null;
 };
 
 export type MergedHomeData = {
@@ -533,12 +539,29 @@ function selectMissingColumn(
   );
 }
 
-/** Same gate as a vendor menu: selling is on, this item is for sale, and it is not alcohol. */
-function itemCanBuy(menu: MenuRow) {
-  const alcohol = reservesAtStall(menu.product_category, menu.contains_alcohol);
-  const priceCents = visiblePriceCents(menu.product_category, menu.price_cents, menu.contains_alcohol);
-  const liveSalesEnabled = VENDOR_SALES_OPEN && stripeChargesConfigured();
-  return Boolean(liveSalesEnabled && menu.can_buy && priceCents != null && !alcohol);
+function cardSalesOpen() {
+  return VENDOR_SALES_OPEN && stripeChargesConfigured();
+}
+
+function offerForMenu(
+  menu: {
+    id: string;
+    can_buy: boolean;
+    product_category: string | null;
+    contains_alcohol: boolean;
+    price_cents: number | null;
+  },
+  vendorSlug: string,
+) {
+  return saleOffer({
+    id: menu.id,
+    vendorSlug,
+    canBuy: menu.can_buy,
+    category: menu.product_category,
+    containsAlcohol: menu.contains_alcohol,
+    priceCents: menu.price_cents,
+    cardSalesOpen: cardSalesOpen(),
+  });
 }
 
 async function menusFromService(vendorIds: string[]): Promise<MenuRow[]> {
@@ -778,6 +801,7 @@ function platesFromProducts(products: MergedProductCard[], now: Date): MergedHer
       price: product.price,
       title: product.name,
       caption: `${product.vendorName} menu`,
+      saleOffer: product.saleOffer,
     })),
     HERO_PLATE_COUNT,
   ).map((row) => ({
@@ -787,6 +811,7 @@ function platesFromProducts(products: MergedProductCard[], now: Date): MergedHer
     price: row.price,
     title: row.title,
     caption: row.caption,
+    saleOffer: row.saleOffer,
   }));
 }
 
@@ -819,7 +844,7 @@ async function loadHeroPlates(now: Date, vendors: Vendor[]): Promise<MergedHeroP
   if (!ids.length) return [];
   const { data, error } = await supabase
     .from("published_menus")
-    .select("id, vendor_id, name, price_cents, product_category, contains_alcohol")
+    .select("id, vendor_id, name, price_cents, product_category, contains_alcohol, can_buy")
     .in("id", ids);
   if (error || !data) return [];
   const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]));
@@ -831,6 +856,7 @@ async function loadHeroPlates(now: Date, vendors: Vendor[]): Promise<MergedHeroP
       price_cents?: number | null;
       product_category?: string | null;
       contains_alcohol?: boolean | null;
+      can_buy?: boolean | null;
     }>).flatMap((row) => {
         if (typeof row.id !== "string" || typeof row.vendor_id !== "string" || typeof row.name !== "string") {
           return [];
@@ -846,6 +872,7 @@ async function loadHeroPlates(now: Date, vendors: Vendor[]): Promise<MergedHeroP
               priceCents: row.price_cents ?? null,
               category: typeof row.product_category === "string" ? row.product_category : null,
               containsAlcohol: row.contains_alcohol === true,
+              canBuy: row.can_buy === true,
             },
           ] as const,
         ];
@@ -866,6 +893,15 @@ async function loadHeroPlates(now: Date, vendors: Vendor[]): Promise<MergedHeroP
         price: publicPrice(menu.category, menu.priceCents, menu.containsAlcohol),
         title: menu.name,
         caption: `${vendor.name} menu`,
+        saleOffer: saleOffer({
+          id: photo.id,
+          vendorSlug: vendor.slug,
+          canBuy: menu.canBuy,
+          category: menu.category,
+          containsAlcohol: menu.containsAlcohol,
+          priceCents: menu.priceCents,
+          cardSalesOpen: cardSalesOpen(),
+        }),
       },
     ];
   });
@@ -882,6 +918,7 @@ async function loadHeroPlates(now: Date, vendors: Vendor[]): Promise<MergedHeroP
     price: row.price,
     title: row.title,
     caption: row.caption,
+    saleOffer: row.saleOffer,
   }));
 }
 
@@ -977,7 +1014,6 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
     const when = visit
       ? visitWhen(visit, now)
       : { chip: "See hours", chipKind: "next" as const, when: "See the vendor's markets" };
-    const canBuy = itemCanBuy(menu);
     const card: MergedProductCard = {
       name: menu.name,
       href: `/vendors/${vendor.slug}#menu`,
@@ -991,8 +1027,7 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
       marketHref: visit ? `/markets/${visit.market.slug}` : null,
       stall: formatStallNote(visit?.stall.stall ?? null),
       ...when,
-      canBuy,
-      buyHref: canBuy ? `/vendors/${vendor.slug}/buy/${menu.id}` : null,
+      saleOffer: offerForMenu(menu, vendor.slug),
     };
     products.push(card);
   }
@@ -1013,6 +1048,7 @@ export async function loadMergedHomeData(now = new Date()): Promise<MergedHomeDa
             price: publicPrice(menu.product_category, menu.price_cents, menu.contains_alcohol),
             imageUrl: menu.image_url,
             contain: false,
+            saleOffer: offerForMenu(menu, vendor.slug),
           },
         ];
       });

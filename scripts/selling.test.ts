@@ -26,6 +26,8 @@ import {
   itemRefundedCents,
   parseCheckoutDetails,
   returnedCents,
+  pickNamedSale,
+  saleOffer,
   saleReady,
   scheduleForOverride,
   serviceFeeCents,
@@ -624,6 +626,62 @@ test("checkout details are pickup or preorder", () => {
   );
   assert.equal(saleReady({ forSale: true, priceCents: 100, offers }), null);
   assert.equal(saleReady({ forSale: false, priceCents: null, offers }), null);
+});
+
+test("a sale offer is add to cart or reserve", () => {
+  const item = {
+    id: "11111111-1111-4111-8111-111111111111",
+    vendorSlug: "river-fruit",
+    canBuy: true,
+    category: "bread",
+    containsAlcohol: false,
+    priceCents: 800,
+    cardSalesOpen: true,
+  };
+  const href = "/vendors/river-fruit/buy/11111111-1111-4111-8111-111111111111";
+  assert.deepEqual(saleOffer(item), { href, label: "Add to cart" });
+  assert.equal(saleOffer({ ...item, canBuy: false }), null);
+  assert.equal(saleOffer({ ...item, cardSalesOpen: false }), null);
+  assert.equal(saleOffer({ ...item, priceCents: null }), null);
+  assert.equal(saleOffer({ ...item, id: "not-an-item" }), null);
+  assert.equal(saleOffer({ ...item, vendorSlug: "../admin" }), null);
+  assert.deepEqual(
+    saleOffer({
+      ...item,
+      category: "alcohol",
+      containsAlcohol: true,
+      priceCents: 1800,
+      cardSalesOpen: false,
+    }),
+    { href, label: "Reserve" },
+  );
+  assert.equal(
+    saleOffer({ ...item, category: "cheese", containsAlcohol: true, cardSalesOpen: true })?.label,
+    "Reserve",
+  );
+});
+
+test("a shared menu name keeps the price the shopper was shown", () => {
+  const cart = { href: "/vendors/river-fruit/buy/11111111-1111-4111-8111-111111111111", label: "Add to cart" as const };
+  const reserve = { href: "/vendors/river-fruit/buy/22222222-2222-4222-8222-222222222222", label: "Reserve" as const };
+  const rows = [
+    { priceCents: 1500, visibleCents: 1500, offer: cart },
+    { priceCents: 800, visibleCents: 800, offer: null },
+    { priceCents: 800, visibleCents: null, offer: reserve },
+  ];
+  assert.deepEqual(pickNamedSale(rows, { priceCents: 800, visibleCents: 800 }), {
+    offer: null,
+    priceCents: 800,
+  });
+  assert.deepEqual(pickNamedSale(rows, { priceCents: 1500, visibleCents: 1500 }), {
+    offer: cart,
+    priceCents: 1500,
+  });
+  assert.equal(pickNamedSale(rows, { priceCents: 400, visibleCents: 400 }), null);
+  assert.deepEqual(pickNamedSale(rows, { priceCents: null, visibleCents: null }), {
+    offer: reserve,
+    priceCents: null,
+  });
 });
 
 test("checkout stays on this host and does not require the shopper profile", () => {

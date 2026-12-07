@@ -1010,17 +1010,6 @@ function AddStall({ vendorId, takenIds }: { vendorId: string; takenIds: string[]
   );
 }
 
-function opportunityDateLine(label: string, iso: string | null) {
-  const date = formatOpportunityDate(iso);
-  if (!date) return null;
-  return (
-    <p className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-base">
-      <span>{label}</span>
-      <span className="type-nums whitespace-nowrap">{date}</span>
-    </p>
-  );
-}
-
 function MarketOpportunitiesPanel({ opportunities }: { opportunities: MarketOpportunity[] }) {
   if (opportunities.length === 0) {
     return (
@@ -1031,38 +1020,59 @@ function MarketOpportunitiesPanel({ opportunities }: { opportunities: MarketOppo
     );
   }
   return (
-    <ul className="grid gap-4">
-      {opportunities.map((opening) => {
-        const labels = opening.categories.map((category) => opportunityCategoryLabel(category));
-        return (
-          <li key={opening.id} className="border border-border bg-card px-4 py-4">
-            <a href={`/markets/${opening.marketSlug}`} className="text-base font-medium text-primary">
-              {opening.marketName}
-            </a>
-            <h3 className="mt-2">{opening.title}</h3>
-            <p className="mt-2 text-base">{opening.summary}</p>
-            {labels.length > 0 ? <p className="mt-2 text-base text-muted-foreground">{labels.join(", ")}</p> : null}
-            {opening.opensOn || opening.closesOn ? (
-              <div className="mt-3 grid gap-2">
-                {opportunityDateLine("Opens", opening.opensOn)}
-                {opportunityDateLine("Closes", opening.closesOn)}
+    <section className="border border-border bg-card">
+      <ul className="divide-y divide-border">
+        {opportunities.map((opening) => {
+          const labels = opening.categories.map((category) => opportunityCategoryLabel(category));
+          const opens = formatOpportunityDate(opening.opensOn);
+          const closes = formatOpportunityDate(opening.closesOn);
+          return (
+            <li key={opening.id} className="px-4 py-4">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a href={`/markets/${opening.marketSlug}`} className="text-base font-medium text-primary">
+                  {opening.marketName}
+                </a>
+                <p className="text-base">
+                  {closes ? (
+                    <>
+                      Closes <span className="type-nums whitespace-nowrap">{closes}</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">No deadline</span>
+                  )}
+                </p>
               </div>
-            ) : null}
-            {opening.applyUrl ? (
-              <a
-                href={opening.applyUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Apply at ${opening.marketName}`}
-                className={cn("mt-4 inline-flex items-center border border-border bg-background hover:bg-muted", actionButton)}
-              >
-                Apply
-              </a>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+              <h3 className="mt-1">{opening.title}</h3>
+              <p className="mt-2 text-base">{opening.summary}</p>
+              <p className="mt-2 text-base">
+                <span className="text-muted-foreground">Looking for </span>
+                {labels.length > 0 ? labels.join(", ") : "any vendor"}
+              </p>
+              {opens || opening.applyUrl ? (
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {opening.applyUrl ? (
+                    <a
+                      href={opening.applyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`Apply at ${opening.marketName}`}
+                      className={cn("inline-flex items-center bg-primary text-primary-foreground hover:bg-primary/90", actionButton)}
+                    >
+                      Apply
+                    </a>
+                  ) : null}
+                  {opens ? (
+                    <p className="text-base">
+                      Opens <span className="type-nums whitespace-nowrap">{opens}</span>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

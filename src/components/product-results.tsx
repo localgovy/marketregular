@@ -8,6 +8,7 @@ import { CaretRightMark, WeekMark } from "@/components/marks";
 import { StallEmblem } from "@/components/stall-emblem";
 import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { NowLabel } from "@/components/now-label";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { ProductSaveButton, SaveButton } from "@/components/save-button";
 import { VerifiedName } from "@/components/verified-stamp";
 import { WEEKDAYS } from "@/lib/constants";
@@ -62,6 +63,7 @@ type ListingItem = {
   href?: string;
   priceCents: number | null;
   imageUrl?: string | null;
+  saleOffer?: { href: string; label: "Add to cart" | "Reserve" } | null;
 };
 
 type ListingMarket = {
@@ -251,16 +253,19 @@ export function ProductListing({
                   </div>
 
                   {/* Price Stamp + Save Product Control */}
-                  <div className="flex items-center justify-between gap-2.5 sm:justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end">
                     {price ? (
                       <span className="stall-chip-sm type-nums shrink-0 whitespace-nowrap bg-stamp px-3 py-1 text-sm font-medium text-chalk">
                         {price}
                       </span>
-                    ) : (
+                    ) : item.saleOffer?.label === "Reserve" ? null : (
                       <span className="rounded bg-secondary px-2.5 py-1 text-sm text-muted-foreground ring-1 ring-border">
                         Market price
                       </span>
                     )}
+                    {item.saleOffer ? (
+                      <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} />
+                    ) : null}
                     {singleItemProduct ? (
                       <ProductSaveButton product={singleItemProduct} size="sm" />
                     ) : null}
@@ -442,6 +447,7 @@ export function ProductHitList({
               href: hit.href,
               priceCents: hit.priceCents,
               imageUrl: hit.imageUrl,
+              saleOffer: hit.saleOffer,
             },
           ]}
           markets={hit.markets}

@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { menuItemPhotoUrls } from "@/app/actions/menu-item-photos";
+import { menuItemSaleOffers, type SavedItemSale } from "@/app/actions/sale-offers";
 import { Hours } from "@/components/hours";
 import { ListingMark } from "@/components/listing-mark";
 import { ListingScore } from "@/components/listing-score";
 import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { menuItemPhotoPairKey } from "@/lib/menu-item-photo-match";
+import { savedSaleLookupKey } from "@/lib/selling";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { ProductSaveButton } from "@/components/save-button";
 import { WEEKDAYS } from "@/lib/constants";
 import { formatPrice } from "@/lib/format";
@@ -25,11 +28,13 @@ function SavedProductCard({
   vendor,
   markets,
   photos,
+  sales,
 }: {
   product: SavedProduct;
   vendor?: Vendor;
   markets: Map<string, Market>;
   photos: Record<string, string>;
+  sales: Record<string, SavedItemSale>;
 }) {
   const vendorName = vendor?.name ?? product.vendorName;
   const ratingAvg = vendor ? vendor.rating_avg : product.ratingAvg;
@@ -51,14 +56,18 @@ function SavedProductCard({
       </div>
       <ul>
         {product.items.map((item, index) => {
-          const price = formatPrice(item.priceCents);
+          const photoKey = menuItemPhotoPairKey(product.vendorSlug, item.name);
+          const saleKey = savedSaleLookupKey(product.vendorSlug, item.name, item.priceCents);
+          const live = saleKey ? sales[saleKey] : undefined;
+          const price = formatPrice(live ? live.priceCents : item.priceCents);
+          const offer = live?.offer ?? null;
           return (
             <li
               key={`${product.slug}-item-${index}`}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 border-b border-dashed border-border bg-secondary px-4 py-2.5 text-foreground"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-dashed border-border bg-secondary px-4 py-2.5 text-foreground"
             >
-              <div className="flex min-w-0 items-start gap-3">
-                <MenuItemPhoto url={photos[menuItemPhotoPairKey(product.vendorSlug, item.name) ?? ""]} />
+              <div className="flex min-w-40 flex-1 items-start gap-3">
+                <MenuItemPhoto url={photos[photoKey ?? ""]} />
                 <p className="min-w-0 text-base font-medium">
                   {item.href ? (
                     <Link href={item.href} className="hover:underline">
@@ -69,10 +78,13 @@ function SavedProductCard({
                   )}
                 </p>
               </div>
-              {price ? (
-                <span className="type-nums shrink-0 self-start whitespace-nowrap text-sm text-foreground">
-                  {price}
-                </span>
+              {price || offer ? (
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  {price ? (
+                    <span className="type-nums whitespace-nowrap text-sm text-foreground">{price}</span>
+                  ) : null}
+                  {offer ? <SaleOfferLink href={offer.href} label={offer.label} /> : null}
+                </div>
               ) : null}
             </li>
           );
@@ -139,11 +151,16 @@ export function SavedProductsSection({
   const pairs = useMemo(
     () =>
       products.flatMap((product) =>
-        product.items.map((item) => ({ vendorSlug: product.vendorSlug, name: item.name })),
+        product.items.map((item) => ({
+          vendorSlug: product.vendorSlug,
+          name: item.name,
+          priceCents: item.priceCents,
+        })),
       ),
     [products],
   );
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [sales, setSales] = useState<Record<string, SavedItemSale>>({});
 
   useEffect(() => {
     if (!pairs.length) return;
@@ -154,6 +171,13 @@ export function SavedProductsSection({
       })
       .catch(() => {
         if (!cancelled) setPhotos({});
+      });
+    void menuItemSaleOffers(pairs)
+      .then((next) => {
+        if (!cancelled) setSales(next);
+      })
+      .catch(() => {
+        if (!cancelled) setSales({});
       });
     return () => {
       cancelled = true;
@@ -172,6 +196,7 @@ export function SavedProductsSection({
               vendor={vendorBySlug.get(product.vendorSlug)}
               markets={marketBySlug}
               photos={photos}
+              sales={sales}
             />
           ))}
         </ul>

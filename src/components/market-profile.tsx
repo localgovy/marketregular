@@ -25,6 +25,7 @@ import {
   WeekMark,
 } from "@/components/marks";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
+import { SaleOfferLink } from "@/components/sale-offer-link";
 import { SaveButton } from "@/components/save-button";
 import { SearchField } from "@/components/search-field";
 import { StallEmblem } from "@/components/stall-emblem";
@@ -449,10 +450,15 @@ function VendorCard({ vendor, query }: { vendor: MarketProfileVendor; query: str
             return (
               <li
                 key={item.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-5 py-2 text-sm"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2 text-sm"
               >
-                <span>{item.name}</span>
-                {amount ? <span className="type-nums">{amount}</span> : null}
+                <span className="min-w-32 flex-1">{item.name}</span>
+                <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                  {amount ? <span className="type-nums whitespace-nowrap">{amount}</span> : null}
+                  {item.saleOffer ? (
+                    <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} />
+                  ) : null}
+                </span>
               </li>
             );
           })}
@@ -515,6 +521,11 @@ function ProductCard({
         >
           {vendor.name}
         </Link>
+        {item.saleOffer ? (
+          <div>
+            <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} />
+          </div>
+        ) : null}
       </div>
     </article>
   );

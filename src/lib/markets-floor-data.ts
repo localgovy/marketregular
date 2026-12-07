@@ -5,7 +5,10 @@ import { FLOOR_TAXONOMY_PAGE, FLOOR_TAXONOMY_PAGE_CAP, fitFloorTaxonomy } from "
 import { floorSchedules } from "@/lib/markets-floor-clock";
 import { FIND_AREAS } from "@/lib/find-paths";
 import { listingMarkSrc } from "@/lib/format";
+import { visiblePriceCents } from "@/lib/product-hits";
 import { productsBrowsePath } from "@/lib/product-browse-href";
+import { saleOffer, VENDOR_SALES_OPEN } from "@/lib/selling";
+import { stripeChargesConfigured } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { vendorProductTags } from "@/lib/vendor-tags";
 import { listMarkets, listSchedules, listStalls, listVendors } from "@/lib/data/catalog";
@@ -30,6 +33,8 @@ type MenuTaxRow = {
   price_cents: number | null;
   product_category: string | null;
   product_slug: string | null;
+  can_buy?: boolean | null;
+  contains_alcohol?: boolean | null;
 };
 
 type AssignRow = {
@@ -63,7 +68,12 @@ function sampleHref(productSlug: string | null, category: string) {
   return productsBrowsePath(category, "featured");
 }
 
-function rememberSample(samples: FloorTaxonomySample[], row: MenuTaxRow) {
+function rememberSample(
+  samples: FloorTaxonomySample[],
+  row: MenuTaxRow,
+  vendorSlug: string,
+  cardSalesOpen: boolean,
+) {
   const category = row.product_category;
   const name = row.name?.trim().slice(0, SAMPLE_NAME_CAP);
   if (!category || category === "other" || category === "pet-food" || !name) return;
@@ -71,8 +81,17 @@ function rememberSample(samples: FloorTaxonomySample[], row: MenuTaxRow) {
   const next: FloorTaxonomySample = {
     name,
     href: sampleHref(row.product_slug, category),
-    priceCents: row.price_cents,
+    priceCents: visiblePriceCents(category, row.price_cents, row.contains_alcohol === true),
     category,
+    saleOffer: saleOffer({
+      id: row.id,
+      vendorSlug,
+      canBuy: row.can_buy === true,
+      category,
+      containsAlcohol: row.contains_alcohol === true,
+      priceCents: row.price_cents,
+      cardSalesOpen,
+    }),
   };
   if (samples.length < 2) {
     samples.push(next);
@@ -136,14 +155,32 @@ async function readPages<T extends { id?: string; menu_id?: string }>(
 async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
   const supabase = createServiceClient();
   if (!supabase) return {};
+  const cardSalesOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
+  const menuColumns = {
+    current:
+      "id, vendor_id, name, price_cents, product_category, product_slug, can_buy, contains_alcohol",
+  };
   const [menus, assignments, vendors] = await Promise.all([
     readPages<MenuTaxRow>("menus", FLOOR_TAXONOMY_PAGE_CAP, async (from) => {
-      const { data, error } = await supabase
-        .from("published_menus")
-        .select("id, vendor_id, name, price_cents, product_category, product_slug")
-        .order("id")
-        .range(from, from + FLOOR_TAXONOMY_PAGE - 1);
-      return { data: (data ?? null) as MenuTaxRow[] | null, error };
+      const read = (columns: string) =>
+        supabase
+          .from("published_menus")
+          .select(columns)
+          .order("id")
+          .range(from, from + FLOOR_TAXONOMY_PAGE - 1);
+      let columns = menuColumns.current;
+      let result = await read(columns);
+      const message = (result.error?.message ?? "").toLowerCase();
+      if (
+        result.error &&
+        columns.includes("can_buy") &&
+        (message.includes("can_buy") || message.includes("contains_alcohol"))
+      ) {
+        columns = "id, vendor_id, name, price_cents, product_category, product_slug";
+        menuColumns.current = columns;
+        result = await read(columns);
+      }
+      return { data: (result.data ?? null) as MenuTaxRow[] | null, error: result.error };
     }),
     readPages<AssignRow>("facets", FLOOR_TAXONOMY_PAGE_CAP, async (from) => {
       const { data, error } = await supabase
@@ -183,7 +220,7 @@ async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
     if (row.product_category && row.product_category !== "other" && row.product_category !== "pet-food") {
       bucket.categories.add(row.product_category);
     }
-    rememberSample(bucket.samples, row);
+    rememberSample(bucket.samples, row, slug, cardSalesOpen);
   }
   for (const row of assignments) {
     const slug = vendorByMenu.get(row.menu_id);
@@ -212,7 +249,7 @@ async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
   return fitFloorTaxonomy(taxonomy);
 }
 
-const loadCachedFloorTaxonomy = unstable_cache(scanFloorTaxonomy, ["markets-floor-taxonomy-v2"], {
+const loadCachedFloorTaxonomy = unstable_cache(scanFloorTaxonomy, ["markets-floor-taxonomy-v3"], {
   revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS,
   tags: [DIRECTORY_TAG],
 });
