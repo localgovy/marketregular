@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { menuVendorsForSearch, type MenuVendorHit } from "@/app/actions/directory";
 import { applyFloorClock } from "@/lib/markets-floor-clock";
 import type {
   FloorMarket,
@@ -33,6 +34,7 @@ import { VerifiedName } from "@/components/verified-stamp";
 import { FIND_CATEGORIES, FIND_PAGES } from "@/data/find-pages";
 import { SEARCH_LABEL, copyText, siteCopy } from "@/content/site-copy";
 import { COUNTRY_TAGS } from "@/lib/constants";
+import { namesTheQuery } from "@/lib/header-match";
 import { tagLabel, type MarketsSearch } from "@/lib/find-paths";
 import { formatPrice } from "@/lib/format";
 import { distanceMeters } from "@/lib/geo";
@@ -242,6 +244,7 @@ const MADE_ORDER = [
 ];
 const PAGE = 8;
 const SEARCH_MIN = 2;
+const NO_MENU_HITS: MenuVendorHit[] = [];
 
 const chipIdle =
   "stall-chip-sm cursor-pointer bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary";
@@ -550,7 +553,7 @@ function visibleStalls(
   proven: Set<number> | null = null,
 ) {
   const needle = filters.q.trim().toLowerCase();
-  const marketHit = mode === "browse" && (!needle || entry.blob.includes(needle));
+  const marketHit = mode === "browse" && (!needle || marketTextRank(entry, needle) != null);
   return entry.stalls.filter((stall) => {
     if (!stallMatches(stall, filters)) return false;
     if (!needle || marketHit) return true;
@@ -560,7 +563,7 @@ function visibleStalls(
 }
 
 function stallMatchesQuery(stall: FloorStall, needle: string) {
-  return stall.blob.includes(needle);
+  return vendorRank(stall, needle) != null;
 }
 
 function marketMatches(
@@ -622,8 +625,7 @@ function focusedItems(stall: FloorStall, focus: string | null) {
 function vendorRank(stall: FloorStall, needle: string) {
   const name = fieldRank(stall.nameLower, needle);
   if (name != null) return name;
-  const category = bestFieldRank(stall.categoryFields, needle);
-  if (category != null) return 3 + category;
+  if (stall.categoryFields.some((field) => namesTheQuery(field, needle))) return 3;
   const facet = bestFieldRank(stall.facetFields, needle);
   if (facet != null) return 6 + facet;
   const item = bestFieldRank(stall.itemFields, needle);
@@ -692,6 +694,15 @@ function proveStalls(directory: DirectoryIndex, needle: string) {
   return proven;
 }
 
+function menuFloorItem(hit: MenuVendorHit): FloorItem {
+  return {
+    name: hit.itemName,
+    nameLower: hit.itemName.toLowerCase(),
+    href: hit.href,
+    priceCents: hit.priceCents,
+  };
+}
+
 function buildSearchAnswer(
   directory: DirectoryIndex,
   filters: FloorFilters,
@@ -699,6 +710,7 @@ function buildSearchAnswer(
   slotBySlug: Map<string, { hours: string; open: boolean }> | null,
   data: MarketsFloorView,
   proven: Set<number>,
+  menuHits: readonly MenuVendorHit[],
 ): SearchAnswer {
   const index = directory.markets;
   const needle = filters.q.trim().toLowerCase();
@@ -706,6 +718,7 @@ function buildSearchAnswer(
     return { guides: [], products: [], vendors: [], markets: [] };
   }
   const guides = matchingGuides(needle);
+  const menuBySlug = new Map(menuHits.map((hit) => [hit.slug, hit]));
   const productOffers = new Map<string, SearchOffer & { productName: string }>();
   const vendors = new Map<string, SearchVendor>();
   const matchingStalls = new Map<number, number>();
@@ -727,11 +740,14 @@ function buildSearchAnswer(
     const stall = entry?.stalls[at.stallIndex];
     if (!entry || !stall) continue;
     if (!entryInContext(entry, daySlugs, filters) || !stallMatches(stall, filters)) continue;
-    const rank = vendorRank(stall, needle);
+    const menu = menuBySlug.get(stall.slug);
+    const localRank = vendorRank(stall, needle);
+    const rank = localRank ?? (menu ? 9 + menu.rank : null);
     if (rank == null) continue;
     matchingStalls.set(at.marketIndex, (matchingStalls.get(at.marketIndex) ?? 0) + 1);
     const when = whenFor(at.marketIndex);
-    const item = stall.items.find((entryItem) => entryItem.nameLower.includes(needle)) ?? null;
+    const localItem = stall.items.find((entryItem) => fieldRank(entryItem.nameLower, needle) != null) ?? null;
+    const item = localItem ?? (menu ? menuFloorItem(menu) : null);
     const existingVendor = vendors.get(stall.slug);
     const vendor: SearchVendor = {
       slug: stall.slug,
@@ -773,6 +789,31 @@ function buildSearchAnswer(
         open: when.open,
         reviewCount: stall.reviewCount,
         rank: productRank,
+      };
+      const existingOffer = productOffers.get(key);
+      if (
+        !existingOffer ||
+        offer.rank < existingOffer.rank ||
+        (offer.rank === existingOffer.rank && offer.open && !existingOffer.open)
+      ) {
+        productOffers.set(key, offer);
+      }
+    }
+    if (menu) {
+      const key = `${menu.itemName.toLowerCase()}|${stall.slug}`;
+      const offer: SearchOffer & { productName: string } = {
+        productName: menu.itemName,
+        vendorSlug: stall.slug,
+        vendorName: stall.name,
+        logoUrl: stall.logoUrl,
+        priceCents: menu.priceCents,
+        href: menu.href,
+        marketSlug: entry.market.slug,
+        marketName: entry.market.name,
+        hours: when.hours,
+        open: when.open,
+        reviewCount: stall.reviewCount,
+        rank: menu.rank,
       };
       const existingOffer = productOffers.get(key);
       if (
@@ -950,6 +991,35 @@ export function MarketsFloor({
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [pin, setPin] = useState<{ slug: string; scope: "match" | "all" } | null>(null);
   const [morePlaces, setMorePlaces] = useState(false);
+  const [menuHits, setMenuHits] = useState<MenuVendorHit[]>([]);
+  const [menuFor, setMenuFor] = useState("");
+
+  useEffect(() => {
+    const queryText = q.trim();
+    if (queryText.length < SEARCH_MIN) {
+      setMenuHits([]);
+      setMenuFor("");
+      return;
+    }
+    let cancel = false;
+    const timer = window.setTimeout(() => {
+      void menuVendorsForSearch(queryText)
+        .then((rows) => {
+          if (cancel) return;
+          setMenuHits(rows);
+          setMenuFor(queryText);
+        })
+        .catch(() => {
+          if (cancel) return;
+          setMenuHits([]);
+          setMenuFor(queryText);
+        });
+    }, 180);
+    return () => {
+      cancel = true;
+      window.clearTimeout(timer);
+    };
+  }, [q]);
 
   function commit(patch: Partial<FloorQuery>, mode: "push" | "replace" | "silent" = "push") {
     const next = { ...query, ...patch };
@@ -1047,11 +1117,20 @@ export function MarketsFloor({
     };
   }, [indexed, data]);
   const index = directory.markets;
+  const readyMenu = menuFor === q.trim() ? menuHits : NO_MENU_HITS;
   const provenStallIds = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (needle.length < SEARCH_MIN) return null;
-    return proveStalls(directory, needle);
-  }, [directory, q]);
+    const proven = proveStalls(directory, needle);
+    if (readyMenu.length === 0) return proven;
+    const wanted = new Set(readyMenu.map((hit) => hit.slug));
+    for (const entry of directory.markets) {
+      for (const stall of entry.stalls) {
+        if (wanted.has(stall.slug)) proven.add(stall.searchId);
+      }
+    }
+    return proven;
+  }, [directory, q, readyMenu]);
   const filters: FloorFilters = {
     q,
     dayId,
@@ -1088,7 +1167,7 @@ export function MarketsFloor({
       if (pinned && entryInContext(pinned, daySlugs, directoryFilters)) matched = [pinned, ...matched];
     }
     const built: FloorRow[] = matched.map((entry) => {
-      const stalls = visibleStalls(entry, directoryFilters, stallMode);
+      const stalls = visibleStalls(entry, directoryFilters, stallMode, provenStallIds);
       const when = marketWhen(entry.market, slotBySlug?.get(entry.market.slug), data.todayWeekday);
       const narrowed = Boolean(directoryFilters.q.trim() || specialtyOn(directoryFilters));
       return {
@@ -1134,13 +1213,13 @@ export function MarketsFloor({
     return built;
     // Slot map identity follows dayId. Filters are listed so the memo stays honest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, q, dayId, weekday, area, setup, category, cuisine, diet, made, categoryTags, cuisineTags, dietTags, madeTags, near, data, pin]);
+  }, [index, q, dayId, weekday, area, setup, category, cuisine, diet, made, categoryTags, cuisineTags, dietTags, madeTags, near, data, pin, provenStallIds]);
 
   const answer = useMemo(
-    () => buildSearchAnswer(directory, filters, daySlugs, slotBySlug, data, provenStallIds ?? new Set()),
+    () => buildSearchAnswer(directory, filters, daySlugs, slotBySlug, data, provenStallIds ?? new Set(), readyMenu),
     // The answer follows the typed query plus the day, place, and setup already in filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [directory, q, dayId, weekday, area, setup, category, cuisine, diet, made, categoryTags, cuisineTags, dietTags, madeTags, data, provenStallIds],
+    [directory, q, dayId, weekday, area, setup, category, cuisine, diet, made, categoryTags, cuisineTags, dietTags, madeTags, data, provenStallIds, readyMenu],
   );
 
   const selected =
@@ -1517,6 +1596,7 @@ export function MarketsFloor({
             query={q.trim()}
             guides={answer.guides}
             scope={pin.scope}
+            menuHits={readyMenu}
             onBack={() => setPin(null)}
             onShowAll={() => setPin({ slug: selected.market.slug, scope: "all" })}
           />
@@ -1863,7 +1943,7 @@ function SearchAnswer({
               <li key={vendor.slug} className="border-b border-border">
                 <Link
                   href={`/vendors/${vendor.slug}`}
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 hover:bg-secondary"
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-secondary"
                 >
                   <StallEmblem src={vendor.logoUrl} name={vendor.name} kind="vendor" size="sm" />
                   <span className="min-w-0">
@@ -1873,6 +1953,14 @@ function SearchAnswer({
                     <span className="text-sm text-muted-foreground">
                       {vendor.categoryLabel} · {vendor.marketName}
                     </span>
+                    {vendor.item ? (
+                      <span className="mt-0.5 block text-sm">
+                        {vendor.item.name}
+                        {formatPrice(vendor.item.priceCents) ? (
+                          <span className="type-nums ml-1.5">{formatPrice(vendor.item.priceCents)}</span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="text-right">
                     <Hours value={vendor.hours} />
@@ -1957,6 +2045,7 @@ function SearchLanding({
   query,
   guides,
   scope,
+  menuHits,
   onBack,
   onShowAll,
 }: {
@@ -1964,9 +2053,11 @@ function SearchLanding({
   query: string;
   guides: SearchGuide[];
   scope: "match" | "all";
+  menuHits: readonly MenuVendorHit[];
   onBack: () => void;
   onShowAll: () => void;
 }) {
+  const menuBySlug = new Map(menuHits.map((hit) => [hit.slug, hit]));
   const [limit, setLimit] = useState(PAGE);
   const shown = row.stalls.slice(0, limit);
   const guide = guides[0] ?? null;
@@ -2017,9 +2108,11 @@ function SearchLanding({
         <ul>
           {shown.map((stall) => {
             const needle = query.toLowerCase();
+            const menu = menuBySlug.get(stall.slug);
             const item =
               scope === "match"
-                ? (stall.items.find((entry) => entry.name.toLowerCase().includes(needle)) ?? null)
+                ? (stall.items.find((entry) => fieldRank(entry.name.toLowerCase(), needle) != null) ??
+                  (menu ? menuFloorItem(menu) : null))
                 : (stall.items[0] ?? null);
             const price = item ? formatPrice(item.priceCents) : null;
             return (

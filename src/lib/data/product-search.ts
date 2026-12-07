@@ -25,6 +25,7 @@ import { hallSession, visitBadge, soonestWait, type VisitHall } from "@/lib/prod
 import { hallDayHours } from "@/lib/schedule";
 import { stallHall } from "@/lib/season-fold";
 import { isInjectionProbe } from "@/lib/injection-probe";
+import { textListsName } from "@/lib/header-match";
 import { foldSearchText } from "@/lib/search-text";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
@@ -565,7 +566,7 @@ function namedVendorHit(vendor: NamedVendor): VendorHit {
  */
 function vendorsMatchingName(needle: string, limit: number, vendors: Awaited<ReturnType<typeof listVendors>>) {
   return vendors
-    .filter((vendor) => foldSearchText(vendor.name).includes(needle))
+    .filter((vendor) => textListsName(needle, vendor.name))
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, limit)
     .map((vendor) => namedVendorHit(vendor));
@@ -581,7 +582,7 @@ export async function searchVendorsByName(q: string, limit = 20): Promise<Vendor
   const hit = vendorSearchMemory.get(key);
   if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return hit.rows;
   try {
-    const rows = vendorsMatchingName(needle, cappedLimit, await listVendors());
+    const rows = vendorsMatchingName(normalized, cappedLimit, await listVendors());
     rememberMapEntry(vendorSearchMemory, key, rows);
     return rows;
   } catch (error) {

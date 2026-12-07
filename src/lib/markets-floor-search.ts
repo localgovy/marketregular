@@ -1,9 +1,9 @@
-/** Rank against text that is already lowercased. Same order as a fresh scan of each field. */
+import { headerNameScore } from "@/lib/header-match";
+
+/** Whole word, real plural, or a prefix of four or more letters. A substring is not a hit. */
 export function fieldRank(text: string, needle: string) {
-  if (text === needle) return 0;
-  if (text.startsWith(needle)) return 1;
-  if (text.includes(needle)) return 2;
-  return null;
+  const score = headerNameScore(text, needle);
+  return score.rank === 3 ? null : score.rank;
 }
 
 export function bestFieldRank(fields: readonly string[], needle: string) {

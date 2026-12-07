@@ -67,8 +67,8 @@ import { directoryInitialProps } from "@/lib/directory-page";
 import { sortDirectoryMarkets, sortDirectoryVendors } from "@/lib/directory-sort";
 import { countryTagsFromQuery, withVendorCountryTags } from "@/lib/country-tags";
 import { productTagsFromQuery, isProductNounQuery, withVendorProductTags } from "@/lib/vendor-tags";
+import { textListsName } from "@/lib/header-match";
 import { preferQueryNameHits, hallsHostingNameHits } from "@/lib/search-rank";
-import { foldSearchText } from "@/lib/search-text";
 import { isMarketOpen, isOpenOnWeekday } from "@/lib/schedule";
 import { mergeReviews, reviewFromPost, reviewFromReview } from "@/lib/floor-note";
 import { withListingStats } from "@/lib/listing-score";
@@ -844,7 +844,7 @@ async function hallsByVendorIds(vendorIds: string[]): Promise<Map<string, Vendor
   const provinceById = new Map(listed.map((market) => [market.id, market.province]));
 
   const stalls: StallRef[] = [];
-  const markets: Pick<Market, "id" | "slug" | "name" | "province">[] = [];
+  const markets: Pick<Market, "id" | "slug" | "name" | "city" | "province">[] = [];
   const seenMarket = new Set<string>();
   for (const row of data as unknown as Array<{
     vendor_id: string;
@@ -875,7 +875,13 @@ async function hallsByVendorIds(vendorIds: string[]): Promise<Map<string, Vendor
     });
     if (!seenMarket.has(market.id)) {
       seenMarket.add(market.id);
-      markets.push({ id: market.id, slug: market.slug, name: market.name, province: market.province });
+      markets.push({
+        id: market.id,
+        slug: market.slug,
+        name: market.name,
+        city: market.city,
+        province: market.province,
+      });
     }
   }
   return groupVendorHalls(stalls, markets);
@@ -938,12 +944,6 @@ function searchNeedle(raw: string) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
-}
-
-function includesFold(value: string | null | undefined, needle: string) {
-  const folded = foldSearchText(needle);
-  if (!value || !folded) return false;
-  return foldSearchText(value).includes(folded);
 }
 
 type DirectorySnapshot = {
@@ -1038,15 +1038,11 @@ export async function searchDirectory(filters: SearchFilters, now = new Date()) 
     if (filters.city && market.city.toLowerCase() !== filters.city.toLowerCase()) return false;
     if (filters.setup && !(market.tags ?? []).includes(filters.setup)) return false;
     if (!needle) return true;
-    const columns = nounQuery
-      ? [market.name, market.city, market.address]
-      : [market.name, market.city, market.about, market.address];
-    return columns.some((value) => includesFold(value, needle));
+    return textListsName(raw, market.name, market.city);
   });
   let vendors = allVendors.filter((vendor) => {
     if (!needle && !tagNeedles.length) return true;
-    const columns = nounQuery ? [vendor.name] : [vendor.name, vendor.about];
-    const textHit = needle ? columns.some((value) => includesFold(value, needle)) : false;
+    const textHit = needle ? textListsName(raw, vendor.name) : false;
     const tagHit = tagNeedles.some((tag) => (vendor.tags ?? []).includes(tag));
     return textHit || tagHit;
   });

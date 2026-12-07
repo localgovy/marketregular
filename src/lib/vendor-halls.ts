@@ -4,7 +4,7 @@ export type DirectoryVendor = Vendor & { halls: VendorHall[] };
 
 export function groupVendorHalls(
   stalls: StallRef[],
-  markets: Pick<Market, "id" | "slug" | "name" | "province">[],
+  markets: Pick<Market, "id" | "slug" | "name" | "city" | "province">[],
 ): Map<string, VendorHall[]> {
   const marketById = new Map(markets.map((market) => [market.id, market]));
   const out = new Map<string, VendorHall[]>();
@@ -21,6 +21,7 @@ export function groupVendorHalls(
       list.push({
         slug: market.slug,
         name: market.name,
+        city: market.city,
         marketId: market.id,
         province: market.province,
         days: [...stall.days],

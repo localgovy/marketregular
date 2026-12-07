@@ -3,9 +3,15 @@
 import { FIND_PAGES } from "@/data/find-pages";
 import { searchDirectory } from "@/lib/data/catalog";
 import { isInjectionProbe } from "@/lib/injection-probe";
-import { visiblePriceCents } from "@/lib/product-hits";
+import { productHref, visiblePriceCents } from "@/lib/product-hits";
+import {
+  HEADER_STOPWORDS,
+  foldHeaderName,
+  headerNameScore,
+  headerWords,
+  textListsName,
+} from "@/lib/header-match";
 import { hallSession } from "@/lib/product-visit";
-import { foldSearchText } from "@/lib/search-text";
 import { createServiceClient } from "@/lib/supabase/admin";
 import type { MarketSchedule, VendorHall } from "@/types/database";
 import { takeCatalogSlot } from "@/lib/mail-limit";
@@ -120,127 +126,6 @@ export async function getDirectorySlice(input: {
 const suggestQuery = z.string().max(80);
 const headerQuery = z.string().max(500);
 
-function foldHeaderName(value: string) {
-  return foldSearchText(value.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
-}
-
-function headerWords(value: string) {
-  return foldHeaderName(value).split(/[^a-z0-9]+/).filter(Boolean);
-}
-
-const HEADER_STOPWORDS = new Set(["and", "on", "of", "the", "with", "for", "from"]);
-
-function takesEs(word: string) {
-  return /(?:s|x|z|ch|sh|o)$/.test(word);
-}
-
-/** berry → berries. day stays days, because the y follows a vowel. */
-function takesIes(word: string) {
-  return word.length > 2 && /[^aeiou]y$/.test(word);
-}
-
-function pluralOf(stem: string) {
-  if (takesIes(stem)) return `${stem.slice(0, -1)}ies`;
-  if (takesEs(stem)) return `${stem}es`;
-  return `${stem}s`;
-}
-
-/** The singular when the plural rule rebuilds this word. pies → pie. asparagus stays null. */
-function realPluralStem(word: string) {
-  if (/(?:us|is|as|ss)$/.test(word)) return null;
-  if (word.length > 4 && word.endsWith("ies")) {
-    const stem = `${word.slice(0, -3)}y`;
-    return pluralOf(stem) === word ? stem : null;
-  }
-  if (word.endsWith("es") && word.length > 2) {
-    const stem = word.slice(0, -2);
-    if (pluralOf(stem) === word) return stem;
-  }
-  if (word.length > 3 && word.endsWith("s")) {
-    const stem = word.slice(0, -1);
-    if (pluralOf(stem) === word) return stem;
-  }
-  return null;
-}
-
-/** asparagus, hummus, plus, and glass are not plurals. */
-function addPluralStem(forms: Set<string>, word: string) {
-  const stem = realPluralStem(word);
-  if (stem) forms.add(stem);
-}
-
-function wordForms(word: string) {
-  const forms = new Set<string>([word]);
-  addPluralStem(forms, word);
-  const inflected = takesIes(word) || takesEs(word);
-  if (takesIes(word)) forms.add(`${word.slice(0, -1)}ies`);
-  if (takesEs(word)) forms.add(`${word}es`);
-  if (!inflected && !word.endsWith("s")) forms.add(`${word}s`);
-  return forms;
-}
-
-type MatchKind = "word" | "inflection" | "prefix" | "none";
-
-function matchKind(word: string, queryWord: string): { kind: MatchKind; extra: number } {
-  if (word === queryWord) return { kind: "word", extra: 0 };
-  // One word has to be a form of the other. Comparing every generated form
-  // would treat "car" and "card" as the same word, because both grow a "cards".
-  // Both directions, so a fake stem like "asparagu" cannot claim "asparagus"
-  // just by growing an s. A real plural still round-trips (pie ↔ pies).
-  if (wordForms(queryWord).has(word) && wordForms(word).has(queryWord)) {
-    return { kind: "inflection", extra: 0 };
-  }
-  // "pies" is the plural of pie, not a prefix of a longer word.
-  if (
-    realPluralStem(queryWord) == null &&
-    queryWord.length >= 4 &&
-    word.startsWith(queryWord) &&
-    !(word === `${queryWord}s` && /(?:us|is|as|ss)$/.test(word))
-  ) {
-    return { kind: "prefix", extra: word.length - queryWord.length };
-  }
-  return { kind: "none", extra: 0 };
-}
-
-function bestKind(nameWords: string[], queryWord: string) {
-  let best: MatchKind = "none";
-  let extra = 0;
-  for (const word of nameWords) {
-    const match = matchKind(word, queryWord);
-    if (match.kind === "word") return match;
-    if (match.kind === "inflection") {
-      best = "inflection";
-      extra = 0;
-    } else if (match.kind === "prefix" && (best === "none" || match.extra < extra)) {
-      best = "prefix";
-      extra = match.extra;
-    }
-  }
-  return { kind: best, extra };
-}
-
-/** 0 exact string, 1 every word is whole or inflected, 2 a prefix or a partial, 3 none. */
-function headerNameScore(name: string, query: string) {
-  const foldedName = foldHeaderName(name);
-  const foldedQuery = foldHeaderName(query).trim();
-  const nameWords = headerWords(name);
-  const queryWords = headerWords(query).filter((word) => !HEADER_STOPWORDS.has(word));
-  if (!foldedName || !foldedQuery || !nameWords.length || !queryWords.length) {
-    return { rank: 3, matched: 0, extra: 0 };
-  }
-  const parts = queryWords.map((queryWord) => bestKind(nameWords, queryWord));
-  const matched = parts.filter((part) => part.kind !== "none").length;
-  const extra = parts.reduce(
-    (max, part) => (part.kind === "none" ? max : Math.max(max, part.extra)),
-    0,
-  );
-  if (matched === 0) return { rank: 3, matched: 0, extra: 0 };
-  if (foldedName === foldedQuery) return { rank: 0, matched, extra: 0 };
-  const firm = parts.every((part) => part.kind === "word" || part.kind === "inflection");
-  if (firm) return { rank: 1, matched, extra: 0 };
-  return { rank: 2, matched, extra };
-}
-
 function joinDetail(parts: Array<string | null | undefined>) {
   const detail = parts.filter((part): part is string => Boolean(part)).join(" · ");
   return detail || null;
@@ -313,7 +198,7 @@ function nameMatchPlace(
   schedulesByMarket: Record<string, MarketSchedule[]>,
   now: Date,
 ) {
-  let later: { name: string; slug: string; badge: string; placeRank: number } | null = null;
+  let later: { name: string; slug: string; city: string; badge: string; placeRank: number } | null = null;
   for (const hall of halls ?? []) {
     const session = hallSession(
       {
@@ -324,10 +209,10 @@ function nameMatchPlace(
       now,
     );
     if (session === "open") {
-      return { name: hall.name, slug: hall.slug, badge: "Open now", placeRank: 0 };
+      return { name: hall.name, slug: hall.slug, city: hall.city, badge: "Open now", placeRank: 0 };
     }
     if (session === "later" && !later) {
-      later = { name: hall.name, slug: hall.slug, badge: "Later today", placeRank: 1 };
+      later = { name: hall.name, slug: hall.slug, city: hall.city, badge: "Later today", placeRank: 1 };
     }
   }
   return later;
@@ -342,10 +227,7 @@ export async function suggestListings(q: string) {
     return { markets: [], vendors: [] };
   }
   const { markets, vendors } = await searchDirectory({ q: query }, new Date());
-  const needle = foldSearchText(query);
-  const named = needle
-    ? vendors.filter((vendor) => foldSearchText(vendor.name).includes(needle))
-    : [];
+  const named = query ? vendors.filter((vendor) => textListsName(query, vendor.name)) : [];
   return {
     markets: markets.slice(0, 6).map((market) => ({
       href: `/markets/${market.slug}`,
@@ -439,6 +321,51 @@ function readMenuRows(data: unknown): HeaderMenuRow[] {
       logo_url: typeof item.logo_url === "string" ? item.logo_url : null,
     };
   });
+}
+
+export type MenuVendorHit = {
+  slug: string;
+  itemName: string;
+  priceCents: number | null;
+  rank: number;
+  href: string;
+};
+
+/** One matching menu line per stall, for the markets page. A miss keeps the local list. */
+export async function menuVendorsForSearch(q: string): Promise<MenuVendorHit[]> {
+  const parsed = headerQuery.safeParse(q);
+  if (!parsed.success) return [];
+  const query = parsed.data.trim().slice(0, 80);
+  if (query.length < 2) return [];
+  if (headerWords(query).every((word) => HEADER_STOPWORDS.has(word))) return [];
+  if (isInjectionProbe(query)) return [];
+  const supabase = createServiceClient();
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .rpc("header_menu_vendors", { q: query })
+    .abortSignal(AbortSignal.timeout(4000));
+  if (error || !Array.isArray(data)) return [];
+  const hits: MenuVendorHit[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    const item = row as Record<string, unknown>;
+    if (typeof item.vendor_slug !== "string" || typeof item.item_name !== "string") continue;
+    const score = headerNameScore(item.item_name, query);
+    if (score.rank > 2) continue;
+    const rank = score.rank;
+    hits.push({
+      slug: item.vendor_slug,
+      itemName: item.item_name,
+      priceCents: visiblePriceCents(
+        typeof item.product_category === "string" ? item.product_category : null,
+        typeof item.price_cents === "number" ? item.price_cents : null,
+        item.contains_alcohol === true,
+      ),
+      rank,
+      href: productHref(typeof item.product_slug === "string" ? item.product_slug : null, item.item_name),
+    });
+  }
+  return hits;
 }
 
 /** Name-index lookup. A timeout or a bad payload rejects the search. */
@@ -566,6 +493,13 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       current.badge = place.badge;
     }
   }
+  const namedHalls: Array<{
+    slug: string;
+    name: string;
+    city: string;
+    placeRank: number;
+    vendorSlug: string;
+  }> = [];
   for (const vendor of directory.vendors) {
     const pick = vendors.get(vendor.slug);
     if (!pick || pick.market) continue;
@@ -574,6 +508,13 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
     pick.market = place.name;
     pick.badge = place.badge;
     pick.placeRank = place.placeRank;
+    namedHalls.push({
+      slug: place.slug,
+      name: place.name,
+      city: place.city,
+      placeRank: place.placeRank,
+      vendorSlug: vendor.slug,
+    });
   }
   const vendorHits = [...vendors.values()]
     .sort(
@@ -627,11 +568,12 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       );
       const current = markets.get(hall.slug);
       const known = directory.markets.find((item) => item.slug === hall.slug);
+      const city = hall.city || known?.city || null;
       if (!current) {
         markets.set(hall.slug, {
           slug: hall.slug,
           name: hall.name,
-          city: known?.city || null,
+          city,
           logoUrl: known?.logo_url ?? null,
           nameRank: known
             ? Math.min(
@@ -646,9 +588,33 @@ export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSugges
       }
       current.vendorSlugs.add(offer.hit.vendorSlug);
       if (sessionRank < current.placeRank) current.placeRank = sessionRank;
-      if (!current.city && known?.city) current.city = known.city;
+      if (!current.city && city) current.city = city;
       if (!current.logoUrl && known?.logo_url) current.logoUrl = known.logo_url;
     }
+  }
+  for (const hall of namedHalls) {
+    const known = directory.markets.find((item) => item.slug === hall.slug);
+    const nameRank = known
+      ? Math.min(headerNameScore(known.name, query).rank, headerNameScore(known.city, query).rank)
+      : 3;
+    const current = markets.get(hall.slug);
+    if (!current) {
+      markets.set(hall.slug, {
+        slug: hall.slug,
+        name: hall.name,
+        city: hall.city || known?.city || null,
+        logoUrl: known?.logo_url ?? null,
+        nameRank,
+        placeRank: hall.placeRank,
+        vendorSlugs: new Set([hall.vendorSlug]),
+      });
+      continue;
+    }
+    current.vendorSlugs.add(hall.vendorSlug);
+    if (hall.placeRank < current.placeRank) current.placeRank = hall.placeRank;
+    if (nameRank < current.nameRank) current.nameRank = nameRank;
+    if (!current.city && (hall.city || known?.city)) current.city = hall.city || known?.city || null;
+    if (!current.logoUrl && known?.logo_url) current.logoUrl = known.logo_url;
   }
   const marketHits = [...markets.values()]
     .sort(

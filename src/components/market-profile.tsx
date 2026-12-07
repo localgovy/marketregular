@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { textListsName } from "@/lib/header-match";
 import type { MarketProfilePreview, MarketProfileVendor } from "@/lib/market-profile";
 import { AddressLink } from "@/components/address-link";
 import { BackButton } from "@/components/back-button";
@@ -42,7 +43,6 @@ import {
   sortScheduleRows,
   zonedParts,
 } from "@/lib/schedule";
-import { foldSearchText } from "@/lib/search-text";
 import { formatCensus } from "@/lib/stall-plate";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
@@ -56,10 +56,9 @@ function marketAddressLine(market: MarketProfilePreview["market"]) {
   return [market.address, market.city, region].filter(Boolean).join(", ");
 }
 
-function vendorHay(vendor: MarketProfileVendor) {
-  return foldSearchText(
-    [vendor.name, vendor.about ?? "", vendor.itemSearch].join(" "),
-  );
+function vendorMatchesQuery(vendor: MarketProfileVendor, query: string) {
+  if (textListsName(query, vendor.name)) return true;
+  return vendor.menu.some((item) => textListsName(query, item.name));
 }
 
 const MONTH_DAY = /^\d{2}-\d{2}$/;
@@ -539,20 +538,20 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const filtered = useMemo(() => {
-    const needle = foldSearchText(query);
+    const needle = query.trim();
     return data.vendors.filter((vendor) => {
       if (category && !vendor.tags.includes(category)) return false;
       if (day !== "all" && !vendor.days.includes(Number(day))) return false;
       if (!needle) return true;
-      return vendorHay(vendor).includes(needle);
+      return vendorMatchesQuery(vendor, needle);
     });
   }, [category, data.vendors, day, query]);
 
   const products = useMemo(() => {
-    const needle = foldSearchText(query);
+    const needle = query.trim();
     return filtered.flatMap((vendor) => {
       if (!needle) return vendor.items.map((item) => ({ item, vendor }));
-      const matched = vendor.menu.filter((item) => foldSearchText(item.name).includes(needle));
+      const matched = vendor.menu.filter((item) => textListsName(needle, item.name));
       const lines = matched.length ? matched : vendor.items;
       return lines.map((item) => ({ item, vendor }));
     });
