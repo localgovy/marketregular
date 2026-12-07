@@ -2,6 +2,13 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  heroPlates,
+  homeMarketLists,
+  soonestVisit,
+  visitChip,
+  visitWhereLine,
+} from "@/app/preview/_lib/merged-home-clock";
 import type {
   MergedChipKind,
   MergedHeroPlate,
@@ -12,6 +19,8 @@ import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/compone
 import { SaleOfferLink } from "@/components/sale-offer-link";
 import { HomeSignupCard } from "@/components/home-signup-card";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
+import { useAuthCookie } from "@/lib/supabase/use-auth-cookie";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -233,6 +242,18 @@ export function MergedHomepage({
   const searchId = useId();
   const railRef = useRef<HTMLUListElement>(null);
   const nearRequest = useRef(0);
+  const nowMs = useNow(data.renderedAt);
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
+  const markets = useMemo(
+    () => homeMarketLists(data.clockMarkets, now),
+    [data.clockMarkets, now],
+  );
+  const plates = useMemo(
+    () => heroPlates(data.hero.byDay, data.products, now),
+    [data.hero.byDay, data.products, now],
+  );
+  const cookieSignedIn = useAuthCookie(signedIn);
+  const viewerSignedIn = signedIn || cookieSignedIn;
   const [tab, setTab] = useState<TabId>("open");
   const [origin, setOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [nearNote, setNearNote] = useState(false);
@@ -242,15 +263,15 @@ export function MergedHomepage({
 
   const marketCards = useMemo(() => {
     const cap = 10;
-    if (tab === "open") return data.markets.open.slice(0, cap);
-    if (tab === "later") return data.markets.later.slice(0, cap);
+    if (tab === "open") return markets.open.slice(0, cap);
+    if (tab === "later") return markets.later.slice(0, cap);
     if (tab === "near" && origin) {
-      return [...data.markets.near]
+      return [...markets.near]
         .sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b))
         .slice(0, cap);
     }
-    return weekendSample(data.markets.weekend, cap);
-  }, [data.markets, origin, tab]);
+    return weekendSample(markets.weekend, cap);
+  }, [markets, origin, tab]);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -447,7 +468,7 @@ export function MergedHomepage({
             <div
               className={cn(
                 "grid gap-2",
-                data.hero.plates.length || data.aisles.some((aisle) => aisle.imageUrl)
+                plates.length || data.aisles.some((aisle) => aisle.imageUrl)
                   ? "grid-cols-[1.12fr_0.88fr]"
                   : "grid-cols-1",
               )}
@@ -471,7 +492,10 @@ export function MergedHomepage({
                   ];
                 })}
               />
-              <HeroPlateRotator plates={data.hero.plates} />
+              <HeroPlateRotator
+                key={plates.map((plate) => plate.imageUrl).join("|")}
+                plates={plates}
+              />
             </div>
           </div>
         </section>
@@ -497,9 +521,9 @@ export function MergedHomepage({
             <div role="group" aria-label="Filter markets" className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
               {(
                 [
-                  ["open", "Open now", data.markets.counts.open],
-                  ["later", "Later today", data.markets.counts.later],
-                  ["weekend", "This weekend", data.markets.counts.weekend],
+                  ["open", "Open now", markets.counts.open],
+                  ["later", "Later today", markets.counts.later],
+                  ["weekend", "This weekend", markets.counts.weekend],
                 ] as const
               ).map(([id, label, count]) => {
                 const selected = tab === id;
@@ -637,7 +661,17 @@ export function MergedHomepage({
               aria-label="Products at local market stalls"
               className="grid snap-x snap-mandatory grid-flow-col auto-cols-[minmax(222px,68%)] gap-2.5 overflow-x-auto pb-3.5 min-[900px]:auto-cols-[calc((100%-40px)/5)]"
             >
-              {data.products.map((product) => (
+              {data.products.map((product) => {
+                const chosen = soonestVisit(product.visits, now);
+                const when = (chosen && visitChip(chosen, now)) || {
+                  chip: "See hours",
+                  chipKind: "next" as const,
+                  when: "See the vendor's markets",
+                };
+                const marketName = chosen?.marketName ?? null;
+                const marketHref = chosen?.marketHref ?? null;
+                const stall = chosen?.stall ?? null;
+                return (
                 <li
                   key={`${product.href}-${product.name}`}
                   className="flex snap-start flex-col rounded-sm border border-border bg-card"
@@ -683,20 +717,20 @@ export function MergedHomepage({
                       </span>
                       {product.vendorName}
                     </Link>
-                    {product.marketName && product.marketHref ? (
+                    {marketName && marketHref ? (
                       <p className="text-sm text-muted-foreground">
-                        <Link href={product.marketHref} className="text-muted-foreground hover:underline">
-                          {product.marketName}
+                        <Link href={marketHref} className="text-muted-foreground hover:underline">
+                          {marketName}
                         </Link>
-                        {product.stall ? ` · ${product.stall}` : null}
+                        {stall ? ` · ${stall}` : null}
                       </p>
                     ) : null}
                     <p className="flex flex-col items-start gap-1 text-sm font-semibold">
-                      <span className={chipClass(product.chipKind)}>
-                        <ChipDot kind={product.chipKind} />
-                        {product.chip}
+                      <span className={chipClass(when.chipKind)}>
+                        <ChipDot kind={when.chipKind} />
+                        {when.chip}
                       </span>
-                      <WhenLine when={product.when} />
+                      <WhenLine when={when.when} />
                     </p>
                     <div className="mt-auto flex flex-wrap items-center gap-2 pt-1.5">
                       <Link
@@ -714,7 +748,8 @@ export function MergedHomepage({
                     </div>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <p className="text-muted-foreground">Those menu items are not in the directory right now.</p>
@@ -756,7 +791,7 @@ export function MergedHomepage({
                 ))}
               </ol>
             </div>
-            <HomeSignupCard signedIn={signedIn} />
+            <HomeSignupCard signedIn={viewerSignedIn} />
           </div>
         </section>
 
@@ -804,7 +839,10 @@ export function MergedHomepage({
           </div>
           {data.vendors.length ? (
             <ul className="grid snap-x snap-mandatory grid-flow-col auto-cols-[minmax(272px,86%)] gap-2.5 overflow-x-auto pb-3 min-[900px]:grid-flow-row min-[900px]:auto-cols-auto min-[900px]:grid-cols-3 min-[900px]:overflow-visible">
-              {data.vendors.map((vendor) => (
+              {data.vendors.map((vendor) => {
+                const chosen = soonestVisit(vendor.visits, now);
+                const where = chosen ? visitWhereLine(chosen, now) : null;
+                return (
                 <li
                   key={vendor.href}
                   className="flex snap-start flex-col gap-2.5 rounded-sm border border-border border-t-[3px] border-t-primary bg-card p-3"
@@ -839,7 +877,7 @@ export function MergedHomepage({
                       ) : null}
                     </div>
                   </div>
-                  {vendor.where ? <p className="text-sm text-muted-foreground">{vendor.where}</p> : null}
+                  {where ? <p className="text-sm text-muted-foreground">{where}</p> : null}
                   {vendor.photos.length ? (
                     <div className="grid grid-cols-2 gap-1.5">
                       {vendor.photos.map((photo) => (
@@ -883,7 +921,8 @@ export function MergedHomepage({
                     See all {tally(vendor.menuCount)} {vendor.menuCount === 1 ? "menu item" : "menu items"}
                   </Link>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <p className="text-muted-foreground">Those vendors are not in the directory right now.</p>
@@ -946,12 +985,12 @@ export function MergedHomepage({
           </div>
           <div className="flex flex-col gap-2.5 rounded-sm border border-dashed border-[#cfc6b6] bg-card p-4 min-[900px]:p-6">
             <p className="text-sm font-medium text-stamp">For shoppers</p>
-            <h2>{signedIn ? "You're signed in." : "Create an account."}</h2>
+            <h2>{viewerSignedIn ? "You're signed in." : "Create an account."}</h2>
             <p className="max-w-[48ch] text-[#38342f]">
               Save markets and come back to them on any browser.
             </p>
             <div className="mt-auto flex flex-wrap gap-2 pt-1">
-              {signedIn ? (
+              {viewerSignedIn ? (
                 <Link
                   href="/saved"
                   className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
