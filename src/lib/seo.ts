@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { CLAIM_INBOX, SITE_NAME, SITE_URL, SITE_LOGO, SITE_OG, WEEKDAYS } from "@/lib/constants";
+import { CLAIM_INBOX, LEGAL_ENTITY, SITE_NAME, SITE_URL, SITE_LOGO, SITE_OG, WEEKDAYS } from "@/lib/constants";
 import { LAUNCH_CITY, LAUNCH_REGION_NAME, LAUNCH_TZ } from "@/lib/launch";
 import { listingScore } from "@/lib/listing-score";
 import { externalHref, listingEmail, socialProfileHref } from "@/lib/format";
 import type { Market, MarketSchedule, MenuItem, Vendor } from "@/types/database";
 
 export const SITE_DESCRIPTION = copyText(siteCopy["/"].description);
+
+/** Spaced spelling for JSON-LD only. The rendered name stays one word. */
+const BRAND_ALTERNATE_NAME = "Market Regular";
 
 const FOOD_TAGS = new Set(["prepared-food", "bakery", "coffee"]);
 
@@ -77,6 +80,8 @@ export function websiteJsonLd() {
         "@type": "Organization",
         "@id": `${SITE_URL}/#org`,
         name: SITE_NAME,
+        alternateName: BRAND_ALTERNATE_NAME,
+        legalName: LEGAL_ENTITY,
         url: SITE_URL,
         logo: {
           "@type": "ImageObject",
@@ -95,6 +100,7 @@ export function websiteJsonLd() {
         "@id": `${SITE_URL}/#website`,
         url: SITE_URL,
         name: SITE_NAME,
+        alternateName: BRAND_ALTERNATE_NAME,
         description: SITE_DESCRIPTION,
         inLanguage: "en-CA",
         publisher: { "@id": `${SITE_URL}/#org` },
