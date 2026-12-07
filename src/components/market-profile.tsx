@@ -381,7 +381,10 @@ function FindLinks({
   );
 }
 
-function VendorCard({ vendor }: { vendor: MarketProfileVendor }) {
+function VendorCard({ vendor, query }: { vendor: MarketProfileVendor; query: string }) {
+  const needle = query.trim();
+  const matched = needle ? vendor.menu.filter((item) => textListsName(needle, item.name)) : [];
+  const lines = matched.length ? matched.slice(0, 3) : vendor.items;
   const photo = vendor.items.find((item) => item.imageUrl);
   const price = (cents: number | null) => formatPrice(cents);
   const dayLine = [
@@ -439,9 +442,9 @@ function VendorCard({ vendor }: { vendor: MarketProfileVendor }) {
         </div>
         <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} size="sm" />
       </div>
-      {vendor.items.length ? (
+      {lines.length ? (
         <ul className="divide-y divide-border border-t border-border">
-          {vendor.items.map((item) => {
+          {lines.map((item) => {
             const amount = price(item.priceCents);
             return (
               <li
@@ -850,7 +853,7 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
               filtered.length ? (
                 <div className="grid grid-cols-1 items-start gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   {visibleVendors.map((vendor) => (
-                    <VendorCard key={vendor.id} vendor={vendor} />
+                    <VendorCard key={vendor.id} vendor={vendor} query={query} />
                   ))}
                 </div>
               ) : (
