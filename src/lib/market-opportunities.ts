@@ -62,22 +62,24 @@ function text(value: unknown, max: number) {
 }
 
 function isoDate(value: unknown) {
-  if (value == null) return null;
   if (typeof value !== "string") return null;
-  return formatOpportunityDate(value) ? value : null;
+  const day = value.trim().slice(0, 10);
+  return formatOpportunityDate(day) ? day : null;
 }
 
 function httpsUrl(value: unknown) {
-  if (value == null) return null;
   if (typeof value !== "string") return null;
   const href = externalHref(value);
-  if (!href || href.length > 2000) return null;
+  if (!href) return null;
   try {
-    if (new URL(href).protocol !== "https:") return null;
+    const url = new URL(href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    url.protocol = "https:";
+    if (url.href.length > 2000) return null;
+    return url.href;
   } catch {
     return null;
   }
-  return href;
 }
 
 function categoriesOf(value: unknown) {
@@ -94,7 +96,7 @@ function marketOf(value: unknown) {
   const row = Array.isArray(value) ? value[0] : value;
   if (!row || typeof row !== "object") return null;
   const record = row as Record<string, unknown>;
-  const name = text(record.name, 200);
+  const name = text(record.name, 300);
   const slug = text(record.slug, 80);
   if (!name || !slug || !MARKET_SLUG.test(slug)) return null;
   if (record.status !== "published") return null;
@@ -134,12 +136,11 @@ export function presentMarketOpportunities(rows: readonly unknown[], menuCategor
     const title = text(record.title, 120);
     const summary = text(record.summary, 800);
     const market = marketOf(record.markets);
-    const closesOn = isoDate(record.closes_on);
+    const closesOn = record.closes_on == null ? null : isoDate(record.closes_on);
     if (!id || !title || !summary || !market) continue;
     if (record.closes_on != null && !closesOn) continue;
     if (!opportunityStillOpen(closesOn, today)) continue;
-    const opensOn = isoDate(record.opens_on);
-    if (record.opens_on != null && !opensOn) continue;
+    const opensOn = record.opens_on == null ? null : isoDate(record.opens_on);
     openings.push({
       id,
       title,

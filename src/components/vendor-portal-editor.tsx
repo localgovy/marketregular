@@ -1014,7 +1014,7 @@ function opportunityDateLine(label: string, iso: string | null) {
   const date = formatOpportunityDate(iso);
   if (!date) return null;
   return (
-    <p className="grid grid-cols-[auto_auto] gap-x-3 text-base">
+    <p className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-base">
       <span>{label}</span>
       <span className="type-nums whitespace-nowrap">{date}</span>
     </p>

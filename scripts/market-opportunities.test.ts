@@ -117,3 +117,29 @@ test("present keeps a published open call and drops closed, expired, and unpubli
   assert.deepEqual(rows[0]?.categories, ["bread-and-bakery"]);
   assert.equal(rows[0]?.applyUrl, "https://example.com/apply");
 });
+
+test("a dated prefix and an http link still show, and a bad open date does not hide the call", () => {
+  const rows = presentMarketOpportunities(
+    [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        title: "  Baker wanted  ",
+        summary: "Applications are open for bread.",
+        categories: ["Bread-and-bakery"],
+        apply_url: "http://example.com/apply",
+        opens_on: "not-a-date",
+        closes_on: "2027-04-15T00:00:00",
+        status: "open",
+        markets: { name: "Wychwood Barns", slug: "wychwood-barns", status: "published" },
+      },
+    ],
+    [],
+    "2027-03-15",
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.title, "Baker wanted");
+  assert.equal(rows[0]?.opensOn, null);
+  assert.equal(rows[0]?.closesOn, "2027-04-15");
+  assert.equal(rows[0]?.applyUrl, "https://example.com/apply");
+  assert.deepEqual(rows[0]?.categories, []);
+});
