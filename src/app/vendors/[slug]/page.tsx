@@ -25,11 +25,20 @@ export const dynamic = "force-static";
 // for the request and is not stored, so a typo is not cached for the day.
 export const dynamicParams = true;
 
-async function absentVendor(slug: string): Promise<never> {
-  const retired = await retiredVendorTarget(slug);
-  if (retired) permanentRedirect(retired);
-  await connection();
-  notFound();
+async function loadPublishedVendor(slug: string) {
+  const [vendor, contact] = await Promise.all([
+    getVendorBySlug(slug),
+    getListingContact("vendor", slug),
+  ]);
+  // notFound() and permanentRedirect() return never in this function. Awaiting a
+  // separate Promise<never> does not narrow vendor, and the production build fails.
+  if (!vendor) {
+    const retired = await retiredVendorTarget(slug);
+    if (retired) permanentRedirect(retired);
+    await connection();
+    notFound();
+  }
+  return { vendor, contact };
 }
 
 export async function generateStaticParams() {
@@ -44,11 +53,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const [vendor, contact] = await Promise.all([
-    getVendorBySlug(slug),
-    getListingContact("vendor", slug),
-  ]);
-  if (!vendor) await absentVendor(slug);
+  const { vendor, contact } = await loadPublishedVendor(slug);
   const now = new Date();
   const marketNames = vendor.markets.map((market) => market.name);
   return pageMeta({
@@ -78,11 +83,7 @@ export default async function VendorPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [vendor, contact] = await Promise.all([
-    getVendorBySlug(slug),
-    getListingContact("vendor", slug),
-  ]);
-  if (!vendor) await absentVendor(slug);
+  const { vendor, contact } = await loadPublishedVendor(slug);
   const taken = await listingIsClaimed("vendor", vendor.id);
 
   const nowMs = serverNowMs();
