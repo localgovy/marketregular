@@ -865,9 +865,28 @@ test("checkout returns use the public site, not the request host", () => {
       published: false,
       hasMarket: true,
       cardPaymentsActive: true,
+      menus: [{ forSale: true, priceCents: 800, pickup: true, preorder: false, alcohol: true }],
+    }),
+    "This page has to be on the site before a Buy or Reserve button can show.",
+  );
+  assert.equal(
+    stallCardStatusCopy({
+      published: true,
+      hasMarket: true,
+      marketOnSite: false,
+      cardPaymentsActive: true,
+      menus: [{ forSale: true, priceCents: 800, pickup: true, preorder: false, alcohol: false }],
+    }),
+    "This market isn’t on the site yet, so a Buy or Reserve button can’t show.",
+  );
+  assert.equal(
+    stallCardStatusCopy({
+      published: true,
+      hasMarket: true,
+      cardPaymentsActive: true,
       menus: [],
     }),
-    "Card payments are on. Buyers can pay once this vendor is published and an item is offered for sale.",
+    "Card payments are on. Buyers can pay once an item is offered for sale.",
   );
   assert.equal(
     stallCardStatusCopy({

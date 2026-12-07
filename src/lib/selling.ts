@@ -585,20 +585,28 @@ function menuOffered(item: SaleMenu) {
 export function stallCardStatusCopy(input: {
   published: boolean;
   hasMarket: boolean;
+  /** At least one roster market is published. Omitted means the markets already counted are on the site. */
+  marketOnSite?: boolean;
   cardPaymentsActive: boolean;
   menus: SaleMenu[];
 }) {
   if (!input.hasMarket) return "Add a market before a Buy or Reserve button can show.";
+  if (input.marketOnSite === false) {
+    return "This market isn’t on the site yet, so a Buy or Reserve button can’t show.";
+  }
+  if (!input.published) {
+    return "This page has to be on the site before a Buy or Reserve button can show.";
+  }
   const cards = input.menus.some((item) => menuOffered(item) && !item.alcohol);
   const alcohol = input.menus.some((item) => menuOffered(item) && item.alcohol);
   if (input.cardPaymentsActive) {
-    if (input.published && cards) return "Card payments are on. Buyers can pay this vendor.";
-    if (input.published && alcohol) {
+    if (cards) return "Card payments are on. Buyers can pay this vendor.";
+    if (alcohol) {
       return "Card payments are on. Alcohol can be reserved. A Buy button shows once another item is offered for sale.";
     }
-    return "Card payments are on. Buyers can pay once this vendor is published and an item is offered for sale.";
+    return "Card payments are on. Buyers can pay once an item is offered for sale.";
   }
-  if (input.published && alcohol) {
+  if (alcohol) {
     return "Finish the payment setup before a Buy button can show. Alcohol can still be reserved.";
   }
   return "Finish the payment setup before a Buy button can show.";

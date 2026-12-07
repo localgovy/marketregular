@@ -137,6 +137,27 @@ test("portal payload keeps menus and stall days", () => {
   assert.deepEqual(listings[0]?.stalls[0]?.days, [6]);
   assert.equal(listings[0]?.phone, "4165550100");
   assert.equal(listings[0]?.stalls[0]?.hours[0]?.season_start, null);
+  assert.equal(listings[0]?.stalls[0]?.market_published, true);
+  assert.equal(listings[0]?.commission_flat_cents, 25);
+  const draftMarket = parseVendorPortal([
+    {
+      id: vendorId,
+      slug: "river",
+      name: "River",
+      status: "published",
+      commission_flat_cents: 0,
+      stalls: [
+        {
+          market_id: "44444444-4444-4444-8444-444444444444",
+          market_name: "Withrow",
+          market_slug: "withrow",
+          market_status: "draft",
+        },
+      ],
+    },
+  ]);
+  assert.equal(draftMarket[0]?.stalls[0]?.market_published, false);
+  assert.equal(draftMarket[0]?.commission_flat_cents, 0);
 });
 
 test("stall days show each season, and the public page needs a hall", () => {

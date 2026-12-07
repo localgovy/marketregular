@@ -741,6 +741,9 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(new URL(selling.url).hash, "");
     assert.equal(selling.text.includes("Stripe, not MarketRegular"), true);
     assert.equal(selling.text.includes("does not see the bank account number"), true);
+    assert.equal(selling.text.includes("A buyer can pay only then."), true);
+    assert.equal(selling.html.includes("A buyer can pay only then."), true);
+    assert.equal(selling.text.includes("When Stripe finishes checking, buyers can pay"), false);
 
     const previousKey = process.env.RESEND_API_KEY;
     const previousFrom = process.env.RESEND_FROM;

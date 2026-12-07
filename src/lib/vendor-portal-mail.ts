@@ -81,7 +81,7 @@ export function sellingReadyLetter(vendorId: string) {
     "Selling is on for your vendor.",
     `Stripe, not ${SITE_NAME}, asks for your identity and bank account. Stripe needs them so you can be paid, and so a buyer's card statement shows your vendor.`,
     `${SITE_NAME} does not see the bank account number or the identity document.`,
-    "When Stripe finishes checking, buyers can pay this vendor on the site.",
+    "After Stripe finishes checking, add a market that’s on the site and offer an item for pickup or preorder. A buyer can pay only then.",
     url,
   ].join("\n\n");
   const html = `<!doctype html>
@@ -91,7 +91,7 @@ export function sellingReadyLetter(vendorId: string) {
 <h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Selling is on for your vendor</h1>
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Stripe, not ${SITE_NAME}, asks for your identity and bank account. Stripe needs them so you can be paid, and so a buyer's card statement shows your vendor.</p>
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5">${SITE_NAME} does not see the bank account number or the identity document.</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">When Stripe finishes checking, buyers can pay this vendor on the site.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5">After Stripe finishes checking, add a market that’s on the site and offer an item for pickup or preorder. A buyer can pay only then.</p>
 <p style="margin:0"><a href="${escapeHtml(url)}" style="color:#141414">${escapeHtml(url)}</a></p>
 </div>
 </body></html>`;

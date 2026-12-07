@@ -677,7 +677,10 @@ function SaleFields({
         </p>
       </div>
       {classifiedAlcohol ? (
-        <p className="text-sm">Alcohol. Buyers reserve it, pay at the vendor, and show ID.</p>
+        <>
+          <input type="hidden" name="contains_alcohol" value="on" />
+          <p className="text-sm">Alcohol. Buyers reserve it, pay at the vendor, and show ID.</p>
+        </>
       ) : (
         <label className="flex items-baseline gap-2 text-sm">
           <input type="checkbox" name="contains_alcohol" defaultChecked={containsAlcohol} className="accent-primary" />
@@ -685,8 +688,8 @@ function SaleFields({
         </label>
       )}
       <p className="text-sm text-muted-foreground">
-        A sale needs a price of at least $1.00, and pickup or preorder. Buyers pay this vendor.
-        {classifiedAlcohol ? " Alcohol is reserved and paid at the vendor." : ""}
+        A sale needs a price of at least $1.00, and pickup or preorder.
+        {classifiedAlcohol || containsAlcohol ? " Alcohol is reserved and paid at the stall." : " Buyers pay this vendor."}
       </p>
     </fieldset>
   );
@@ -891,7 +894,7 @@ function StallForm({
           <p className="text-sm text-muted-foreground">
             {staysWithoutHall
               ? "This listing stays on the site without a market."
-              : "Removing the last market hides the public page until you add a hall again."}
+              : "Removing the last market hides the public page until you add a market again."}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
@@ -958,6 +961,8 @@ function AddStall({ vendorId, takenIds }: { vendorId: string; takenIds: string[]
             const next = event.target.value;
             setQuery(next);
             setPicked(null);
+            setHits([]);
+            setSearchError(null);
             setSearching(next.trim().length >= 2);
           }}
           placeholder="Market name"
@@ -1107,16 +1112,19 @@ export function VendorPortalEditor({
   usePortalRefresh(setupState);
   const router = useRouter();
   const hasMarket = listing.stalls.length > 0;
+  const marketOnSite = listing.stalls.some((stall) => stall.market_published);
   const forSale = listing.menus.filter((item) => item.for_sale);
   const alcoholOnly = forSale.length > 0 && forSale.every(reservableAlcoholItem);
   const hasSellable = listing.menus.some((item) => sellableMenuItem(item) || reservableAlcoholItem(item));
   const aboutReady = Boolean(listing.name.trim() && (listing.phone?.trim() || listing.email?.trim()));
-  const paymentsReady = listing.card_payments_active || alcoholOnly;
+  const paymentsReady = listing.selling_approved && (listing.card_payments_active || alcoholOnly);
+  const pageOnSite = listing.status === "published";
   const setupSteps = [
-    { title: "Market", done: hasMarket, view: "markets" as const, body: hasMarket ? listing.stalls.map((stall) => stall.market_name).join(", ") : staysWithoutHall ? "Your page stays up without a market. Add one before shoppers can order." : "Add the market you sell at." },
+    { title: "Market", done: marketOnSite, view: "markets" as const, body: marketOnSite ? listing.stalls.filter((stall) => stall.market_published).map((stall) => stall.market_name).join(", ") : hasMarket ? "This market isn’t on the site yet." : staysWithoutHall ? "Your page stays up without a market. Add one before shoppers can order." : "Add the market you sell at." },
     { title: "Something to sell", done: hasSellable, view: "products" as const, body: "Add a price of at least $1, and pickup or preorder. Alcohol is paid at the stall." },
-    { title: "Payments", done: paymentsReady, view: "payments" as const, body: paymentsReady && !listing.card_payments_active ? "Alcohol is paid at the stall." : listing.payments_started && !listing.card_payments_active ? "Stripe is still checking." : paymentsConfigured ? "Stripe checks who you are and where to send the money." : "Card payments aren’t open yet." },
+    { title: "Payments", done: paymentsReady, view: "payments" as const, body: !listing.selling_approved ? "Card payments are off." : paymentsReady && !listing.card_payments_active ? "Alcohol is paid at the stall." : listing.payments_started && !listing.card_payments_active ? "Stripe is still checking." : paymentsConfigured ? "Stripe checks who you are and where to send the money." : "Card payments aren’t open yet." },
     { title: "About", done: aboutReady, view: "profile" as const, body: aboutReady ? "Shoppers can see your name and how to reach you." : "Add your name and a phone or email." },
+    { title: "On the site", done: pageOnSite, view: "profile" as const, body: pageOnSite ? "Shoppers can open this page." : "This page isn’t on the site yet, so a Buy or Reserve button can’t show." },
   ];
   const setupDone = setupSteps.filter((step) => step.done).length;
   const showSetup = listing.orders.length === 0 && setupDone < setupSteps.length;
@@ -1155,34 +1163,44 @@ export function VendorPortalEditor({
         {feeNote ? <p className="text-base">{feeNote}</p> : null}
         {!VENDOR_SALES_OPEN ? (
           <p className="text-base text-muted-foreground">Shoppers can’t order from you right now.</p>
-        ) : !listing.selling_approved && !listing.payments_started ? (
-          <p className="text-base text-muted-foreground">Card payments are off. You can still edit the menu.</p>
+        ) : !listing.selling_approved ? (
+          <div className="grid gap-3">
+            <p className="text-base text-muted-foreground">Card payments are off. You can still edit the menu.</p>
+            {listing.payments_started && paymentsConfigured ? (
+              <form action={dashboard} className="flex flex-wrap items-center gap-3">
+                <input type="hidden" name="vendor_id" value={listing.id} />
+                <Button type="submit" variant="outline" className={actionButton} disabled={dashboardPending}>
+                  {dashboardPending ? "Opening…" : "Open Stripe"}
+                </Button>
+                {dashboardState?.error ? <p className="text-sm text-destructive">{dashboardState.error}</p> : null}
+              </form>
+            ) : null}
+          </div>
         ) : (
           <>
             <p className="text-base text-muted-foreground">
-              {listing.selling_approved
-                ? `Shoppers pay you by card. Stripe asks for your identity and bank account so it can pay you. ${SITE_NAME} does not see either one.`
-                : "Shoppers can’t order from you right now."}
+              {listing.card_payments_active
+                ? `Shoppers pay you by card. Stripe sends the money to your bank. ${SITE_NAME} does not see your identity or bank account.`
+                : `Stripe asks for your identity and bank account so it can pay you. ${SITE_NAME} does not see either one. A buyer can’t pay until Stripe finishes and an item is offered.`}
             </p>
             {paymentsConfigured ? (
               listing.payments_started ? (
                 <div className="grid gap-3">
-                  {listing.selling_approved ? (
-                    <p className="text-base text-muted-foreground">
-                      {stallCardStatusCopy({
-                        published: listing.status === "published",
-                        hasMarket,
-                        cardPaymentsActive: listing.card_payments_active,
-                        menus: listing.menus.map((item) => ({
-                          forSale: item.for_sale,
-                          priceCents: item.price_cents,
-                          pickup: item.offer_pickup,
-                          preorder: item.offer_preorder,
-                          alcohol: item.contains_alcohol,
-                        })),
-                      })}
-                    </p>
-                  ) : null}
+                  <p className="text-base text-muted-foreground">
+                    {stallCardStatusCopy({
+                      published: listing.status === "published",
+                      hasMarket,
+                      marketOnSite,
+                      cardPaymentsActive: listing.card_payments_active,
+                      menus: listing.menus.map((item) => ({
+                        forSale: item.for_sale,
+                        priceCents: item.price_cents,
+                        pickup: item.offer_pickup,
+                        preorder: item.offer_preorder,
+                        alcohol: item.contains_alcohol,
+                      })),
+                    })}
+                  </p>
                   <p className="text-base text-muted-foreground">
                     {listing.payouts_active
                       ? "Bank deposits are on. Stripe sends the money to your bank each day, 7 days after the charge."
@@ -1423,7 +1441,7 @@ export function VendorPortalEditor({
           <>
             <header className="mb-6 border-b border-border pb-4">
               <h1>Orders</h1>
-              <p className="type-lede mt-2 text-muted-foreground">Confirm, get an order ready, and hand it over. If you don’t confirm within 24 hours, the order is cancelled and the shopper gets a full refund. If it’s still here at closing, it counts as picked up.</p>
+              <p className="type-lede mt-2 text-muted-foreground">Confirm, mark it ready, and hand it over. If you don’t confirm within 24 hours, or the pickup window closes first, the order is cancelled. A paid order is refunded. A reservation was never charged. A confirmed order still open at closing counts as picked up.</p>
             </header>
             {ordersPanel}
           </>
@@ -1521,9 +1539,13 @@ export function VendorPortalEditor({
             <header className="mb-6 border-b border-border pb-4">
               <h1>Payments</h1>
               <p className="type-lede mt-2 text-muted-foreground">
-                {alcoholOnly && !listing.card_payments_active
-                  ? "Alcohol is paid at the stall."
-                  : "Shoppers pay you by card. The money goes to your bank."}
+                {!listing.selling_approved
+                  ? "Card payments are off."
+                  : alcoholOnly && !listing.card_payments_active
+                    ? "Alcohol is paid at the stall."
+                    : listing.card_payments_active
+                      ? "Shoppers pay you by card. The money goes to your bank."
+                      : "Finish Stripe before a shopper can pay you by card."}
               </p>
             </header>
             {paymentsPanel}

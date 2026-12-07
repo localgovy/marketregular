@@ -71,6 +71,8 @@ export type PortalStall = {
   market_name: string;
   market_slug: string;
   market_city: string;
+  /** False only when the portal says the market itself is still a draft. */
+  market_published: boolean;
   stall: string | null;
   days: number[];
   open_days: number[];
@@ -373,6 +375,7 @@ function parseStall(value: unknown): PortalStall | null {
     market_name: row.market_name,
     market_slug: row.market_slug,
     market_city: typeof row.market_city === "string" ? row.market_city : "",
+    market_published: row.market_status == null || row.market_status === "published",
     stall: textOrNull(row.stall),
     days: weekdayList(row.days),
     open_days: weekdayList(row.open_days),
@@ -412,7 +415,7 @@ function parseListing(value: unknown): PortalListing | null {
     commission_flat_cents:
       typeof row.commission_flat_cents === "number" && Number.isInteger(row.commission_flat_cents)
         ? row.commission_flat_cents
-        : 0,
+        : 25,
     fee_balance_cents:
       typeof row.fee_balance_cents === "number" && Number.isInteger(row.fee_balance_cents)
         ? row.fee_balance_cents
