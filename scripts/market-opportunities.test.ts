@@ -4,6 +4,7 @@ import {
   formatOpportunityDate,
   formatOpportunityEvent,
   formatOpportunityMonth,
+  formatOrganizerPhone,
   opportunityDetailsUnavailable,
   opportunityIsOpeningSoon,
   opportunityStillOpen,
@@ -364,6 +365,9 @@ test("the event line and the organizer phone keep the published parts", () => {
   assert.equal(organizerPhoneHref("647-448-9029"), "tel:6474489029");
   assert.equal(organizerPhoneHref("905-735-1700 ext. 4000"), "tel:9057351700;ext=4000");
   assert.equal(organizerPhoneHref("call us"), null);
+  assert.equal(formatOrganizerPhone("647-448-9029"), "(647) 448-9029");
+  assert.equal(formatOrganizerPhone("905-735-1700 EXT. 4000"), "(905) 735-1700 ext. 4000");
+  assert.equal(formatOrganizerPhone("555-1212 ext 123"), "555-1212 ext. 123");
 });
 
 test("a missing detail column is the signal to read the older select", () => {
@@ -376,4 +380,32 @@ test("a missing detail column is the signal to read the older select", () => {
     true,
   );
   assert.equal(opportunityDetailsUnavailable("permission denied for table market_opportunities"), false);
+  assert.equal(
+    opportunityDetailsUnavailable("column market_opportunities.organizer_phone does not exist"),
+    true,
+  );
+});
+
+test("a past opening month is not labelled as opening soon", () => {
+  const rows = presentMarketOpportunities(
+    [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        title: "Artisans",
+        summary: "The organizer named a month that has passed.",
+        categories: [],
+        apply_url: null,
+        opens_on: null,
+        closes_on: "2027-06-01",
+        status: "open",
+        opens_month: "2026-01-01",
+        markets: { name: "Wychwood Barns", slug: "wychwood-barns", status: "published" },
+      },
+    ],
+    [],
+    "2027-03-15",
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.opensMonth, null);
+  assert.equal(opportunityIsOpeningSoon(rows[0]!), false);
 });

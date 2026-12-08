@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { MarketOpportunitiesPanel } from "@/components/market-opportunities-panel";
 import { OPPORTUNITY_PREVIEW } from "@/app/preview/_lib/opportunity-preview-data";
-import { SITE_NAME } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: `Market opportunities · ${SITE_NAME}`,
+  title: "Market opportunities",
   robots: { index: false, follow: false },
 };
 

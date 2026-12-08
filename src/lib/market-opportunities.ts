@@ -130,6 +130,7 @@ export function opportunityIsOpeningSoon(row: Pick<MarketOpportunity, "opensOn" 
 export function opportunityEventWhen(row: Pick<MarketOpportunity, "eventStartsOn" | "eventEndsOn">) {
   const start = formatOpportunityDate(row.eventStartsOn);
   const end = formatOpportunityDate(row.eventEndsOn);
+  if (start && end && row.eventStartsOn && row.eventEndsOn && row.eventEndsOn < row.eventStartsOn) return start;
   if (start && end && end !== start) return `${start}–${end}`;
   return start ?? end;
 }
@@ -158,7 +159,12 @@ export function organizerPhoneHref(phone: string) {
 }
 
 export function formatOrganizerPhone(phone: string) {
-  return formatPhone(phone);
+  const trimmed = phone.trim();
+  const ext = trimmed.match(/(?:ext\.?|x)\s*(\d+)\s*$/i);
+  const main = (ext?.index == null ? trimmed : trimmed.slice(0, ext.index)).trim();
+  const formatted = formatPhone(main);
+  if (!ext) return formatted;
+  return `${formatted} ext. ${ext[1]}`;
 }
 
 function text(value: unknown, max: number) {
@@ -352,7 +358,7 @@ export function selectMarketOpportunities(rows: readonly MarketOpportunity[], qu
 
 /** PostgREST has not picked up the detail columns yet. The plain select still works. */
 export function opportunityDetailsUnavailable(message: string) {
-  return /fee_label|deadline_basis|opens_month|event_starts_on|organizer_email|requirement_flags/i.test(message)
+  return /fee_label|fee_amount_cents|fee_unit|organizer_email|organizer_phone|requirements|requirement_flags|deadline_basis|opens_month|event_starts_on|event_ends_on|event_venue/i.test(message)
     && /does not exist|schema cache/i.test(message);
 }
 
@@ -371,9 +377,11 @@ export function presentMarketOpportunities(rows: readonly unknown[], menuCategor
     if (record.closes_on != null && !closesOn) continue;
     if (!opportunityStillOpen(closesOn, today)) continue;
     const opensOn = record.opens_on == null ? null : isoDate(record.opens_on);
-    const opensMonth = formatOpportunityMonth(record.opens_month == null ? null : isoDate(record.opens_month))
-      ? isoDate(record.opens_month)
-      : null;
+    const parsedMonth = record.opens_month == null ? null : isoDate(record.opens_month);
+    const opensMonth =
+      parsedMonth && formatOpportunityMonth(parsedMonth) && parsedMonth.slice(0, 7) >= today.slice(0, 7)
+        ? parsedMonth
+        : null;
     const fee = feeOf(record);
     const eventStartsOn = record.event_starts_on == null ? null : isoDate(record.event_starts_on);
     const eventEndsOn = record.event_ends_on == null ? null : isoDate(record.event_ends_on);

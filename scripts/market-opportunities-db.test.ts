@@ -7,6 +7,7 @@ const MIGRATIONS = [
   "20261207113000_market_opportunities.sql",
   "20261207155000_market_opportunities_seed_contract.sql",
   "20261208150000_market_opportunity_details.sql",
+  "20261208173000_market_opportunity_published_details.sql",
 ];
 
 async function database(t: TestContext) {
@@ -53,7 +54,7 @@ async function row(db: PGlite, sourceKey: string) {
   const result = await db.query<Record<string, unknown>>(
     `select title, fee_label, fee_amount_cents, fee_unit, organizer_email, organizer_phone,
             requirements, requirement_flags, deadline_basis, apply_url, event_venue,
-            opens_on::text as opens_on, opens_month::text as opens_month
+            opens_on::text as opens_on, closes_on::text as closes_on, opens_month::text as opens_month
      from public.market_opportunities where source_key = $1`,
     [sourceKey],
   );
@@ -205,6 +206,124 @@ test("the extended upsert keeps the old call and stores published detail", async
 
   await db.exec(`
     select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:basis',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Basis call',
+      p_summary => 'The deadline is an estimate.',
+      p_deadline_basis => 'estimate',
+      p_closes_on => date '2027-04-01',
+      p_opens_month => date '2027-03-01'
+    );
+  `);
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:basis',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Basis call',
+      p_summary => 'The deadline is an estimate.',
+      p_closes_on => date '2027-04-01'
+    );
+  `);
+  const sameDate = await row(db, "wychwood-barns:2027:basis");
+  assert.equal(sameDate?.closes_on, "2027-04-01");
+  assert.equal(sameDate?.deadline_basis, "estimate");
+  assert.equal(sameDate?.opens_month, "2027-03-01");
+
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:basis',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Basis call',
+      p_summary => 'The deadline moved.',
+      p_closes_on => date '2027-05-01'
+    );
+  `);
+  const movedDate = await row(db, "wychwood-barns:2027:basis");
+  assert.equal(movedDate?.closes_on, "2027-05-01");
+  assert.equal(movedDate?.deadline_basis, null);
+  assert.equal(movedDate?.opens_month, "2027-03-01");
+
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:basis',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Basis call',
+      p_summary => 'The open day is now known.',
+      p_opens_on => date '2027-03-15',
+      p_closes_on => date '2027-05-01'
+    );
+  `);
+  const opened = await row(db, "wychwood-barns:2027:basis");
+  assert.equal(opened?.opens_on, "2027-03-15");
+  assert.equal(opened?.opens_month, null);
+  assert.equal(opened?.deadline_basis, null);
+
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:phone',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Phone call',
+      p_summary => 'The organizer published an extension.',
+      p_organizer_phone => '905-735-1700 EXT. 4000'
+    );
+  `);
+  const phone = await row(db, "wychwood-barns:2027:phone");
+  assert.equal(phone?.organizer_phone, "905-735-1700 EXT. 4000");
+
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:open-day',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Open day',
+      p_summary => 'The fee stays when the open day is set.',
+      p_fee_label => '$40 a day',
+      p_fee_amount_cents => 4000,
+      p_fee_unit => 'daily',
+      p_deadline_basis => 'organizer',
+      p_closes_on => date '2027-04-01',
+      p_organizer_email => 'vendors@example.com'
+    );
+  `);
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:open-day',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Open day',
+      p_summary => 'The fee stays when the open day is set.',
+      p_opens_on => date '2027-03-01',
+      p_opens_month => date '2027-03-01',
+      p_closes_on => date '2027-04-01'
+    );
+  `);
+  const openDay = await row(db, "wychwood-barns:2027:open-day");
+  assert.equal(openDay?.opens_on, "2027-03-01");
+  assert.equal(openDay?.opens_month, null);
+  assert.equal(openDay?.fee_label, "$40 a day");
+  assert.equal(openDay?.fee_amount_cents, 4000);
+  assert.equal(openDay?.organizer_email, "vendors@example.com");
+  assert.equal(openDay?.deadline_basis, "organizer");
+
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:phone-shapes',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Phone shapes',
+      p_summary => 'Published phone shapes stay as written.',
+      p_organizer_phone => '905 516-9678'
+    );
+  `);
+  await db.exec(`
+    select public.upsert_market_opportunity(
+      p_source_key => 'wychwood-barns:2027:phone-shapes',
+      p_market_slug => 'wychwood-barns',
+      p_title => 'Phone shapes',
+      p_summary => 'Published phone shapes stay as written.',
+      p_organizer_phone => '+1 (519) 537-8212'
+    );
+  `);
+
+  await db.exec(`
+    select public.upsert_market_opportunity(
       p_source_key => 'wychwood-barns:2027:vendor-call',
       p_market_slug => 'wychwood-barns',
       p_title => 'Baker still wanted',
@@ -262,6 +381,28 @@ test("the extended upsert keeps the old call and stores published detail", async
       'This market is not published.'
     );
   `), /market is not published/);
+
+  await db.exec(await readFile(new URL("../supabase/migrations/20261208150000_market_opportunity_details.sql", import.meta.url), "utf8"));
+  const replayed = await row(db, "wychwood-barns:2027:open-day");
+  assert.equal(replayed?.fee_label, "$40 a day");
+  assert.equal(replayed?.opens_month, null);
+
+  await db.exec(`
+    insert into public.markets (slug, status) values ('ajax-winterfest', 'published');
+    select public.upsert_market_opportunity(
+      p_source_key => 'ajax-winterfest:2027:town-of-ajax',
+      p_market_slug => 'ajax-winterfest',
+      p_title => 'Winterfest vendors',
+      p_summary => 'A later seed already stored the organizer mailbox.',
+      p_organizer_email => 'newer@example.com',
+      p_requirement_flags => array['juried']
+    );
+  `);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261208173000_market_opportunity_published_details.sql", import.meta.url), "utf8"));
+  const filled = await row(db, "ajax-winterfest:2027:town-of-ajax");
+  assert.equal(filled?.organizer_email, "newer@example.com");
+  assert.deepEqual(filled?.requirement_flags, ["juried"]);
+  assert.equal(filled?.event_venue, "Audley Recreation Centre");
 
   await db.exec("set role anon");
   const denied = await fail(db, `

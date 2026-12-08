@@ -13,7 +13,6 @@ import {
   formatOpportunityMonth,
   formatOrganizerPhone,
   opportunityCategoryLabel,
-  opportunityEventWhen,
   organizerPhoneHref,
   selectMarketOpportunities,
   type DeadlineBasis,
@@ -94,7 +93,14 @@ function OpportunityRow({ opening, soon }: { opening: MarketOpportunity; soon: b
   const labels = opening.categories.map((category) => opportunityCategoryLabel(category));
   const opens = formatOpportunityDate(opening.opensOn);
   const month = formatOpportunityMonth(opening.opensMonth);
-  const when = opportunityEventWhen(opening);
+  const eventStart = formatOpportunityDate(opening.eventStartsOn);
+  const eventEndDate = formatOpportunityDate(opening.eventEndsOn);
+  const eventEnd =
+    eventStart && eventEndDate && eventEndDate !== eventStart && opening.eventEndsOn && opening.eventStartsOn && opening.eventEndsOn >= opening.eventStartsOn
+      ? eventEndDate
+      : eventStart
+        ? null
+        : eventEndDate;
   const place = opening.eventVenue;
   const phoneHref = opening.organizerPhone ? organizerPhoneHref(opening.organizerPhone) : null;
   const estimated = opening.deadlineBasis === "estimate";
@@ -121,16 +127,22 @@ function OpportunityRow({ opening, soon }: { opening: MarketOpportunity; soon: b
         )}
       </div>
       <h3 className="mt-1">{opening.title}</h3>
-      {when && place ? (
+      {eventStart || eventEnd || place ? (
         <p className="mt-2 text-base">
-          Market on <span className="type-nums whitespace-nowrap">{when}</span> at {place}
+          {eventStart || eventEnd ? (
+            <>
+              Market on <span className="type-nums whitespace-nowrap">{eventStart ?? eventEnd}</span>
+              {eventStart && eventEnd ? (
+                <>
+                  –<span className="type-nums whitespace-nowrap">{eventEnd}</span>
+                </>
+              ) : null}
+            </>
+          ) : (
+            "Market"
+          )}
+          {place ? <> at {place}</> : null}
         </p>
-      ) : when ? (
-        <p className="mt-2 text-base">
-          Market on <span className="type-nums whitespace-nowrap">{when}</span>
-        </p>
-      ) : place ? (
-        <p className="mt-2 text-base">Market at {place}</p>
       ) : null}
       <p className="mt-2 text-base">{opening.summary}</p>
       {soon && opening.closesOn ? (

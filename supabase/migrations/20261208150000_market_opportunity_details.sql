@@ -7,18 +7,29 @@
 -- has not started passing them does not wipe a row.
 
 alter table public.market_opportunities
-  add column fee_label text,
-  add column fee_amount_cents integer,
-  add column fee_unit text,
-  add column organizer_email text,
-  add column organizer_phone text,
-  add column requirements text,
-  add column requirement_flags text[] not null default '{}',
-  add column deadline_basis text,
-  add column opens_month date,
-  add column event_starts_on date,
-  add column event_ends_on date,
-  add column event_venue text;
+  add column if not exists fee_label text,
+  add column if not exists fee_amount_cents integer,
+  add column if not exists fee_unit text,
+  add column if not exists organizer_email text,
+  add column if not exists organizer_phone text,
+  add column if not exists requirements text,
+  add column if not exists requirement_flags text[] not null default '{}',
+  add column if not exists deadline_basis text,
+  add column if not exists opens_month date,
+  add column if not exists event_starts_on date,
+  add column if not exists event_ends_on date,
+  add column if not exists event_venue text;
+
+alter table public.market_opportunities
+  drop constraint if exists market_opportunities_fee_ok,
+  drop constraint if exists market_opportunities_organizer_email_ok,
+  drop constraint if exists market_opportunities_organizer_phone_ok,
+  drop constraint if exists market_opportunities_requirements_ok,
+  drop constraint if exists market_opportunities_requirement_flags_ok,
+  drop constraint if exists market_opportunities_deadline_basis_ok,
+  drop constraint if exists market_opportunities_opens_month_ok,
+  drop constraint if exists market_opportunities_event_dates_ok,
+  drop constraint if exists market_opportunities_event_venue_ok;
 
 alter table public.market_opportunities
   add constraint market_opportunities_fee_ok check (
@@ -49,7 +60,7 @@ alter table public.market_opportunities
     or (
       char_length(organizer_phone) <= 40
       and organizer_phone ~ '[0-9]'
-      and organizer_phone ~ '^[0-9+().[:space:].-]+([[:space:]]*(ext\.?|x)[[:space:]]*[0-9]+)?$'
+      and organizer_phone ~* '^[0-9+().[:space:].-]+([[:space:]]*(ext\.?|x)[[:space:]]*[0-9]+)?$'
     )
   ),
   add constraint market_opportunities_requirements_ok check (
@@ -99,7 +110,7 @@ comment on column public.market_opportunities.organizer_email is
   'Mailbox for this call. Not the market listing email. Null when unpublished.';
 
 comment on column public.market_opportunities.organizer_phone is
-  'Phone for this call. Not the market listing phone. Null when unpublished. An extension may use ext or x.';
+  'Phone for this call. Not the market listing phone. Null when unpublished. An extension may use ext or x, in either case.';
 
 comment on column public.market_opportunities.requirements is
   'Published requirements in a sentence, 1 to 800 characters. Null when none were published. Do not use the words table, aisle, circuit, or walk.';
@@ -122,11 +133,11 @@ comment on column public.market_opportunities.event_ends_on is
 comment on column public.market_opportunities.event_venue is
   'Where the market happens, 1 to 200 characters. Shown with the dates as Market on <date> at <place>. Null when unpublished.';
 
-create index market_opportunities_open_fee_idx
+create index if not exists market_opportunities_open_fee_idx
   on public.market_opportunities (fee_unit, fee_amount_cents)
   where status = 'open' and fee_amount_cents is not null;
 
-create index market_opportunities_opening_soon_idx
+create index if not exists market_opportunities_opening_soon_idx
   on public.market_opportunities (opens_month)
   where status = 'open' and opens_on is null and opens_month is not null;
 
@@ -185,7 +196,11 @@ begin
 end;
 $fn$;
 
-drop function public.upsert_market_opportunity(text, text, text, text, text[], text, date, date, text, text, text);
+drop function if exists public.upsert_market_opportunity(text, text, text, text, text[], text, date, date, text, text, text);
+drop function if exists public.upsert_market_opportunity(
+  text, text, text, text, text[], text, date, date, text, text, text,
+  text, integer, text, text, text, text, text[], text, date, date, date, text, boolean
+);
 
 create function public.upsert_market_opportunity(
   p_source_key text,
@@ -357,7 +372,7 @@ begin
   if v_organizer_phone is not null and (
     char_length(v_organizer_phone) > 40
     or v_organizer_phone !~ '[0-9]'
-    or v_organizer_phone !~ '^[0-9+().[:space:].-]+([[:space:]]*(ext\.?|x)[[:space:]]*[0-9]+)?$'
+    or v_organizer_phone !~* '^[0-9+().[:space:].-]+([[:space:]]*(ext\.?|x)[[:space:]]*[0-9]+)?$'
   ) then
     raise exception 'organizer_phone is not a phone number'
       using errcode = '23514';
@@ -403,6 +418,11 @@ begin
   if v_event_venue is not null and char_length(v_event_venue) > 200 then
     raise exception 'event_venue must be 200 characters or fewer'
       using errcode = '23514';
+  end if;
+
+  -- An exact open day wins. A month passed beside it is not a separate edit.
+  if p_opens_on is not null then
+    p_opens_month := null;
   end if;
 
   select id, status::text
@@ -503,9 +523,14 @@ begin
     deadline_basis = case
       when excluded.closes_on is null then null
       when v_details_touched then excluded.deadline_basis
+      when excluded.closes_on is distinct from market_opportunities.closes_on then null
       else market_opportunities.deadline_basis
     end,
-    opens_month = case when v_details_touched then excluded.opens_month else market_opportunities.opens_month end,
+    opens_month = case
+      when excluded.opens_on is not null then null
+      when v_details_touched then excluded.opens_month
+      else market_opportunities.opens_month
+    end,
     event_starts_on = case when v_details_touched then excluded.event_starts_on else market_opportunities.event_starts_on end,
     event_ends_on = case when v_details_touched then excluded.event_ends_on else market_opportunities.event_ends_on end,
     event_venue = case when v_details_touched then excluded.event_venue else market_opportunities.event_venue end
@@ -529,7 +554,7 @@ comment on function public.upsert_market_opportunity(
   text, text, text, text, text[], text, date, date, text, text, text,
   text, integer, text, text, text, text, text[], text, date, date, date, text, boolean
 ) is
-  'Seeder write path. Direct SQL only, same connection as markets and vendors. Do not use the public Data API. Upsert on source_key. Pass the market slug, not an id. Reuse the same source_key forever, shaped market-slug:season:host. The first eleven arguments match the previous signature and keep their defaults. New arguments are optional. On insert they are stored, null when omitted. On update, detail columns change only when one of them is passed or p_replace_details is true, and then every detail column is replaced, including nulls. Pass the full detail whenever you change any of it. closes_on is always written. A null closes_on clears deadline_basis. fee_label is the published fee text. fee_amount_cents is one published price in cents and stays null when the fee is a range, a starting price, or unpublished. fee_unit is daily, weekly, per-event, seasonal, or per-table. organizer_email and organizer_phone are for this call, not the market listing. requirement_flags is a subset of insurance, juried, producer-only, food-permit. deadline_basis is organizer or estimate and needs closes_on. opens_month is the first of the month when no exact open day was published. event_starts_on, event_ends_on, and event_venue are the market, not the application window. Do not guess a fee. Ignore markets.upkeep.';
+  'Seeder write path. Direct SQL only, same connection as markets and vendors. Do not use the public Data API. Upsert on source_key. Pass the market slug, not an id. Reuse the same source_key forever, shaped market-slug:season:host. The first eleven arguments match the previous signature and keep their defaults. New arguments are optional. On insert they are stored, null when omitted. On update, detail columns change only when one of them is passed or p_replace_details is true, and then every detail column is replaced, including nulls. Pass the full detail whenever you change any of it. closes_on is always written. A null or changed closes_on clears deadline_basis unless this call passes a new basis. A non-null opens_on clears opens_month and does not, by itself, replace the other detail. fee_label is the published fee text. fee_amount_cents is one published price in cents and stays null when the fee is a range, a starting price, or unpublished. fee_unit is daily, weekly, per-event, seasonal, or per-table. organizer_email and organizer_phone are for this call, not the market listing. requirement_flags is a subset of insurance, juried, producer-only, food-permit. deadline_basis is organizer or estimate and needs closes_on. opens_month is the first of the month when no exact open day was published. event_starts_on, event_ends_on, and event_venue are the market, not the application window. Do not guess a fee. Ignore markets.upkeep.';
 
 comment on table public.market_opportunities is
   'Vendor calls. Write them with upsert_market_opportunity. Direct SQL only. Do not delete rows. The vendor portal reads open rows for published markets and does not select source_key, source_url, or research_notes. A row with opens_month and no opens_on is opening soon, not an open call. An estimate deadline is closes_on set to the day before the market.';
