@@ -3,7 +3,6 @@ import {
   exceedsSpoofedSearchBurst,
   hasEmptyUserAgent,
   isAbusiveCrawler,
-  isMachineVisitor,
   isSpoofedBrowserSearch,
 } from "@/lib/abusive-crawler";
 import { isObviousCrawler, isPrefetchRequest } from "@/lib/listing-audience";
@@ -195,7 +194,6 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/api/audience") {
     if (
       request.method !== "POST" ||
-      isMachineVisitor(userAgent) ||
       isObviousCrawler(userAgent) ||
       isPrefetchRequest(request.headers)
     ) {

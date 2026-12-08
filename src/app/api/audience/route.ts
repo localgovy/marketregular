@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { isMachineVisitor } from "@/lib/abusive-crawler";
 import {
   isAudienceSchemaMiss,
   isAudienceVisitorId,
@@ -15,13 +14,15 @@ import { createServiceClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
 
-let audienceWritePaused = false;
+const SCHEMA_PAUSE_MS = 60_000;
+let audienceWritePausedUntil = 0;
+
+function audienceWritesPaused() {
+  return Date.now() < audienceWritePausedUntil;
+}
 
 function logAudience(message: string) {
-  if (isAudienceSchemaMiss(message)) {
-    if (audienceWritePaused) return;
-    audienceWritePaused = true;
-  }
+  if (isAudienceSchemaMiss(message)) audienceWritePausedUntil = Date.now() + SCHEMA_PAUSE_MS;
   console.error("listing audience", message);
 }
 
@@ -50,11 +51,7 @@ function visitorHash(id: string) {
 
 export async function POST(request: NextRequest) {
   const userAgent = request.headers.get("user-agent");
-  if (
-    isPrefetchRequest(request.headers) ||
-    isMachineVisitor(userAgent) ||
-    isObviousCrawler(userAgent)
-  ) {
+  if (isPrefetchRequest(request.headers) || isObviousCrawler(userAgent)) {
     return noContent();
   }
   if (!isListingAudienceFetch(request.headers.get("sec-fetch-site"))) return noContent();
@@ -74,7 +71,7 @@ export async function POST(request: NextRequest) {
   const fresh = !isAudienceVisitorId(existing);
   const visitorId = fresh ? randomUUID() : existing;
 
-  if (!audienceWritePaused) {
+  if (!audienceWritesPaused()) {
     try {
       const supabase = createServiceClient();
       if (!supabase) return noContent(fresh ? visitorId : undefined);

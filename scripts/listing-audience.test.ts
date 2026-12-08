@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { isMachineVisitor } from "../src/lib/abusive-crawler.ts";
 import {
   audienceChange,
   isListingAudienceFetch,
@@ -43,17 +42,17 @@ test("obvious crawlers and prefetches are skipped, shoppers are not", () => {
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36; compatible; OAI-SearchBot/1.4; +https://openai.com/searchbot",
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+    "WhatsApp/2.23.20.0",
   ]) {
-    assert.equal(isMachineVisitor(machine), true, machine);
+    assert.equal(isObviousCrawler(machine), true, machine);
   }
-  assert.equal(
-    isMachineVisitor(
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    ),
-    false,
-  );
-  assert.equal(isMachineVisitor(""), false);
-  assert.equal(isMachineVisitor(null), false);
+  for (const shopper of [
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 GoogleApp",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 WhatsApp/2.24.1",
+  ]) {
+    assert.equal(isObviousCrawler(shopper), false, shopper);
+  }
 });
 
 test("a public event names a published slug and a known click", () => {

@@ -78,7 +78,6 @@ const CRAWLER_TOKENS = [
   "facebot",
   "twitterbot",
   "linkedinbot",
-  "whatsapp",
   "telegrambot",
   "slackbot",
   "discordbot",
@@ -101,6 +100,11 @@ const CRAWLER_TOKENS = [
   "phantomjs",
 ];
 
+/** Assistants whose name does not contain a separate word "bot". */
+const ASSISTANT_TOKENS = ["chatgpt", "oai-searchbot", "perplexity", "claude", "anthropic", "grok"];
+
+const BROWSER_ENGINE = /(?:chrome|crios|firefox|safari)\//i;
+
 export function isAudienceEvent(value: unknown): value is AudienceEvent {
   return typeof value === "string" && (AUDIENCE_EVENTS as readonly string[]).includes(value);
 }
@@ -114,10 +118,17 @@ export function isAudienceSchemaMiss(message: string) {
   return /could not find the function|schema cache/i.test(message);
 }
 
+/** Link-preview fetchers identify as WhatsApp alone. The in-app browser also names a browser engine. */
+function isWhatsappPreview(userAgent: string) {
+  return userAgent.toLowerCase().includes("whatsapp") && !BROWSER_ENGINE.test(userAgent);
+}
+
 export function isObviousCrawler(userAgent: string | null) {
   if (!userAgent) return false;
+  if (isWhatsappPreview(userAgent)) return true;
   const ua = userAgent.toLowerCase();
   if (CRAWLER_TOKENS.some((token) => ua.includes(token))) return true;
+  if (ASSISTANT_TOKENS.some((token) => ua.includes(token))) return true;
   return /\b(?:bot|crawler|spider)\b/i.test(userAgent);
 }
 

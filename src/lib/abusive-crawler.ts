@@ -16,12 +16,6 @@ export function isAbusiveCrawler(userAgent: string | null) {
   return ABUSIVE_CRAWLER.test(userAgent);
 }
 
-/** Search engines and declared assistants. A blank agent can still be a privacy browser. */
-export function isMachineVisitor(userAgent: string | null) {
-  if (!userAgent || !userAgent.trim()) return false;
-  return isAbusiveCrawler(userAgent) || DECLARED_AUTOMATION.test(userAgent);
-}
-
 export function hasEmptyUserAgent(userAgent: string | null) {
   return !userAgent || userAgent.trim().length === 0;
 }
