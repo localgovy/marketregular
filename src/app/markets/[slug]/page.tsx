@@ -87,7 +87,7 @@ export default async function MarketPage({
           { name: market.name, path: `/markets/${market.slug}` },
         ])}
       />
-      <MarketProfileMock key={market.slug} data={data} />
+      <MarketProfileMock key={market.slug} data={data} audience />
     </>
   );
 }

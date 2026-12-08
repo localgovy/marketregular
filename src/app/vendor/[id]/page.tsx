@@ -13,6 +13,7 @@ import { pageMeta } from "@/lib/seo";
 import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
 import { isUuid } from "@/lib/vendor-portal";
 import { SITE_NAME } from "@/lib/constants";
+import { loadListingAudience } from "@/lib/load-listing-audience";
 import { vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import type { Metadata } from "next";
@@ -101,9 +102,12 @@ export default async function VendorEditorPage({
           listing.menus.flatMap((item) => (item.product_category ? [item.product_category] : [])),
         )
       : [];
-  const inbox = await loadVendorInviteInbox(id);
-  const { user } = await createAuthedServerClient();
-  const termsAccepted = user ? await vendorTermsCurrent(user.id) : false;
+  const [inbox, session, audience] = await Promise.all([
+    loadVendorInviteInbox(id),
+    createAuthedServerClient(),
+    loadListingAudience("vendor", id),
+  ]);
+  const termsAccepted = session.user ? await vendorTermsCurrent(session.user.id) : false;
 
   return (
     <VendorPortalEditor
@@ -121,6 +125,7 @@ export default async function VendorEditorPage({
       setupError={setupError}
       now={new Date().toISOString()}
       termsAccepted={termsAccepted}
+      audience={audience}
     />
   );
 }

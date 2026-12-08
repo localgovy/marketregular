@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { textListsName } from "@/lib/header-match";
+import { noteListingAudience } from "@/lib/listing-audience-note";
+import type { AudienceEvent } from "@/lib/listing-audience";
 import type { MarketProfilePreview, MarketProfileVendor } from "@/lib/market-profile";
 import { AddressLink } from "@/components/address-link";
 import { BackButton } from "@/components/back-button";
@@ -310,9 +312,13 @@ function HoursPanel({ data, nowMs }: { data: MarketProfilePreview; nowMs: number
 function FindLinks({
   market,
   contact,
+  applyHref,
+  onTrack,
 }: {
   market: MarketProfilePreview["market"];
   contact: MarketProfilePreview["contact"];
+  applyHref: string | null;
+  onTrack: (event: AudienceEvent) => void;
 }) {
   const phoneDigits = contact.phone?.replace(/\D/g, "") ?? "";
   const tel =
@@ -322,13 +328,19 @@ function FindLinks({
         ? `+1${phoneDigits}`
         : null;
   const mail = listingEmail(contact.email);
-  const links = [
+  const links: {
+    href: string;
+    label: string;
+    external: boolean;
+    icon?: typeof GlobeMark;
+    track: AudienceEvent | null;
+  }[] = [
     tel && contact.phone
-      ? { href: `tel:${tel}`, label: formatPhone(contact.phone), external: false }
+      ? { href: `tel:${tel}`, label: formatPhone(contact.phone), external: false, track: "phone" as const }
       : null,
-    mail ? { href: `mailto:${mail}`, label: mail, external: false } : null,
+    mail ? { href: `mailto:${mail}`, label: mail, external: false, track: "email" as const } : null,
     externalHref(market.website)
-      ? { href: externalHref(market.website) as string, label: "Website", icon: GlobeMark, external: true }
+      ? { href: externalHref(market.website) as string, label: "Website", icon: GlobeMark, external: true, track: "website" as const }
       : null,
     socialProfileHref("instagram", market.instagram)
       ? {
@@ -336,6 +348,7 @@ function FindLinks({
           label: "Instagram",
           icon: InstagramMark,
           external: true,
+          track: "instagram" as const,
         }
       : null,
     socialProfileHref("tiktok", market.tiktok)
@@ -344,6 +357,7 @@ function FindLinks({
           label: "TikTok",
           icon: TikTokMark,
           external: true,
+          track: null,
         }
       : null,
     socialProfileHref("facebook", market.facebook)
@@ -352,8 +366,10 @@ function FindLinks({
           label: "Facebook",
           icon: FacebookMark,
           external: true,
+          track: null,
         }
       : null,
+    applyHref ? { href: applyHref, label: "Apply", external: true, track: "apply" as const } : null,
   ].filter((item) => item != null);
 
   if (!links.length) return null;
@@ -370,6 +386,7 @@ function FindLinks({
               href={item.href}
               target={item.external ? "_blank" : undefined}
               rel={item.external ? "noreferrer" : undefined}
+              onClick={item.track ? () => onTrack(item.track as AudienceEvent) : undefined}
               className="stall-chip-sm inline-flex max-w-full items-center gap-1.5 bg-secondary px-3 py-1.5 text-sm font-medium"
             >
               {Icon ? <Icon size="chip" className="text-primary" /> : null}
@@ -531,7 +548,14 @@ function ProductCard({
   );
 }
 
-export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
+export function MarketProfileMock({
+  data,
+  audience = false,
+}: {
+  data: MarketProfilePreview;
+  /** Public page only. Previews do not count. */
+  audience?: boolean;
+}) {
   const market = data.market;
   const now = useNow(data.nowMs);
   const clock = new Date(now);
@@ -544,6 +568,16 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
     (row) => Number(row.weekday) === today && inSeason(clock, row.season_start, row.season_end, tz),
   );
   const website = externalHref(market.website);
+
+  useEffect(() => {
+    if (!audience) return;
+    noteListingAudience("market", market.slug, "page_view");
+  }, [audience, market.slug]);
+
+  function track(event: AudienceEvent) {
+    if (!audience) return;
+    noteListingAudience("market", market.slug, event);
+  }
 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
@@ -597,6 +631,7 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
               href={website}
               target="_blank"
               rel="noreferrer"
+              onClick={() => track("website")}
               className="stall-chip-sm hidden items-center gap-1.5 bg-card px-3 py-1.5 text-sm font-medium ring-1 ring-border sm:inline-flex"
             >
               <GlobeMark size="chip" className="text-primary" />
@@ -703,6 +738,7 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
               name={market.name}
               lat={market.lat}
               lng={market.lng}
+              onOpen={() => track("directions")}
             >
               {marketAddressLine(market)}
             </AddressLink>
@@ -710,6 +746,7 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
               <a
                 href={data.directions}
                 rel="noreferrer"
+                onClick={() => track("directions")}
                 className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary hover:underline"
               >
                 <PinMark size="chip" />
@@ -717,7 +754,7 @@ export function MarketProfileMock({ data }: { data: MarketProfilePreview }) {
               </a>
             ) : null}
           </div>
-          <FindLinks market={market} contact={data.contact} />
+          <FindLinks market={market} contact={data.contact} applyHref={data.applyHref} onTrack={track} />
           <div className="mt-4">
             <ListingPortalCta kind="market" listingId={market.id} taken={data.taken} />
           </div>

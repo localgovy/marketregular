@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AddressLink } from "@/components/address-link";
 import { BackButton } from "@/components/back-button";
@@ -43,6 +43,7 @@ import { formatRatingAvg, formatReviewCountShort, listingScore } from "@/lib/lis
 import { productFromInput } from "@/lib/product-saves";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
+import { noteListingAudience } from "@/lib/listing-audience-note";
 import { applyVendorClock } from "@/lib/vendor-atlas-clock";
 import type {
   VendorAtlasData,
@@ -202,7 +203,14 @@ function buildSavedProduct(
   });
 }
 
-export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
+export function VendorAtlas({
+  data: source,
+  audience = false,
+}: {
+  data: VendorAtlasData;
+  /** Public page only. Previews do not count. */
+  audience?: boolean;
+}) {
   const nowMs = useNow(source.clock.renderedAt);
   const data = useMemo(() => applyVendorClock(source, new Date(nowMs)), [source, nowMs]);
   const {
@@ -215,6 +223,11 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
     similarVendors,
   } = data;
   const homeMarket = markets[0];
+
+  useEffect(() => {
+    if (!audience) return;
+    noteListingAudience("vendor", vendor.slug, "page_view");
+  }, [audience, vendor.slug]);
 
   const [selectedSection, setSelectedSection] = useState<string>("all");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
@@ -971,9 +984,17 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
               phone={vendor.contact.phone}
               email={vendor.contact.email}
               heading={false}
+              onPhone={audience ? () => noteListingAudience("vendor", vendor.slug, "phone") : undefined}
+              onEmail={audience ? () => noteListingAudience("vendor", vendor.slug, "email") : undefined}
             />
-            <ListingWebsite href={vendor.contact.website} />
-            <ListingInstagram href={vendor.contact.instagram} />
+            <ListingWebsite
+              href={vendor.contact.website}
+              onClick={audience ? () => noteListingAudience("vendor", vendor.slug, "website") : undefined}
+            />
+            <ListingInstagram
+              href={vendor.contact.instagram}
+              onClick={audience ? () => noteListingAudience("vendor", vendor.slug, "instagram") : undefined}
+            />
             <ListingTiktok href={vendor.contact.tiktok} />
             <ListingFacebook href={vendor.contact.facebook} />
             {vendor.tags.length > 0 ? (
@@ -1081,6 +1102,11 @@ export function VendorAtlas({ data: source }: { data: VendorAtlasData }) {
                               province={activeMarket.province}
                               lat={activeMarket.lat}
                               lng={activeMarket.lng}
+                              onOpen={
+                                audience
+                                  ? () => noteListingAudience("vendor", vendor.slug, "directions")
+                                  : undefined
+                              }
                             />
                           </p>
                           {formatStallNote(activeMarket.stall) ? (

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { BackButton } from "@/components/back-button";
 import { MarketPortalEditor } from "@/components/market-portal-editor";
 import { loadMarketPortal } from "@/app/actions/market-portal";
+import { loadListingAudience } from "@/lib/load-listing-audience";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { pageMeta } from "@/lib/seo";
 import { isUuid } from "@/lib/vendor-portal";
@@ -42,6 +43,7 @@ export default async function MarketEditorPage({
 
   const listing = portal.listings.find((row) => row.id === id);
   if (!listing) redirect("/market?error=access");
+  const audience = await loadListingAudience("market", id);
 
   return (
     <div className="mx-auto w-full max-w-6xl py-6">
@@ -49,7 +51,7 @@ export default async function MarketEditorPage({
         <BackButton href="/market" />
       </div>
       <Suspense fallback={<p className="mt-6 px-4 text-base text-muted-foreground sm:px-6">Loading your market.</p>}>
-        <MarketPortalEditor listing={listing} now={new Date().toISOString()} />
+        <MarketPortalEditor listing={listing} now={new Date().toISOString()} audience={audience} />
       </Suspense>
     </div>
   );

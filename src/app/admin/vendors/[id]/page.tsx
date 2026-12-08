@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 import { ConfirmDelete } from "@/components/admin/confirm-delete";
+import { ListingAudiencePanel } from "@/components/listing-audience-panel";
 import { VendorForm } from "@/components/admin/vendor-form";
 import { AdminVendorMenu } from "@/components/admin/vendor-menu";
 import { readOptOuts } from "@/lib/maintenance-sections";
 import { VendorOwnerForm } from "@/components/admin/vendor-owner-form";
 import { VendorSellingForm } from "@/components/admin/vendor-selling-form";
 import { requireAdmin } from "@/lib/admin";
+import { loadListingAudience } from "@/lib/load-listing-audience";
 import { readVendorPassword } from "@/lib/vendor-password";
 import { isSupabaseConfigured } from "@/lib/constants";
 import { deleteVendor } from "@/app/actions/admin";
@@ -24,7 +26,7 @@ export default async function EditVendorPage({
   if (!supabase) return null;
   const { data: vendor } = await supabase.from("vendors").select("*").eq("id", id).maybeSingle();
   if (!vendor) notFound();
-  const [{ data: menus }, owner, secret] = await Promise.all([
+  const [{ data: menus }, owner, secret, audience] = await Promise.all([
     supabase.from("vendor_menus").select("*").eq("vendor_id", id),
     vendor.claimed_by
       ? supabase.auth.admin.getUserById(vendor.claimed_by)
@@ -36,6 +38,7 @@ export default async function EditVendorPage({
           .eq("user_id", vendor.claimed_by)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    loadListingAudience("vendor", id, "admin"),
   ]);
   const ownerEmail = owner.data?.user?.email ?? null;
   const menuLeftAlone = readOptOuts("vendor", vendor.maintenance_opt_outs).includes("menu");
@@ -53,6 +56,7 @@ export default async function EditVendorPage({
 
   return (
     <div className="grid gap-10">
+      <ListingAudiencePanel report={audience} voice="this" />
       <VendorForm vendor={vendor as Vendor} />
       <section>
         <h2>Owner</h2>

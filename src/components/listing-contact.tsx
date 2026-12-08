@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { siteCopy } from "@/content/site-copy";
 import { externalHref, formatPhone, listingEmail, socialProfileHref } from "@/lib/format";
 
-export function ListingPhone({ phone }: { phone: string | null }) {
+export function ListingPhone({ phone, onCall }: { phone: string | null; onCall?: () => void }) {
   if (!phone) return null;
   const digits = phone.replace(/\D/g, "");
   const tel =
@@ -16,7 +16,7 @@ export function ListingPhone({ phone }: { phone: string | null }) {
   return (
     <p className="mt-2 text-sm">
       {tel ? (
-        <a className="hover:underline" href={`tel:${tel}`}>
+        <a className="hover:underline" href={`tel:${tel}`} onClick={onCall}>
           {formatPhone(phone)}
         </a>
       ) : (
@@ -30,20 +30,24 @@ export function ListingContact({
   phone,
   email,
   heading = true,
+  onPhone,
+  onEmail,
 }: {
   phone: string | null;
   email?: string | null;
   heading?: boolean;
+  onPhone?: () => void;
+  onEmail?: () => void;
 }) {
   const mail = listingEmail(email);
   if (!phone && !mail) return null;
   return (
     <div className="mt-4">
       {heading ? <h3>{siteCopy["/markets/[slug]"].findThem}</h3> : null}
-      <ListingPhone phone={phone} />
+      <ListingPhone phone={phone} onCall={onPhone} />
       {mail ? (
         <p className="mt-2 text-sm">
-          <a className="break-all hover:underline" href={`mailto:${mail}`}>
+          <a className="break-all hover:underline" href={`mailto:${mail}`} onClick={onEmail}>
             {mail}
           </a>
         </p>
@@ -56,10 +60,12 @@ function ListingOutbound({
   href,
   label,
   icon: Icon,
+  onClick,
 }: {
   href: string | null;
   label: string;
   icon: ComponentType<MarkProps>;
+  onClick?: () => void;
 }) {
   const url = externalHref(href);
   if (!url) return null;
@@ -73,6 +79,7 @@ function ListingOutbound({
       href={url}
       target="_blank"
       rel="noreferrer"
+      onClick={onClick}
     >
       <Icon size="row" />
       {label}
@@ -80,12 +87,12 @@ function ListingOutbound({
   );
 }
 
-export function ListingWebsite({ href }: { href: string | null }) {
-  return <ListingOutbound href={href} label="Website" icon={GlobeMark} />;
+export function ListingWebsite({ href, onClick }: { href: string | null; onClick?: () => void }) {
+  return <ListingOutbound href={href} label="Website" icon={GlobeMark} onClick={onClick} />;
 }
 
-export function ListingInstagram({ href }: { href: string | null }) {
-  return <ListingOutbound href={socialProfileHref("instagram", href)} label="Instagram" icon={InstagramMark} />;
+export function ListingInstagram({ href, onClick }: { href: string | null; onClick?: () => void }) {
+  return <ListingOutbound href={socialProfileHref("instagram", href)} label="Instagram" icon={InstagramMark} onClick={onClick} />;
 }
 
 export function ListingTiktok({ href }: { href: string | null }) {

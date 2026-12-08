@@ -125,6 +125,12 @@ export default function PrivacyPage() {
           browser or Google&apos;s ads settings if you do not want it.
         </p>
         <p className={body}>
+          Market and vendor pages also count a visit, and a click on a website, Instagram,
+          directions, apply, phone, or email link. Those counts are daily totals for that listing.
+          We do not store an IP address or a name with them. A random cookie in this browser keeps
+          a repeat visit or click from being counted again for 30 minutes.
+        </p>
+        <p className={body}>
           Signup, posts, and portal forms are checked so an automated script cannot create an
           account or a post. That check looks at the request. It is not a profile we keep.
         </p>

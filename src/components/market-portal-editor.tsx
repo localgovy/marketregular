@@ -23,6 +23,7 @@ import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
 import { MarketVendorSearch } from "@/components/market-vendor-search";
 import { AccountMark, BangMark, CaretRightMark, SearchMark, SignMark, StallMark, WeekMark, type MarkProps } from "@/components/marks";
 import { SearchField } from "@/components/search-field";
+import { ListingAudiencePanel } from "@/components/listing-audience-panel";
 import { StallEmblem } from "@/components/stall-emblem";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -40,6 +41,7 @@ import {
   type MarketRosterStall,
   type PortalVendorHit,
 } from "@/lib/market-portal";
+import type { ListingAudienceReport } from "@/lib/listing-audience";
 import {
   blockedHoursMessage,
   daysLabel,
@@ -1056,6 +1058,7 @@ export function MarketPortalEditor({
   basePath,
   now,
   preview = false,
+  audience,
 }: {
   listing: MarketPortalListing;
   /** Where the rail keeps this desk. Defaults to the live market editor. */
@@ -1064,6 +1067,8 @@ export function MarketPortalEditor({
   now: string;
   /** Review fixture. Forms stay on the page and do not write. */
   preview?: boolean;
+  /** Omitted on previews. Null means the totals could not be loaded. */
+  audience?: ListingAudienceReport | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1156,7 +1161,7 @@ export function MarketPortalEditor({
       </aside>
       <main id="market-portal-main" className="min-w-0 px-4 py-6 sm:px-6">
         {view === "week" ? (
-          <WeekScreen listing={listing} now={clock} notice={notice} attention={attention} onFix={fix} onEditHours={(id) => setDialog({ kind: "hours", id })} onAddVendor={() => setDialog({ kind: "add", mode: "choose" })} onHours={() => go("hours")} onVendors={() => go("vendors")} onListing={() => go("listing")} />
+          <WeekScreen listing={listing} now={clock} notice={notice} attention={attention} audience={audience} onFix={fix} onEditHours={(id) => setDialog({ kind: "hours", id })} onAddVendor={() => setDialog({ kind: "add", mode: "choose" })} onHours={() => go("hours")} onVendors={() => go("vendors")} onListing={() => go("listing")} />
         ) : null}
         {view === "hours" ? (
           <HoursScreen listing={listing} notice={notice} onAdd={() => setDialog({ kind: "hours", id: null })} onEdit={(id) => setDialog({ kind: "hours", id })} />
@@ -1209,6 +1214,7 @@ function WeekScreen({
   onHours,
   onVendors,
   onListing,
+  audience,
 }: {
   listing: MarketPortalListing;
   now: Date;
@@ -1220,6 +1226,7 @@ function WeekScreen({
   onHours: () => void;
   onVendors: () => void;
   onListing: () => void;
+  audience?: ListingAudienceReport | null;
 }) {
   const steps = [
     { title: "Hours", body: "Add the days this market is open.", done: listing.schedules.length > 0, go: onHours },
@@ -1241,6 +1248,7 @@ function WeekScreen({
             </div>
           }
         />
+        {audience !== undefined ? <div className="mb-4"><ListingAudiencePanel report={audience} /></div> : null}
         <section className="border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <h2>Set up this market</h2>
@@ -1281,6 +1289,7 @@ function WeekScreen({
         }
       />
       <div className="grid gap-4">
+        {audience !== undefined ? <ListingAudiencePanel report={audience} /> : null}
         {next ? (
           <section className="bg-primary px-5 py-5 text-primary-foreground">
             <p className="text-base">Next session</p>
