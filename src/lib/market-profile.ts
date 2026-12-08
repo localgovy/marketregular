@@ -15,6 +15,7 @@ import { toGeoMarket, type GeoMarket } from "@/lib/geo";
 import { PRODUCT_TAGS, WEEKDAYS } from "@/lib/constants";
 import { listingIsClaimed } from "@/lib/listing-claimed";
 import { directionsHref } from "@/lib/listing-copy";
+import { openMarketApplyHref } from "@/lib/open-market-apply";
 import {
   listingNote,
   seasonPlace,
@@ -128,6 +129,8 @@ export type MarketProfilePreview = {
   seasonSummary: string | null;
   schedules: MarketSchedule[];
   directions: string | null;
+  /** Open vendor call, https only. Null when the market has no apply link. */
+  applyHref: string | null;
   contact: { phone: string | null; email: string | null };
   taken: boolean;
   siblingNote: string | null;
@@ -313,10 +316,11 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
     .filter((item) => !seasonPlace(item.slug))
     .map((item) => ({ slug: item.slug, name: item.name }));
 
-  const [contact, taken, menus] = await Promise.all([
+  const [contact, taken, menus, applyHref] = await Promise.all([
     getListingContact("market", market.slug),
     listingIsClaimed("market", market.id),
     menusForRoster(market.vendors.map((vendor) => vendor.id)),
+    openMarketApplyHref(market.id),
   ]);
 
   const menusByVendor = new Map<string, MenuItem[]>();
@@ -422,6 +426,7 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
     seasonSummary: seasonSummary(showSeasons ? seasonPlaces.flatMap((place) => place.schedules) : market.schedules),
     schedules: market.schedules,
     directions: directionsHref(market.lat, market.lng),
+    applyHref,
     contact,
     taken,
     siblingNote: showSeasons ? null : listingNote(market.slug),

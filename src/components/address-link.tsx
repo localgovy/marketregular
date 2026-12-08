@@ -23,9 +23,12 @@ export function AddressLink({
   lng,
   className,
   children,
+  onOpen,
 }: MapsPlace & {
   className?: string;
   children?: ReactNode;
+  /** Fires when the shopper leaves for maps. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const street = address.trim();
@@ -35,6 +38,7 @@ export function AddressLink({
   const label = children ?? marketPlaceLine(street, city ?? "");
 
   function go() {
+    onOpen?.();
     openMaps(place);
     setOpen(false);
   }

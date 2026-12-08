@@ -30,6 +30,7 @@ import {
 } from "@/app/actions/vendor-portal";
 import { MenuSectionFields } from "@/components/menu-section-fields";
 import { MenuSectionsBoard } from "@/components/menu-sections-board";
+import { ListingAudiencePanel } from "@/components/listing-audience-panel";
 import { ListingMark } from "@/components/listing-mark";
 import { StallEmblem } from "@/components/stall-emblem";
 import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
@@ -68,6 +69,7 @@ import {
   type PortalStall,
 } from "@/lib/vendor-portal";
 import { SITE_NAME } from "@/lib/constants";
+import type { ListingAudienceReport } from "@/lib/listing-audience";
 import type { MarketOpportunity } from "@/lib/market-opportunities";
 import { MarketOpportunitiesPanel } from "@/components/market-opportunities-panel";
 import {
@@ -1038,6 +1040,7 @@ export function VendorPortalEditor({
   setupError = null,
   now,
   termsAccepted = false,
+  audience,
 }: {
   listing: PortalListing;
   staysWithoutHall: boolean;
@@ -1053,6 +1056,8 @@ export function VendorPortalEditor({
   setupError?: string | null;
   now: string;
   termsAccepted?: boolean;
+  /** Omitted on previews. Null means the totals could not be loaded. */
+  audience?: ListingAudienceReport | null;
 }) {
   const menuSections = menuSectionsFromItems(listing.menus);
   const full = listing.stalls.length >= 40;
@@ -1344,6 +1349,7 @@ export function VendorPortalEditor({
                 <h1>Today</h1>
                 <p className="type-lede mt-2 text-muted-foreground">Welcome, {listing.name}.</p>
               </header>
+              {audience !== undefined ? <div className="mb-4"><ListingAudiencePanel report={audience} /></div> : null}
               <section className="border border-border bg-card">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
                   <h2>Before shoppers can order</h2>
@@ -1375,6 +1381,7 @@ export function VendorPortalEditor({
                 </a>
               </header>
               <div className="grid gap-4">
+                {audience !== undefined ? <ListingAudiencePanel report={audience} /> : null}
                 {todayStall ? (
                   <section className="bg-primary px-5 py-5 text-primary-foreground">
                     <h2>{todayStall.market_name}</h2>
