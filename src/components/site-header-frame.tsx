@@ -75,7 +75,7 @@ function Wordmark({ className }: { className?: string }) {
   return (
     <Link
       href="/"
-      prefetch={false}
+      prefetch={true}
       aria-label={copyText(siteCopy["every page"].wordmark)}
       className={cn(
         "inline-flex shrink-0 items-center self-start text-chalk outline-none hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk",

@@ -566,12 +566,16 @@ const loadCachedSchedules = publishedDirectoryRows<MarketSchedule>({
   sort: byId,
 });
 
-const readMenuVendorIds = cache(async function readMenuVendorIds() {
+async function fetchMenuVendorIds() {
   const supabase = requirePublicDb();
   const menuIds = await supabase.rpc("menu_vendor_ids");
   if (menuIds.error) directoryFailed(menuIds.error);
   if (!Array.isArray(menuIds.data)) directoryFailed({ message: "Menu vendor ids were not a list" });
   return menuIds.data.filter((id): id is string => typeof id === "string");
+}
+
+const readMenuVendorIds = cache(async function readMenuVendorIds() {
+  return fetchMenuVendorIds();
 });
 
 const loadCachedMenuManifest = unstable_cache(
@@ -630,14 +634,23 @@ function directoryErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Directory read failed";
 }
 
-async function loadPublishedDirectoryWithRetry(): Promise<PublishedDirectory> {
+/** One blip retries that read. The second attempt uses `fresh` so a cached rejection is not reused. */
+async function readWithRetry<T>(
+  label: string,
+  load: () => Promise<T>,
+  fresh: () => Promise<T> = load,
+): Promise<T> {
   try {
-    return await loadPublishedDirectory();
+    return await load();
   } catch (first) {
-    console.error("published directory", directoryErrorMessage(first));
+    console.error(label, directoryErrorMessage(first));
     await new Promise((resolve) => setTimeout(resolve, 400));
-    return loadPublishedDirectory();
+    return fresh();
   }
+}
+
+async function loadPublishedDirectoryWithRetry(): Promise<PublishedDirectory> {
+  return readWithRetry("published directory", loadPublishedDirectory);
 }
 
 function directoryFromSnapshot(snap: BuildSnapshot): PublishedDirectory {
@@ -788,16 +801,42 @@ export async function getCurrentProfile(): Promise<Profile | null> {
   };
 }
 
+const loadVendorRows = cache(async function loadVendorRows() {
+  if (isProductionBuild()) {
+    const { vendors } = await getPublishedDirectory();
+    return vendors;
+  }
+  return readWithRetry("published vendors", () => loadCachedVendors(), () => loadCachedVendors.fresh());
+});
+
+const loadStallListing = cache(async function loadStallListing() {
+  if (isProductionBuild()) {
+    const directory = await getPublishedDirectory();
+    return { stalls: directory.stalls, rosterVendorIds: directory.rosterVendorIds };
+  }
+  return readWithRetry(
+    "published stalls",
+    async () => {
+      const rows = await loadCachedStallRows();
+      return { stalls: stallsFromRows(rows), rosterVendorIds: rosterVendorIdsFromRows(rows) };
+    },
+    async () => {
+      const rows = await loadCachedStallRows.fresh();
+      return { stalls: stallsFromRows(rows), rosterVendorIds: rosterVendorIdsFromRows(rows) };
+    },
+  );
+});
+
 export const listMarkets = cache(async function listMarkets(): Promise<Market[]> {
   if (!publicDb()) return localMarkets().filter((market) => !isSeasonAlias(market.slug));
-  const { markets } = await getPublishedDirectory();
+  const { markets } = await listMarketHours();
   return markets.map(withListingStats);
 });
 
 export const listVendors = cache(async function listVendors(): Promise<Vendor[]> {
   if (!publicDb()) return localVendors();
-  const { vendors, stalls, rosterVendorIds } = await getPublishedDirectory();
-  const listed = new Set([...stalls.map((stall) => stall.id), ...rosterVendorIds]);
+  const [vendors, listing] = await Promise.all([loadVendorRows(), loadStallListing()]);
+  const listed = new Set([...listing.stalls.map((stall) => stall.id), ...listing.rosterVendorIds]);
   return vendors
     .map(hydrateVendor)
     .filter((vendor) => listed.has(vendor.id) || UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug));
@@ -805,13 +844,17 @@ export const listVendors = cache(async function listVendors(): Promise<Vendor[]>
 
 export const listMenuVendorIds = cache(async function listMenuVendorIds(): Promise<Set<string>> {
   if (!publicDb()) return localMenuVendorIds();
-  const { menuVendorIds } = await getPublishedDirectory();
-  return new Set(menuVendorIds);
+  if (isProductionBuild()) {
+    const { menuVendorIds } = await getPublishedDirectory();
+    return new Set(menuVendorIds);
+  }
+  const ids = await readWithRetry("menu vendor ids", () => loadCachedMenuVendorIds(), fetchMenuVendorIds);
+  return new Set(ids);
 });
 
 export const listStalls = cache(async function listStalls(): Promise<StallRef[]> {
   if (!publicDb()) return localStalls();
-  const { stalls } = await getPublishedDirectory();
+  const { stalls } = await loadStallListing();
   return stalls;
 });
 
@@ -1843,13 +1886,13 @@ export async function getCities() {
 
 export const listSchedules = cache(async function listSchedules(): Promise<MarketSchedule[]> {
   if (!publicDb()) return localSchedules();
-  const { schedules } = await getPublishedDirectory();
+  const { schedules } = await listMarketHours();
   return schedules;
 });
 
 /**
- * Markets and their hours only. The header strip must not assemble vendors,
- * stalls, and menus just to name the halls open today.
+ * Markets and their hours only. Naming the halls open today must not assemble
+ * vendors, stalls, and menus.
  */
 export const listMarketHours = cache(async function listMarketHours() {
   if (!publicDb()) return foldSeasonAliases(localMarkets(), localSchedules());
@@ -1857,8 +1900,20 @@ export const listMarketHours = cache(async function listMarketHours() {
     const directory = await getPublishedDirectory();
     return { markets: directory.markets, schedules: directory.schedules };
   }
-  const [markets, schedules] = await Promise.all([loadCachedMarkets(), loadCachedSchedules()]);
-  return foldSeasonAliases(markets, schedules);
+  return readWithRetry(
+    "market hours",
+    async () => {
+      const [markets, schedules] = await Promise.all([loadCachedMarkets(), loadCachedSchedules()]);
+      return foldSeasonAliases(markets, schedules);
+    },
+    async () => {
+      const [markets, schedules] = await Promise.all([
+        loadCachedMarkets.fresh(),
+        loadCachedSchedules.fresh(),
+      ]);
+      return foldSeasonAliases(markets, schedules);
+    },
+  );
 });
 
 export async function getSchedules(marketId: string) {
