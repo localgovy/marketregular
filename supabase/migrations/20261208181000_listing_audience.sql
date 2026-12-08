@@ -119,13 +119,13 @@ begin
   )
   select exists (select 1 from rolled) into v_counted;
 
-  if p_visitor_hash like '00%' then
+  if p_visitor_hash like '0%' then
     delete from public.listing_traffic_seen
     where (visitor_hash, listing_kind, listing_id, metric) in (
       select visitor_hash, listing_kind, listing_id, metric
       from public.listing_traffic_seen
       where seen_at < p_at - interval '2 days'
-      limit 200
+      limit 32
     );
   end if;
 

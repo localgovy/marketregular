@@ -3,8 +3,10 @@ import {
   exceedsSpoofedSearchBurst,
   hasEmptyUserAgent,
   isAbusiveCrawler,
+  isMachineVisitor,
   isSpoofedBrowserSearch,
 } from "@/lib/abusive-crawler";
+import { isObviousCrawler, isPrefetchRequest } from "@/lib/listing-audience";
 import { isInjectionProbe } from "@/lib/injection-probe";
 import { parseListingPath } from "@/lib/listing-alias-lookup";
 import { parseCatalogueSort } from "@/lib/product-browse-href";
@@ -190,6 +192,20 @@ export async function proxy(request: NextRequest) {
   const product = productHop(request);
   if (product?.status === 308) return product;
   if (isAgentCatalogPath(pathname)) return NextResponse.next();
+  if (pathname === "/api/audience") {
+    if (
+      request.method !== "POST" ||
+      isMachineVisitor(userAgent) ||
+      isObviousCrawler(userAgent) ||
+      isPrefetchRequest(request.headers)
+    ) {
+      return new NextResponse(null, {
+        status: 204,
+        headers: { "cache-control": "no-store" },
+      });
+    }
+    return NextResponse.next();
+  }
   if (isProductSearchRequest(request)) {
     if (hasEmptyUserAgent(userAgent)) {
       return new NextResponse("Forbidden", {

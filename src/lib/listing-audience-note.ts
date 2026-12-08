@@ -1,4 +1,6 @@
+import { isMachineVisitor } from "@/lib/abusive-crawler";
 import {
+  isObviousCrawler,
   LISTING_AUDIENCE_WINDOW_MS,
   type AudienceEvent,
   type ListingKind,
@@ -9,6 +11,8 @@ const memory = new Map<string, number>();
 /** Fire-and-forget. A failure here must not affect the page. */
 export function noteListingAudience(kind: ListingKind, slug: string, event: AudienceEvent) {
   if (typeof window === "undefined") return;
+  const agent = window.navigator.userAgent;
+  if (isMachineVisitor(agent) || isObviousCrawler(agent)) return;
   const key = `${kind}:${slug}:${event}`;
   const now = Date.now();
   let previous = memory.get(key) ?? 0;

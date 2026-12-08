@@ -109,6 +109,11 @@ export function isListingKind(value: unknown): value is ListingKind {
   return value === "market" || value === "vendor";
 }
 
+/** The record or report function is not installed yet. Retrying it only spends requests. */
+export function isAudienceSchemaMiss(message: string) {
+  return /could not find the function|schema cache/i.test(message);
+}
+
 export function isObviousCrawler(userAgent: string | null) {
   if (!userAgent) return false;
   const ua = userAgent.toLowerCase();

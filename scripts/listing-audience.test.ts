@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { isMachineVisitor } from "../src/lib/abusive-crawler.ts";
 import {
   audienceChange,
   isListingAudienceFetch,
@@ -37,6 +38,22 @@ test("obvious crawlers and prefetches are skipped, shoppers are not", () => {
   assert.equal(isListingAudienceFetch("same-origin"), true);
   assert.equal(isListingAudienceFetch("cross-site"), false);
   assert.equal(isListingAudienceFetch(null), false);
+  for (const machine of [
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36; compatible; OAI-SearchBot/1.4; +https://openai.com/searchbot",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+  ]) {
+    assert.equal(isMachineVisitor(machine), true, machine);
+  }
+  assert.equal(
+    isMachineVisitor(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    ),
+    false,
+  );
+  assert.equal(isMachineVisitor(""), false);
+  assert.equal(isMachineVisitor(null), false);
 });
 
 test("a public event names a published slug and a known click", () => {
@@ -88,6 +105,8 @@ test("an apply link has to be https and still open", () => {
 
 test("the migration dedupes for 30 minutes and does not expose the seen table", () => {
   assert.match(migration, /interval '30 minutes'/);
+  assert.match(migration, /p_visitor_hash like '0%'/);
+  assert.match(migration, /limit 32/);
   assert.match(migration, /America\/Toronto/);
   assert.match(migration, /listing_audience_report/);
   assert.match(migration, /revoke all on table public\.listing_traffic_seen from public, anon, authenticated/);

@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { isMachineVisitor } from "@/lib/abusive-crawler";
 import {
+  isAudienceSchemaMiss,
   isAudienceVisitorId,
   isListingAudienceFetch,
   isObviousCrawler,
@@ -11,6 +13,17 @@ import {
 import { createServiceClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 10;
+
+let audienceWritePaused = false;
+
+function logAudience(message: string) {
+  if (isAudienceSchemaMiss(message)) {
+    if (audienceWritePaused) return;
+    audienceWritePaused = true;
+  }
+  console.error("listing audience", message);
+}
 
 function noContent(visitorId?: string) {
   const response = new NextResponse(null, {
@@ -24,7 +37,7 @@ function noContent(visitorId?: string) {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
-      path: "/",
+      path: "/api/audience",
       maxAge: 60 * 60 * 24 * 400,
     });
   }
@@ -36,7 +49,12 @@ function visitorHash(id: string) {
 }
 
 export async function POST(request: NextRequest) {
-  if (isPrefetchRequest(request.headers) || isObviousCrawler(request.headers.get("user-agent"))) {
+  const userAgent = request.headers.get("user-agent");
+  if (
+    isPrefetchRequest(request.headers) ||
+    isMachineVisitor(userAgent) ||
+    isObviousCrawler(userAgent)
+  ) {
     return noContent();
   }
   if (!isListingAudienceFetch(request.headers.get("sec-fetch-site"))) return noContent();
@@ -56,26 +74,31 @@ export async function POST(request: NextRequest) {
   const fresh = !isAudienceVisitorId(existing);
   const visitorId = fresh ? randomUUID() : existing;
 
-  try {
-    const supabase = createServiceClient();
-    if (!supabase) return noContent(fresh ? visitorId : undefined);
-    const table = event.kind === "market" ? "markets" : "vendors";
-    const listing = await supabase
-      .from(table)
-      .select("id")
-      .eq("slug", event.slug)
-      .eq("status", "published")
-      .maybeSingle();
-    if (listing.error || !listing.data?.id) return noContent(fresh ? visitorId : undefined);
-    const recorded = await supabase.rpc("record_listing_traffic", {
-      p_kind: event.kind,
-      p_listing_id: listing.data.id,
-      p_metric: event.event,
-      p_visitor_hash: visitorHash(visitorId),
-    });
-    if (recorded.error) console.error("listing audience", recorded.error.message);
-  } catch (error) {
-    console.error("listing audience", error instanceof Error ? error.message : "failed");
+  if (!audienceWritePaused) {
+    try {
+      const supabase = createServiceClient();
+      if (!supabase) return noContent(fresh ? visitorId : undefined);
+      const table = event.kind === "market" ? "markets" : "vendors";
+      const listing = await supabase
+        .from(table)
+        .select("id")
+        .eq("slug", event.slug)
+        .eq("status", "published")
+        .maybeSingle();
+      if (listing.error || !listing.data?.id) {
+        if (listing.error) logAudience(listing.error.message);
+        return noContent(fresh ? visitorId : undefined);
+      }
+      const recorded = await supabase.rpc("record_listing_traffic", {
+        p_kind: event.kind,
+        p_listing_id: listing.data.id,
+        p_metric: event.event,
+        p_visitor_hash: visitorHash(visitorId),
+      });
+      if (recorded.error) logAudience(recorded.error.message);
+    } catch (error) {
+      logAudience(error instanceof Error ? error.message : "failed");
+    }
   }
   return noContent(fresh ? visitorId : undefined);
 }
