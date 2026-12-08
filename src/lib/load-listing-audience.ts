@@ -9,13 +9,15 @@ import {
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 
-let reportUnavailable = false;
+const SCHEMA_PAUSE_MS = 60_000;
+let reportPausedUntil = 0;
+
+function reportPaused() {
+  return Date.now() < reportPausedUntil;
+}
 
 function logReport(message: string) {
-  if (isAudienceSchemaMiss(message)) {
-    if (reportUnavailable) return;
-    reportUnavailable = true;
-  }
+  if (isAudienceSchemaMiss(message)) reportPausedUntil = Date.now() + SCHEMA_PAUSE_MS;
   console.error("listing audience", message);
 }
 
@@ -26,7 +28,7 @@ export async function loadListingAudience(
   listingId: string,
   access: "owner" | "admin" = "owner",
 ): Promise<ListingAudienceReport | null> {
-  if (reportUnavailable) return null;
+  if (reportPaused()) return null;
   try {
     const supabase =
       access === "admin" ? createServiceClient() : (await createAuthedServerClient()).supabase;
