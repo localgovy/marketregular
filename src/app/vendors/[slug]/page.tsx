@@ -110,7 +110,7 @@ export default async function VendorPage({
           { name: vendor.name, path: `/vendors/${vendor.slug}` },
         ])}
       />
-      <VendorAtlas key={vendor.slug} data={atlasData} />
+      <VendorAtlas key={vendor.slug} data={atlasData} audience />
     </>
   );
 }

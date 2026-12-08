@@ -1,0 +1,228 @@
+/** Shared totals for the owner screen and a later weekly email.
+ *  The email is not sent from here. Call `listing_audience_report` for the same numbers. */
+
+export const LISTING_AUDIENCE_STARTED_ON = "2026-12-08";
+
+/** Repeat visits and clicks from one browser inside this window count once. */
+export const LISTING_AUDIENCE_WINDOW_MS = 30 * 60 * 1000;
+
+/** Random id for dedupe. Not an account, and not an IP address. */
+export const LISTING_AUDIENCE_COOKIE = "mr_audience";
+
+export const AUDIENCE_METRICS = [
+  "page_view",
+  "save",
+  "website",
+  "instagram",
+  "directions",
+  "apply",
+  "phone",
+  "email",
+] as const;
+
+export type AudienceMetric = (typeof AUDIENCE_METRICS)[number];
+
+/** Events the public page can send. Saves are counted from the saves table. */
+export const AUDIENCE_EVENTS = [
+  "page_view",
+  "website",
+  "instagram",
+  "directions",
+  "apply",
+  "phone",
+  "email",
+] as const;
+
+export type AudienceEvent = (typeof AUDIENCE_EVENTS)[number];
+
+export type ListingKind = "market" | "vendor";
+
+export type AudienceWindow = {
+  metric: AudienceMetric;
+  last7: number;
+  prev7: number;
+  last30: number;
+};
+
+export type ListingAudienceReport = {
+  asOf: string;
+  empty: boolean;
+  metrics: AudienceWindow[];
+};
+
+export const AUDIENCE_LABELS: Record<AudienceMetric, string> = {
+  page_view: "Page views",
+  save: "Saves",
+  website: "Website",
+  instagram: "Instagram",
+  directions: "Directions",
+  apply: "Apply",
+  phone: "Phone",
+  email: "Email",
+};
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[4][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const CRAWLER_TOKENS = [
+  "googlebot",
+  "adsbot-google",
+  "mediapartners-google",
+  "bingbot",
+  "duckduckbot",
+  "baiduspider",
+  "yandexbot",
+  "slurp",
+  "facebookexternalhit",
+  "facebot",
+  "twitterbot",
+  "linkedinbot",
+  "whatsapp",
+  "telegrambot",
+  "slackbot",
+  "discordbot",
+  "applebot",
+  "petalbot",
+  "ahrefsbot",
+  "semrushbot",
+  "mj12bot",
+  "dotbot",
+  "bytespider",
+  "gptbot",
+  "claudebot",
+  "amazonbot",
+  "ccbot",
+  "wget/",
+  "curl/",
+  "python-requests",
+  "go-http-client",
+  "headlesschrome",
+  "phantomjs",
+];
+
+export function isAudienceEvent(value: unknown): value is AudienceEvent {
+  return typeof value === "string" && (AUDIENCE_EVENTS as readonly string[]).includes(value);
+}
+
+export function isListingKind(value: unknown): value is ListingKind {
+  return value === "market" || value === "vendor";
+}
+
+export function isObviousCrawler(userAgent: string | null) {
+  if (!userAgent) return false;
+  const ua = userAgent.toLowerCase();
+  if (CRAWLER_TOKENS.some((token) => ua.includes(token))) return true;
+  return /\b(?:bot|crawler|spider)\b/i.test(userAgent);
+}
+
+export function isPrefetchRequest(headers: { get(name: string): string | null }) {
+  const purpose = `${headers.get("purpose") ?? ""} ${headers.get("sec-purpose") ?? ""} ${headers.get("x-purpose") ?? ""}`;
+  if (purpose.toLowerCase().includes("prefetch")) return true;
+  if (headers.get("next-router-prefetch") === "1") return true;
+  if (headers.get("x-middleware-prefetch") === "1") return true;
+  return false;
+}
+
+/** Browsers send this on a same-origin fetch. Missing or cross-site requests are skipped. */
+export function isListingAudienceFetch(site: string | null) {
+  return site === "same-origin";
+}
+
+export function isAudienceVisitorId(value: string) {
+  return VISITOR_ID.test(value);
+}
+
+export function parseAudienceRequest(value: unknown): {
+  kind: ListingKind;
+  slug: string;
+  event: AudienceEvent;
+} | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  if (!isListingKind(body.kind)) return null;
+  if (typeof body.slug !== "string" || body.slug.length > 160 || !SLUG.test(body.slug)) return null;
+  if (!isAudienceEvent(body.event)) return null;
+  return { kind: body.kind, slug: body.slug, event: body.event };
+}
+
+export function audienceChange(last7: number, prev7: number): "up" | "down" | "same" {
+  if (last7 > prev7) return "up";
+  if (last7 < prev7) return "down";
+  return "same";
+}
+
+export function formatAudienceCount(value: number) {
+  return Math.round(value).toLocaleString("en-CA");
+}
+
+export function listingAudienceStartedLabel(iso = LISTING_AUDIENCE_STARTED_ON) {
+  const match = ISO_DATE.exec(iso);
+  if (!match) return "Dec 8";
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+export function listingAudienceEmptyCopy(iso = LISTING_AUDIENCE_STARTED_ON) {
+  return `Tracking started ${listingAudienceStartedLabel(iso)}. Your numbers will fill in as shoppers visit.`;
+}
+
+function countOf(value: unknown) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return Math.round(value);
+}
+
+export function parseListingAudienceReport(value: unknown): ListingAudienceReport | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  if (typeof body.asOf !== "string" || !ISO_DATE.test(body.asOf)) return null;
+  if (!Array.isArray(body.metrics)) return null;
+  const byMetric = new Map<AudienceMetric, AudienceWindow>();
+  for (const item of body.metrics) {
+    if (!item || typeof item !== "object") return null;
+    const row = item as Record<string, unknown>;
+    if (typeof row.metric !== "string" || !(AUDIENCE_METRICS as readonly string[]).includes(row.metric)) {
+      return null;
+    }
+    const last7 = countOf(row.last7);
+    const prev7 = countOf(row.prev7);
+    const last30 = countOf(row.last30);
+    if (last7 == null || prev7 == null || last30 == null) return null;
+    byMetric.set(row.metric as AudienceMetric, {
+      metric: row.metric as AudienceMetric,
+      last7,
+      prev7,
+      last30,
+    });
+  }
+  const metrics = AUDIENCE_METRICS.map((metric) => byMetric.get(metric) ?? { metric, last7: 0, prev7: 0, last30: 0 });
+  const empty = metrics.every((row) => row.last7 === 0 && row.prev7 === 0 && row.last30 === 0);
+  return { asOf: body.asOf, empty, metrics };
+}
+
+/** First https apply link that is still open on `today`. Rows should already be soonest-deadline first. */
+export function pickApplyHref(
+  rows: readonly { apply_url?: unknown; closes_on?: unknown }[],
+  today: string,
+): string | null {
+  if (!ISO_DATE.test(today)) return null;
+  for (const row of rows) {
+    const closes = row.closes_on;
+    if (closes != null && closes !== "") {
+      if (typeof closes !== "string" || !ISO_DATE.test(closes) || closes < today) continue;
+    }
+    if (typeof row.apply_url !== "string") continue;
+    try {
+      const url = new URL(row.apply_url.trim());
+      if (url.protocol !== "https:" || url.username || url.password) continue;
+      return url.href;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
