@@ -8,7 +8,9 @@ import { MaintenanceOverride } from "@/components/maintenance-opt-out-fields";
 import { readOptOuts } from "@/lib/maintenance-sections";
 import { MarketOwnerForm } from "@/components/admin/market-owner-form";
 import { fetchAllRows, requireAdmin } from "@/lib/admin";
+import { listingAudienceChannels, marketOpensDirections } from "@/lib/listing-audience";
 import { loadListingAudience } from "@/lib/load-listing-audience";
+import { openMarketApplyHref } from "@/lib/open-market-apply";
 import { isSupabaseConfigured, WEEKDAYS } from "@/lib/constants";
 import { formatSchedule, sortScheduleRows } from "@/lib/schedule";
 import { readVendorPassword } from "@/lib/vendor-password";
@@ -55,7 +57,7 @@ export default async function EditMarketPage({
   if (!supabase) return null;
   const { data: market } = await supabase.from("markets").select("*").eq("id", id).maybeSingle();
   if (!market) notFound();
-  const [schedulesRes, rosterRes, vendors, owner, secret, audience] = await Promise.all([
+  const [schedulesRes, rosterRes, vendors, owner, secret, audience, applyHref] = await Promise.all([
     supabase.from("market_schedules").select("*").eq("market_id", id),
     supabase
       .from("market_vendors")
@@ -75,6 +77,7 @@ export default async function EditMarketPage({
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     loadListingAudience("market", id, "admin"),
+    openMarketApplyHref(id),
   ]);
   const schedules = (schedulesRes.data ?? []) as MarketSchedule[];
   const openDays = [
@@ -102,7 +105,24 @@ export default async function EditMarketPage({
 
   return (
     <div className="grid gap-10">
-      <ListingAudiencePanel report={audience} voice="this" />
+      <ListingAudiencePanel
+        report={audience}
+        voice="this"
+        name={market.name}
+        published={market.status === "published"}
+        channels={listingAudienceChannels({
+          phone: market.phone,
+          email: market.email,
+          website: market.website,
+          instagram: market.instagram,
+          directions: marketOpensDirections({
+            address: market.address,
+            lat: market.lat,
+            lng: market.lng,
+          }),
+          apply: applyHref != null,
+        })}
+      />
       <MarketForm market={market as Market} />
       <section>
         <h2>Owner</h2>

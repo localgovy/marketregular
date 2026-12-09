@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   isAudienceSchemaMiss,
+  audienceWriteStatus,
   isAudienceVisitorId,
   isListingAudienceFetch,
   isObviousCrawler,
@@ -26,9 +27,9 @@ function logAudience(message: string) {
   console.error("listing audience", message);
 }
 
-function noContent(visitorId?: string) {
+function noContent(visitorId?: string, failed = false) {
   const response = new NextResponse(null, {
-    status: 204,
+    status: audienceWriteStatus(failed),
     headers: { "cache-control": "no-store" },
   });
   if (visitorId) {
@@ -70,32 +71,37 @@ export async function POST(request: NextRequest) {
   const existing = request.cookies.get(LISTING_AUDIENCE_COOKIE)?.value ?? "";
   const fresh = !isAudienceVisitorId(existing);
   const visitorId = fresh ? randomUUID() : existing;
+  const ack = (failed = false) => noContent(fresh ? visitorId : undefined, failed);
 
-  if (!audienceWritesPaused()) {
-    try {
-      const supabase = createServiceClient();
-      if (!supabase) return noContent(fresh ? visitorId : undefined);
-      const table = event.kind === "market" ? "markets" : "vendors";
-      const listing = await supabase
-        .from(table)
-        .select("id")
-        .eq("slug", event.slug)
-        .eq("status", "published")
-        .maybeSingle();
-      if (listing.error || !listing.data?.id) {
-        if (listing.error) logAudience(listing.error.message);
-        return noContent(fresh ? visitorId : undefined);
-      }
-      const recorded = await supabase.rpc("record_listing_traffic", {
-        p_kind: event.kind,
-        p_listing_id: listing.data.id,
-        p_metric: event.event,
-        p_visitor_hash: visitorHash(visitorId),
-      });
-      if (recorded.error) logAudience(recorded.error.message);
-    } catch (error) {
-      logAudience(error instanceof Error ? error.message : "failed");
+  if (audienceWritesPaused()) return ack(true);
+
+  try {
+    const supabase = createServiceClient();
+    if (!supabase) return ack();
+    const table = event.kind === "market" ? "markets" : "vendors";
+    const listing = await supabase
+      .from(table)
+      .select("id")
+      .eq("slug", event.slug)
+      .eq("status", "published")
+      .maybeSingle();
+    if (listing.error || !listing.data?.id) {
+      if (listing.error) logAudience(listing.error.message);
+      return ack(Boolean(listing.error));
     }
+    const recorded = await supabase.rpc("record_listing_traffic", {
+      p_kind: event.kind,
+      p_listing_id: listing.data.id,
+      p_metric: event.event,
+      p_visitor_hash: visitorHash(visitorId),
+    });
+    if (recorded.error) {
+      logAudience(recorded.error.message);
+      return ack(true);
+    }
+  } catch (error) {
+    logAudience(error instanceof Error ? error.message : "failed");
+    return ack(true);
   }
-  return noContent(fresh ? visitorId : undefined);
+  return ack();
 }

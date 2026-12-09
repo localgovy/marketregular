@@ -186,3 +186,112 @@ test("owners read their own totals, repeats inside 30 minutes do not count, and 
     await db.close();
   }
 });
+
+test("a slug rename moves saves onto the new slug and keeps the earlier date", async () => {
+  const db = new PGlite();
+  const move = readFileSync(join(root, "supabase/migrations/20261209160000_move_saves_on_slug_rename.sql"), "utf8");
+  try {
+    await db.exec(`
+      create schema if not exists private;
+      create role anon;
+      create role authenticated;
+      create table public.markets (
+        id uuid primary key,
+        slug text not null unique
+      );
+      create table public.vendors (
+        id uuid primary key,
+        slug text not null unique
+      );
+      create table public.saves (
+        user_id uuid not null,
+        kind text not null,
+        slug text not null,
+        created_at timestamptz not null default now(),
+        primary key (user_id, kind, slug)
+      );
+      create table public.listing_slug_aliases (
+        kind text not null check (kind in ('market', 'vendor')),
+        from_slug text not null,
+        to_slug text not null,
+        created_at timestamptz not null default now(),
+        primary key (kind, from_slug),
+        check (from_slug <> to_slug)
+      );
+      ${move}
+      create trigger markets_record_slug_alias
+        after update of slug on public.markets
+        for each row
+        when (old.slug is distinct from new.slug)
+        execute function private.record_listing_slug_alias('market');
+      create trigger vendors_record_slug_alias
+        after update of slug on public.vendors
+        for each row
+        when (old.slug is distinct from new.slug)
+        execute function private.record_listing_slug_alias('vendor');
+    `);
+
+    await db.exec(`
+      insert into public.markets (id, slug) values ('${MARKET}', 'wychwood-barns');
+      insert into public.vendors (id, slug) values ('${VENDOR}', 'honey-world');
+      insert into public.saves (user_id, kind, slug, created_at) values
+        ('${OWNER}', 'market', 'wychwood-barns', '2026-11-01T15:00:00Z'),
+        ('${OTHER}', 'market', 'wychwood-barns', '2026-11-20T15:00:00Z'),
+        ('${OTHER}', 'market', 'wychwood-barns-west', '2026-12-01T15:00:00Z'),
+        ('${OWNER}', 'vendor', 'wychwood-barns', '2026-10-01T15:00:00Z'),
+        ('${OWNER}', 'vendor', 'honey-world', '2026-12-02T15:00:00Z'),
+        ('${OTHER}', 'listing', 'wychwood-barns', '2026-11-01T15:00:00Z');
+    `);
+
+    await db.query("update public.markets set slug = $1 where id = $2", ["wychwood-barns-west", MARKET]);
+
+    const marketSaves = await db.query<{ user_id: string; slug: string; created_at: string }>(
+      `select user_id::text, slug, created_at::text
+       from public.saves
+       where kind = 'market'
+       order by user_id`,
+    );
+    assert.deepEqual(
+      marketSaves.rows.map((row) => ({
+        user_id: row.user_id,
+        slug: row.slug,
+        created_at: new Date(row.created_at).toISOString(),
+      })),
+      [
+        { user_id: OWNER, slug: "wychwood-barns-west", created_at: "2026-11-01T15:00:00.000Z" },
+        { user_id: OTHER, slug: "wychwood-barns-west", created_at: "2026-11-20T15:00:00.000Z" },
+      ],
+    );
+
+    const untouched = await db.query<{ kind: string; slug: string }>(
+      `select kind, slug from public.saves
+       where kind <> 'market'
+       order by kind, slug`,
+    );
+    assert.deepEqual(untouched.rows, [
+      { kind: "listing", slug: "wychwood-barns" },
+      { kind: "vendor", slug: "honey-world" },
+      { kind: "vendor", slug: "wychwood-barns" },
+    ]);
+
+    const alias = await db.query<{ from_slug: string; to_slug: string }>(
+      "select from_slug, to_slug from public.listing_slug_aliases where kind = 'market'",
+    );
+    assert.deepEqual(alias.rows, [{ from_slug: "wychwood-barns", to_slug: "wychwood-barns-west" }]);
+
+    await db.query("update public.vendors set slug = $1 where id = $2", ["honey-world-east", VENDOR]);
+    const vendorSave = await db.query<{ slug: string; created_at: string }>(
+      `select slug, created_at::text from public.saves
+       where kind = 'vendor' and user_id = $1 and slug like 'honey-world%'`,
+      [OWNER],
+    );
+    assert.equal(vendorSave.rows[0]?.slug, "honey-world-east");
+    assert.equal(new Date(vendorSave.rows[0]?.created_at ?? "").toISOString(), "2026-12-02T15:00:00.000Z");
+    const stillThere = await db.query<{ slug: string }>(
+      "select slug from public.saves where kind = 'vendor' and slug = 'wychwood-barns'",
+    );
+    assert.equal(stillThere.rows[0]?.slug, "wychwood-barns");
+  } finally {
+    await db.close();
+  }
+});

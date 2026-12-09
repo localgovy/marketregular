@@ -1,3 +1,5 @@
+import { externalHref, listingEmail, socialProfileHref } from "@/lib/format";
+
 /** Shared totals for the owner screen and a later weekly email.
  *  The email is not sent from here. Call `listing_audience_report` for the same numbers. */
 
@@ -183,8 +185,103 @@ export function listingAudienceStartedLabel(iso = LISTING_AUDIENCE_STARTED_ON) {
   }).format(date);
 }
 
-export function listingAudienceEmptyCopy(iso = LISTING_AUDIENCE_STARTED_ON) {
-  return `Tracking started ${listingAudienceStartedLabel(iso)}. Your numbers will fill in as shoppers visit.`;
+export const LISTING_AUDIENCE_LEDE =
+  "Last 7 days compared with the 7 days before, and the last 30 days. Saves are signed-in shoppers who still have it saved. A guest save counts from the day they sign in.";
+
+export function listingAudienceTitle(voice: "your" | "this", name?: string | null) {
+  if (voice !== "this") return "How your page is doing";
+  const trimmed = name?.trim();
+  if (!trimmed) return "How this page is doing";
+  return `How ${trimmed} is doing`;
+}
+
+export function listingAudienceEmptyCopy(voice: "your" | "this" = "your", iso = LISTING_AUDIENCE_STARTED_ON) {
+  const numbers = voice === "this" ? "Numbers" : "Your numbers";
+  return `Tracking started ${listingAudienceStartedLabel(iso)}. ${numbers} will fill in as shoppers visit.`;
+}
+
+export function listingAudienceDraftCopy() {
+  return "This listing is still a draft. New visits count once it’s published.";
+}
+
+export type AudienceChannel = Exclude<AudienceMetric, "page_view" | "save">;
+
+export type AudienceChannels = Record<AudienceChannel, boolean>;
+
+function dialablePhone(phone: string | null | undefined) {
+  const digits = phone?.replace(/\D/g, "") ?? "";
+  if (!phone?.trim()) return false;
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+}
+
+/** Controls the public page can actually record. A stored value that never becomes a link stays closed. */
+export function listingAudienceChannels(input: {
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  instagram?: string | null;
+  directions?: boolean;
+  apply?: boolean;
+}): AudienceChannels {
+  return {
+    website: externalHref(input.website) != null,
+    instagram: socialProfileHref("instagram", input.instagram) != null,
+    directions: input.directions === true,
+    apply: input.apply === true,
+    phone: dialablePhone(input.phone),
+    email: listingEmail(input.email) != null,
+  };
+}
+
+/** A failed write must not look like success. The browser otherwise remembers it for 30 minutes. */
+export function audienceWriteStatus(failed: boolean): 204 | 503 {
+  return failed ? 503 : 204;
+}
+
+/** The public market page can open maps from a street address or from coordinates. */
+export function marketOpensDirections(input: {
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}) {
+  if (input.address?.trim()) return true;
+  return (
+    typeof input.lat === "number" &&
+    typeof input.lng === "number" &&
+    Number.isFinite(input.lat) &&
+    Number.isFinite(input.lng)
+  );
+}
+
+/** A vendor page only opens maps from a market's street address. */
+export function vendorMarketOpensDirections(address?: string | null) {
+  return Boolean(address?.trim());
+}
+
+/**
+ * Shoppers open maps on a vendor page only from a published market with a street.
+ * A payload from before market_address still counts a published market.
+ */
+export function vendorRosterOpensDirections(
+  stalls: readonly { market_published: boolean; market_address?: string | null }[],
+) {
+  return stalls.some((stall) => {
+    if (!stall.market_published) return false;
+    if (stall.market_address === undefined) return true;
+    return vendorMarketOpensDirections(stall.market_address);
+  });
+}
+
+/** Page views and saves always stay. A contact row stays when the page offers it, or when it already has a count. */
+export function visibleAudienceMetrics(
+  metrics: readonly AudienceWindow[],
+  channels: AudienceChannels,
+): AudienceWindow[] {
+  return metrics.filter((row) => {
+    if (row.metric === "page_view" || row.metric === "save") return true;
+    if (row.last7 > 0 || row.prev7 > 0 || row.last30 > 0) return true;
+    return channels[row.metric];
+  });
 }
 
 function countOf(value: unknown) {

@@ -41,7 +41,11 @@ import {
   type MarketRosterStall,
   type PortalVendorHit,
 } from "@/lib/market-portal";
-import type { ListingAudienceReport } from "@/lib/listing-audience";
+import {
+  listingAudienceChannels,
+  marketOpensDirections,
+  type ListingAudienceReport,
+} from "@/lib/listing-audience";
 import {
   blockedHoursMessage,
   daysLabel,
@@ -1059,6 +1063,7 @@ export function MarketPortalEditor({
   now,
   preview = false,
   audience,
+  applyOpen = false,
 }: {
   listing: MarketPortalListing;
   /** Where the rail keeps this desk. Defaults to the live market editor. */
@@ -1069,6 +1074,8 @@ export function MarketPortalEditor({
   preview?: boolean;
   /** Omitted on previews. Null means the totals could not be loaded. */
   audience?: ListingAudienceReport | null;
+  /** The public page has an open https apply link. */
+  applyOpen?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1161,7 +1168,7 @@ export function MarketPortalEditor({
       </aside>
       <main id="market-portal-main" className="min-w-0 px-4 py-6 sm:px-6">
         {view === "week" ? (
-          <WeekScreen listing={listing} now={clock} notice={notice} attention={attention} audience={audience} onFix={fix} onEditHours={(id) => setDialog({ kind: "hours", id })} onAddVendor={() => setDialog({ kind: "add", mode: "choose" })} onHours={() => go("hours")} onVendors={() => go("vendors")} onListing={() => go("listing")} />
+          <WeekScreen listing={listing} now={clock} notice={notice} attention={attention} audience={audience} applyOpen={applyOpen} onFix={fix} onEditHours={(id) => setDialog({ kind: "hours", id })} onAddVendor={() => setDialog({ kind: "add", mode: "choose" })} onHours={() => go("hours")} onVendors={() => go("vendors")} onListing={() => go("listing")} />
         ) : null}
         {view === "hours" ? (
           <HoursScreen listing={listing} notice={notice} onAdd={() => setDialog({ kind: "hours", id: null })} onEdit={(id) => setDialog({ kind: "hours", id })} />
@@ -1203,6 +1210,32 @@ function PublicPageLink({ slug }: { slug: string }) {
   );
 }
 
+function MarketAudience({
+  listing,
+  report,
+  applyOpen,
+}: {
+  listing: MarketPortalListing;
+  report?: ListingAudienceReport | null;
+  applyOpen: boolean;
+}) {
+  if (report === undefined) return null;
+  return (
+    <ListingAudiencePanel
+      report={report}
+      published={listing.status === "published"}
+      channels={listingAudienceChannels({
+        phone: listing.phone,
+        email: listing.email,
+        website: listing.website,
+        instagram: listing.instagram,
+        directions: marketOpensDirections({ address: listing.address }),
+        apply: applyOpen,
+      })}
+    />
+  );
+}
+
 function WeekScreen({
   listing,
   now,
@@ -1215,6 +1248,7 @@ function WeekScreen({
   onVendors,
   onListing,
   audience,
+  applyOpen,
 }: {
   listing: MarketPortalListing;
   now: Date;
@@ -1227,6 +1261,7 @@ function WeekScreen({
   onVendors: () => void;
   onListing: () => void;
   audience?: ListingAudienceReport | null;
+  applyOpen: boolean;
 }) {
   const steps = [
     { title: "Hours", body: "Add the days this market is open.", done: listing.schedules.length > 0, go: onHours },
@@ -1248,7 +1283,7 @@ function WeekScreen({
             </div>
           }
         />
-        {audience !== undefined ? <div className="mb-4"><ListingAudiencePanel report={audience} /></div> : null}
+        {audience !== undefined ? <div className="mb-4"><MarketAudience listing={listing} report={audience} applyOpen={applyOpen} /></div> : null}
         <section className="border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <h2>Set up this market</h2>
@@ -1289,7 +1324,7 @@ function WeekScreen({
         }
       />
       <div className="grid gap-4">
-        {audience !== undefined ? <ListingAudiencePanel report={audience} /> : null}
+        {audience !== undefined ? <MarketAudience listing={listing} report={audience} applyOpen={applyOpen} /> : null}
         {next ? (
           <section className="bg-primary px-5 py-5 text-primary-foreground">
             <p className="text-base">Next session</p>

@@ -138,6 +138,7 @@ test("portal payload keeps menus and stall days", () => {
   assert.equal(listings[0]?.phone, "4165550100");
   assert.equal(listings[0]?.stalls[0]?.hours[0]?.season_start, null);
   assert.equal(listings[0]?.stalls[0]?.market_published, true);
+  assert.equal(listings[0]?.stalls[0]?.market_address, undefined);
   assert.equal(listings[0]?.commission_flat_cents, 25);
   const draftMarket = parseVendorPortal([
     {
@@ -157,6 +158,33 @@ test("portal payload keeps menus and stall days", () => {
     },
   ]);
   assert.equal(draftMarket[0]?.stalls[0]?.market_published, false);
+  assert.equal(draftMarket[0]?.stalls[0]?.market_address, undefined);
+  const addressed = parseVendorPortal([
+    {
+      id: vendorId,
+      slug: "river",
+      name: "River",
+      status: "published",
+      stalls: [
+        {
+          market_id: "44444444-4444-4444-8444-444444444444",
+          market_name: "Withrow",
+          market_slug: "withrow",
+          market_status: "published",
+          market_address: "91 Front Street East",
+        },
+        {
+          market_id: "55555555-5555-4555-8555-555555555555",
+          market_name: "Blank",
+          market_slug: "blank",
+          market_status: "published",
+          market_address: "",
+        },
+      ],
+    },
+  ]);
+  assert.equal(addressed[0]?.stalls[0]?.market_address, "91 Front Street East");
+  assert.equal(addressed[0]?.stalls[1]?.market_address, null);
   assert.equal(draftMarket[0]?.commission_flat_cents, 0);
 });
 

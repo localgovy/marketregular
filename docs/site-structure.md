@@ -215,7 +215,13 @@ A direct `postgres` session with no `SET ROLE` in effect may change market `stat
 
 **`mail_sends`** — hashed rate-limit keys. Not an outbox. Rows older than 48 hours are deleted by `take_mail_slot`.
 
-**`listing_slug_aliases`** — `(kind, from_slug)` → `to_slug`. Slug updates collapse chains so old URLs 308 in one hop.
+**`listing_slug_aliases`** — `(kind, from_slug)` → `to_slug`. Slug updates collapse chains so old URLs 308 in one hop. That same update moves `saves` of that kind onto the new slug. When the person already saved both slugs, the surviving row keeps the earlier `created_at`.
+
+**`listing_traffic_daily`** — one row per market or vendor, Toronto calendar day, and event (`page_view`, `website`, `instagram`, `directions`, `apply`, `phone`, `email`). Count only. No IP address, account, or visitor id. `record_listing_traffic` is service role only, skips drafts, and ignores a repeat from the same browser within 30 minutes. Shopper visits from 8 Dec 2026 fill this table. The directory bot does not insert rows.
+
+**`listing_traffic_seen`** — short dedupe memory for that 30-minute window. `visitor_hash` is a sha256 of a random cookie. Owners cannot read it. The directory bot does not insert rows.
+
+`listing_audience_report` reads those daily counts plus signed-in `saves` still stored for the current slug. The bot does not insert saves to fill the scorecard. TikTok and Facebook stay on the listing and are not events in the report.
 
 **`vendor_sign_in_secrets`** — ciphertext of an issued password, or the sentinel `chosen.v1.password-not-stored` after the person sets their own. Admin decrypts with `VENDOR_PASSWORD_KEY`.
 

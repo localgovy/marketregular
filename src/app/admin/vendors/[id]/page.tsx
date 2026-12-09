@@ -7,6 +7,7 @@ import { readOptOuts } from "@/lib/maintenance-sections";
 import { VendorOwnerForm } from "@/components/admin/vendor-owner-form";
 import { VendorSellingForm } from "@/components/admin/vendor-selling-form";
 import { requireAdmin } from "@/lib/admin";
+import { listingAudienceChannels, vendorRosterOpensDirections } from "@/lib/listing-audience";
 import { loadListingAudience } from "@/lib/load-listing-audience";
 import { readVendorPassword } from "@/lib/vendor-password";
 import { isSupabaseConfigured } from "@/lib/constants";
@@ -26,7 +27,7 @@ export default async function EditVendorPage({
   if (!supabase) return null;
   const { data: vendor } = await supabase.from("vendors").select("*").eq("id", id).maybeSingle();
   if (!vendor) notFound();
-  const [{ data: menus }, owner, secret, audience] = await Promise.all([
+  const [{ data: menus }, owner, secret, audience, roster] = await Promise.all([
     supabase.from("vendor_menus").select("*").eq("vendor_id", id),
     vendor.claimed_by
       ? supabase.auth.admin.getUserById(vendor.claimed_by)
@@ -39,6 +40,11 @@ export default async function EditVendorPage({
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     loadListingAudience("vendor", id, "admin"),
+    supabase
+      .from("market_vendors")
+      .select("markets!inner(address, status)")
+      .eq("vendor_id", id)
+      .eq("markets.status", "published"),
   ]);
   const ownerEmail = owner.data?.user?.email ?? null;
   const menuLeftAlone = readOptOuts("vendor", vendor.maintenance_opt_outs).includes("menu");
@@ -56,7 +62,30 @@ export default async function EditVendorPage({
 
   return (
     <div className="grid gap-10">
-      <ListingAudiencePanel report={audience} voice="this" />
+      <ListingAudiencePanel
+        report={audience}
+        voice="this"
+        name={vendor.name}
+        published={vendor.status === "published"}
+        channels={listingAudienceChannels({
+          phone: vendor.phone,
+          email: vendor.email,
+          website: vendor.website,
+          instagram: vendor.instagram,
+          directions:
+            !roster.error &&
+            vendorRosterOpensDirections(
+              (roster.data ?? []).map((row) => {
+                const market = Array.isArray(row.markets) ? row.markets[0] : row.markets;
+                return {
+                  market_published: true,
+                  market_address: typeof market?.address === "string" ? market.address : null,
+                };
+              }),
+            ),
+          apply: false,
+        })}
+      />
       <VendorForm vendor={vendor as Vendor} />
       <section>
         <h2>Owner</h2>

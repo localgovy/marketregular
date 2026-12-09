@@ -2,14 +2,25 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  AUDIENCE_METRICS,
   audienceChange,
+  audienceWriteStatus,
   isListingAudienceFetch,
   isObviousCrawler,
   isPrefetchRequest,
+  LISTING_AUDIENCE_LEDE,
+  listingAudienceChannels,
+  listingAudienceDraftCopy,
   listingAudienceEmptyCopy,
+  listingAudienceTitle,
   parseAudienceRequest,
+  marketOpensDirections,
   parseListingAudienceReport,
   pickApplyHref,
+  vendorMarketOpensDirections,
+  vendorRosterOpensDirections,
+  visibleAudienceMetrics,
+  type AudienceWindow,
 } from "../src/lib/listing-audience.ts";
 
 const migration = readFileSync(
@@ -69,10 +80,74 @@ test("a public event names a published slug and a known click", () => {
 test("empty state names the day tracking started, without a dash", () => {
   const copy = listingAudienceEmptyCopy();
   assert.equal(copy, "Tracking started Dec 8. Your numbers will fill in as shoppers visit.");
+  assert.equal(listingAudienceEmptyCopy("this"), "Tracking started Dec 8. Numbers will fill in as shoppers visit.");
+  assert.equal(listingAudienceDraftCopy(), "This listing is still a draft. New visits count once it’s published.");
+  assert.equal(listingAudienceTitle("your", "Wychwood Barns"), "How your page is doing");
+  assert.equal(listingAudienceTitle("this", " Wychwood Barns "), "How Wychwood Barns is doing");
+  assert.equal(listingAudienceTitle("this", "  "), "How this page is doing");
   assert.equal(copy.includes("—"), false);
+  assert.equal(listingAudienceDraftCopy().includes("—"), false);
+  assert.equal(LISTING_AUDIENCE_LEDE.includes("signed-in"), true);
   assert.equal(audienceChange(4, 1), "up");
   assert.equal(audienceChange(1, 4), "down");
   assert.equal(audienceChange(2, 2), "same");
+});
+
+test("a contact row stays when the page offers it, or when it already has a count", () => {
+  const channels = listingAudienceChannels({
+    phone: "416-392-7219",
+    email: "not an email",
+    website: "https://example.com",
+    instagram: "@stall",
+    directions: false,
+    apply: false,
+  });
+  assert.equal(channels.phone, true);
+  assert.equal(channels.email, false);
+  assert.equal(channels.website, true);
+  assert.equal(channels.instagram, true);
+  assert.equal(channels.directions, false);
+  assert.equal(channels.apply, false);
+  assert.equal(listingAudienceChannels({ phone: "the Saturday booth" }).phone, false);
+
+  const metrics: AudienceWindow[] = AUDIENCE_METRICS.map((metric) => ({
+    metric,
+    last7: 0,
+    prev7: 0,
+    last30: 0,
+  }));
+  const page = metrics.find((row) => row.metric === "page_view");
+  const directions = metrics.find((row) => row.metric === "directions");
+  assert.ok(page && directions);
+  page.last7 = 4;
+  directions.last30 = 2;
+  assert.deepEqual(
+    visibleAudienceMetrics(metrics, channels).map((row) => row.metric),
+    ["page_view", "save", "website", "instagram", "directions", "phone"],
+  );
+});
+
+test("a failed audience write is not treated as counted, and directions follow the public page", () => {
+  assert.equal(audienceWriteStatus(false), 204);
+  assert.equal(audienceWriteStatus(true), 503);
+  assert.equal(marketOpensDirections({ address: " 91 Front " }), true);
+  assert.equal(marketOpensDirections({ address: "  ", lat: 43.65, lng: -79.37 }), true);
+  assert.equal(marketOpensDirections({ address: "", lat: null, lng: -79.37 }), false);
+  assert.equal(vendorMarketOpensDirections("  "), false);
+  assert.equal(vendorMarketOpensDirections("91 Front Street East"), true);
+  assert.equal(
+    vendorRosterOpensDirections([
+      { market_published: false, market_address: "91 Front Street East" },
+      { market_published: true, market_address: "  " },
+    ]),
+    false,
+  );
+  assert.equal(
+    vendorRosterOpensDirections([{ market_published: true, market_address: "91 Front Street East" }]),
+    true,
+  );
+  assert.equal(vendorRosterOpensDirections([{ market_published: true }]), true);
+  assert.equal(vendorRosterOpensDirections([{ market_published: false }]), false);
 });
 
 test("the report keeps a stable metric list for a later email", () => {

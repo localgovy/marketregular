@@ -73,6 +73,11 @@ export type PortalStall = {
   market_city: string;
   /** False only when the portal says the market itself is still a draft. */
   market_published: boolean;
+  /**
+   * Street shoppers can open. Undefined when this payload predates market_address.
+   * Null means the market has no street.
+   */
+  market_address?: string | null;
   stall: string | null;
   days: number[];
   open_days: number[];
@@ -376,6 +381,9 @@ function parseStall(value: unknown): PortalStall | null {
     market_slug: row.market_slug,
     market_city: typeof row.market_city === "string" ? row.market_city : "",
     market_published: row.market_status == null || row.market_status === "published",
+    market_address: Object.prototype.hasOwnProperty.call(row, "market_address")
+      ? textOrNull(row.market_address)
+      : undefined,
     stall: textOrNull(row.stall),
     days: weekdayList(row.days),
     open_days: weekdayList(row.open_days),
