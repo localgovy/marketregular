@@ -53,22 +53,36 @@ export async function setVendorSelling(formData: FormData) {
   const id = String(formData.get("vendor_id") ?? "");
   if (!isUuid(id)) return { error: "That vendor is missing." };
   const approved = formData.get("selling_approved") === "on";
-  const { data: current } = await supabase
+  const { data: current, error: readError } = await supabase
     .from("vendors")
     .select("selling_approved, claimed_by")
     .eq("id", id)
     .maybeSingle();
+  if (readError || !current) return { error: "Could not update selling." };
+  const loaded = formData.get("selling_loaded");
+  if (loaded !== "on" && loaded !== "off") {
+    return { error: "Selling changed after this page opened. Reload this page." };
+  }
+  if ((loaded === "on") !== (current.selling_approved === true)) {
+    return { error: "Selling changed after this page opened. Reload this page." };
+  }
   const { data, error } = await supabase
     .from("vendors")
     .update({ selling_approved: approved })
     .eq("id", id)
+    .eq("selling_approved", current.selling_approved)
     .select("slug")
     .maybeSingle();
-  if (error || !data) return { error: "Could not update selling." };
-  if (approved && current?.selling_approved !== true && typeof current?.claimed_by === "string") {
+  if (error) return { error: "Could not update selling." };
+  if (!data) return { error: "Selling changed after this page opened. Reload this page." };
+  let mailFailed = false;
+  if (approved && current.selling_approved !== true && typeof current.claimed_by === "string") {
     const { data: owner } = await supabase.auth.admin.getUserById(current.claimed_by);
     const email = owner.user?.email;
-    if (email) await sendSellingReadyMail(email, id);
+    if (email) {
+      const mailed = await sendSellingReadyMail(email, id);
+      mailFailed = !mailed.sent;
+    }
   }
   revalidatePublishedDirectory([`/vendors/${data.slug}`, `/admin/vendors/${id}`, `/vendor/${id}`]);
   if (!approved) {
@@ -81,6 +95,7 @@ export async function setVendorSelling(formData: FormData) {
       };
     }
   }
+  if (mailFailed) return { error: "Selling is on. The email did not send." };
   return {
     error: null,
     message: approved

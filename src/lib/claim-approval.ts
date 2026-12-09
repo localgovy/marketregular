@@ -90,16 +90,6 @@ export async function applyClaimDecision(
   });
   if (error) return stopped(dbPublicError(error, "Could not update that claim."));
 
-  if (input.status === "approved" && claim.user_id && kind) {
-    const { error: closeError } = await admin
-      .from("portal_applications")
-      .update({ status: "approved", assigned_target_id: claim.target_id })
-      .eq("user_id", claim.user_id)
-      .eq("kind", kind)
-      .eq("status", "pending");
-    if (closeError) console.error("claim.closeApplication", closeError.message);
-  }
-
   const table = kind === "market" ? "markets" : "vendors";
   const path = kind ? await listingPath(admin, table, claim.target_id) : null;
   const paths = path ? [path] : [];

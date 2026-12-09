@@ -311,7 +311,7 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(db.state.secrets.length, 0);
   });
 
-  test("approval keeps a password they already chose and closes the portal request", async () => {
+  test("approval keeps a password they already chose", async () => {
     const db = createDb();
     const { result, mail } = await decide(db, { status: "approved" });
     assert.equal(result.error, null);
@@ -320,7 +320,7 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(result.vendorId, VENDOR);
     assert.equal(result.mailFailed, null);
     assert.equal(db.state.ops.includes("updateUser"), false);
-    assert.equal(db.state.ops.includes("close-application"), true);
+    assert.equal(db.state.ops.includes("close-application"), false);
     assert.equal(db.state.stall?.claimed_by, USER);
     assert.equal(db.state.lastRpc?.p_status, "approved");
     assert.equal(db.state.users.get(USER)?.password, "original");
@@ -485,7 +485,7 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(market.state.stall?.claimed_by, null);
     assert.equal(market.state.users.get(USER)?.password, "original");
     assert.equal(market.state.secrets.length, 0);
-    assert.equal(market.state.ops.includes("close-application"), true);
+    assert.equal(market.state.ops.includes("close-application"), false);
     assert.equal(approved.mail.length, 1);
     assert.equal(approved.mail[0]?.kind, "market");
     assert.equal(approved.mail[0]?.password, undefined);

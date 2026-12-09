@@ -82,23 +82,24 @@ export default async function ApplicationsPage({
   const [vendors, markets, emails] = await Promise.all([
     vendorIds.length
       ? supabase.from("vendors").select("id, name, slug").in("id", [...new Set(vendorIds)])
-      : Promise.resolve({ data: [] as ListingRow[] }),
+      : Promise.resolve({ data: [] as ListingRow[], error: null }),
     marketIds.length
       ? supabase.from("markets").select("id, name, slug").in("id", [...new Set(marketIds)])
-      : Promise.resolve({ data: [] as ListingRow[] }),
+      : Promise.resolve({ data: [] as ListingRow[], error: null }),
     userIds.length
       ? supabase.rpc("auth_emails_for_users", { p_ids: userIds })
-      : Promise.resolve({ data: [] as { id: string; email: string | null }[] }),
+      : Promise.resolve({ data: [] as { id: string; email: string | null }[], error: null }),
   ]);
+  const lookupFailed = Boolean(vendors.error || markets.error || emails.error);
 
   const listingFor = new Map<string, { id: string; name: string; href: string }>();
   for (const vendor of (vendors.data ?? []) as ListingRow[]) {
     if (!vendor.id || !vendor.name || !vendor.slug) continue;
-    listingFor.set(`vendor:${vendor.id}`, { id: vendor.id, name: vendor.name, href: `/vendors/${vendor.slug}` });
+    listingFor.set(`vendor:${vendor.id}`, { id: vendor.id, name: vendor.name, href: `/admin/vendors/${vendor.id}` });
   }
   for (const market of (markets.data ?? []) as ListingRow[]) {
     if (!market.id || !market.name || !market.slug) continue;
-    listingFor.set(`market:${market.id}`, { id: market.id, name: market.name, href: `/markets/${market.slug}` });
+    listingFor.set(`market:${market.id}`, { id: market.id, name: market.name, href: `/admin/markets/${market.id}` });
   }
   const emailFor = new Map(
     ((emails.data ?? []) as { id: string; email: string | null }[]).flatMap((row) =>
@@ -148,7 +149,9 @@ export default async function ApplicationsPage({
         <p className="text-base text-muted-foreground">
           Accounts waiting for a listing. Once you’ve verified the applicant, assign the listing to give their existing account access.
         </p>
-        {applications.length ? (
+        {lookupFailed ? (
+          <p role="alert" className="text-destructive">Could not open those requests.</p>
+        ) : applications.length ? (
           <ul className="grid gap-4">
             {applications.map((application) => {
               const kind = application.kind as ClaimTarget;
@@ -192,7 +195,7 @@ export default async function ApplicationsPage({
         )}
       </section>
 
-      {claims.length ? (
+      {!lookupFailed && claims.length ? (
         <section className="grid gap-4">
           <h2>Older requests</h2>
           <ul className="grid gap-4">
@@ -208,7 +211,7 @@ export default async function ApplicationsPage({
                   {listing ? (
                     <p className="mt-2 text-sm">
                       <Link href={listing.href} className="font-medium hover:underline">
-                        Public page
+                        Admin page
                       </Link>
                     </p>
                   ) : null}

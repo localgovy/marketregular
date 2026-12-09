@@ -1,8 +1,8 @@
+import { AdminForm, AdminSubmit } from "@/components/admin/admin-form";
 import { MaintenanceOptOutFields } from "@/components/maintenance-opt-out-fields";
 import { PRODUCT_TAGS } from "@/lib/constants";
 import { storedListingStats } from "@/lib/listing-score";
 import { readOptOuts } from "@/lib/maintenance-sections";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,7 +11,7 @@ import type { Vendor } from "@/types/database";
 
 export function VendorForm({ vendor }: { vendor?: Vendor }) {
   return (
-    <form action={saveVendor} className="grid gap-4 sm:grid-cols-2">
+    <AdminForm action={saveVendor} className="grid gap-4 sm:grid-cols-2">
       {vendor ? <input type="hidden" name="id" value={vendor.id} /> : null}
       <div className="grid gap-1.5 sm:col-span-2">
         <Label htmlFor="name">Name</Label>
@@ -128,9 +128,9 @@ export function VendorForm({ vendor }: { vendor?: Vendor }) {
           selected={readOptOuts("vendor", vendor.maintenance_opt_outs)}
         />
       ) : null}
-      <Button type="submit" className="w-fit">
+      <AdminSubmit className="w-fit" pendingLabel="Saving…">
         Save vendor
-      </Button>
-    </form>
+      </AdminSubmit>
+    </AdminForm>
   );
 }

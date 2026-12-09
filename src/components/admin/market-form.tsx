@@ -1,8 +1,8 @@
+import { AdminForm, AdminSubmit } from "@/components/admin/admin-form";
 import { MaintenanceOptOutFields } from "@/components/maintenance-opt-out-fields";
 import { AMENITY_TAGS, PRODUCT_TAGS, PROVINCES, RECORD_TAGS } from "@/lib/constants";
 import { storedListingStats } from "@/lib/listing-score";
 import { readOptOuts } from "@/lib/maintenance-sections";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,7 +12,7 @@ import type { Market } from "@/types/database";
 export function MarketForm({ market }: { market?: Market }) {
   const tags = [...PRODUCT_TAGS, ...AMENITY_TAGS, ...RECORD_TAGS];
   return (
-    <form action={saveMarket} className="grid gap-4 sm:grid-cols-2">
+    <AdminForm action={saveMarket} className="grid gap-4 sm:grid-cols-2">
       {market ? <input type="hidden" name="id" value={market.id} /> : null}
       <div className="grid gap-1.5 sm:col-span-2">
         <Label htmlFor="name">Name</Label>
@@ -167,9 +167,9 @@ export function MarketForm({ market }: { market?: Market }) {
           selected={readOptOuts("market", market.maintenance_opt_outs)}
         />
       ) : null}
-      <Button type="submit" className="w-fit">
+      <AdminSubmit className="w-fit" pendingLabel="Saving…">
         Save market
-      </Button>
-    </form>
+      </AdminSubmit>
+    </AdminForm>
   );
 }

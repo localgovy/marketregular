@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
+import { AdminForm, AdminSubmit } from "@/components/admin/admin-form";
 import { ConfirmDelete } from "@/components/admin/confirm-delete";
 import { ListingAudiencePanel } from "@/components/listing-audience-panel";
 import { MarketForm } from "@/components/admin/market-form";
-import { RosterLinkForm } from "@/components/admin/roster-link-form";
+import { RosterLinkForm, UnlinkVendorForm } from "@/components/admin/roster-link-form";
 import { MaintenanceOverride } from "@/components/maintenance-opt-out-fields";
 import { readOptOuts } from "@/lib/maintenance-sections";
 import { MarketOwnerForm } from "@/components/admin/market-owner-form";
@@ -11,8 +12,7 @@ import { loadListingAudience } from "@/lib/load-listing-audience";
 import { isSupabaseConfigured, WEEKDAYS } from "@/lib/constants";
 import { formatSchedule, sortScheduleRows } from "@/lib/schedule";
 import { readVendorPassword } from "@/lib/vendor-password";
-import { deleteMarket, deleteSchedule, saveSchedule, unlinkVendorFromMarket } from "@/app/actions/admin";
-import { Button } from "@/components/ui/button";
+import { deleteMarket, deleteSchedule, saveSchedule } from "@/app/actions/admin";
 import { Input } from "@/components/ui/input";
 import type { Market, MarketSchedule, Vendor } from "@/types/database";
 
@@ -76,6 +76,14 @@ export default async function EditMarketPage({
       : Promise.resolve({ data: null, error: null }),
     loadListingAudience("market", id, "admin"),
   ]);
+  const schedules = (schedulesRes.data ?? []) as MarketSchedule[];
+  const openDays = [
+    ...new Set(
+      schedules
+        .map((row) => Number(row.weekday))
+        .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6),
+    ),
+  ].sort((a, b) => a - b);
   const ownerEmail = owner.data?.user?.email ?? null;
   const marketOptOuts = readOptOuts("market", market.maintenance_opt_outs);
   const hoursLeftAlone = marketOptOuts.includes("hours");
@@ -89,7 +97,7 @@ export default async function EditMarketPage({
 
   async function remove() {
     "use server";
-    await deleteMarket(id);
+    return deleteMarket(id);
   }
 
   return (
@@ -120,7 +128,7 @@ export default async function EditMarketPage({
           <p className="mt-3 text-base text-muted-foreground">Could not load hours.</p>
         ) : null}
         <ul className="mt-3 divide-y divide-border">
-          {sortScheduleRows((schedulesRes.data ?? []) as MarketSchedule[]).map((row) => {
+          {sortScheduleRows(schedules).map((row) => {
               const formatted = formatSchedule(row);
               return (
                 <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-2 text-sm">
@@ -131,23 +139,19 @@ export default async function EditMarketPage({
                     </div>
                     {formatted.detail ? <p className="text-sm text-muted-foreground">{formatted.detail}</p> : null}
                   </div>
-                  <form
-                    action={async (formData) => {
-                      "use server";
-                      await deleteSchedule(row.id, id, formData);
-                    }}
-                    className="flex items-center gap-3"
-                  >
+                  <AdminForm action={deleteSchedule} className="flex flex-wrap items-center gap-3">
+                    <input type="hidden" name="schedule_id" value={row.id} />
+                    <input type="hidden" name="market_id" value={id} />
                     <MaintenanceOverride show={hoursLeftAlone} />
-                    <Button type="submit" variant="ghost" size="sm">
+                    <AdminSubmit variant="ghost" size="sm" pendingLabel="Removing…">
                       Remove
-                    </Button>
-                  </form>
+                    </AdminSubmit>
+                  </AdminForm>
                 </li>
               );
             })}
         </ul>
-        <form action={saveSchedule} className="mt-4 grid gap-2 sm:grid-cols-5">
+        <AdminForm action={saveSchedule} resetOnSuccess className="mt-4 grid gap-2 sm:grid-cols-5">
           <input type="hidden" name="market_id" value={id} />
           <select name="weekday" aria-label="Weekday" className="h-8 rounded-lg border border-input px-2 text-sm">
             {WEEKDAYS.map((d, i) => (
@@ -161,10 +165,10 @@ export default async function EditMarketPage({
           <Input name="season_start" placeholder="MM-DD" aria-label="Season start" />
           <Input name="season_end" placeholder="MM-DD" aria-label="Season end" />
           <MaintenanceOverride show={hoursLeftAlone} className="sm:col-span-5" />
-          <Button type="submit" className="sm:col-span-5 w-fit">
+          <AdminSubmit className="sm:col-span-5 w-fit" pendingLabel="Saving…">
             Add hours
-          </Button>
-        </form>
+          </AdminSubmit>
+        </AdminForm>
       </section>
       <section>
         <h2>Vendors</h2>
@@ -186,29 +190,39 @@ export default async function EditMarketPage({
                       {[row.stall?.trim() || null, rosterDays(row.days) || "No days"].filter(Boolean).join(" · ")}
                     </p>
                   </div>
-                  <form action={unlinkVendorFromMarket} className="flex items-center gap-3">
-                    <input type="hidden" name="market_id" value={id} />
-                    <input type="hidden" name="vendor_id" value={row.vendor_id} />
-                    <MaintenanceOverride show={stallsLeftAlone || rosterKeepsMarkets(row)} />
-                    <Button type="submit" variant="ghost" size="sm">
-                      Unlink
-                    </Button>
-                  </form>
+                  <UnlinkVendorForm
+                    marketId={id}
+                    vendorId={row.vendor_id}
+                    showOverride={stallsLeftAlone || rosterKeepsMarkets(row)}
+                  />
                 </li>
               ))}
           </ul>
         ) : (
           <p className="mt-3 text-base text-muted-foreground">No vendors linked yet.</p>
         )}
-        <RosterLinkForm
-          marketId={id}
-          marketManual={stallsLeftAlone}
-          vendors={vendors.map((vendor) => ({
-            id: vendor.id,
-            name: vendor.name,
-            keepsMarkets: readOptOuts("vendor", vendor.maintenance_opt_outs).includes("halls"),
-          }))}
-        />
+        {schedulesRes.error ? (
+          <p className="mt-4 text-sm text-muted-foreground">Could not load hours.</p>
+        ) : (
+          <RosterLinkForm
+            marketId={id}
+            marketManual={stallsLeftAlone}
+            openDays={openDays}
+            hours={schedules.map((row) => ({
+              weekday: Number(row.weekday),
+              opens_at: row.opens_at,
+              closes_at: row.closes_at,
+              season_start: row.season_start,
+              season_end: row.season_end,
+              notes: row.notes,
+            }))}
+            vendors={vendors.map((vendor) => ({
+              id: vendor.id,
+              name: vendor.name,
+              keepsMarkets: readOptOuts("vendor", vendor.maintenance_opt_outs).includes("halls"),
+            }))}
+          />
+        )}
       </section>
       <ConfirmDelete action={remove} label="Delete market" confirm="Delete this market? This cannot be undone." />
     </div>

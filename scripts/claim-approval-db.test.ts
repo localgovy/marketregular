@@ -43,6 +43,7 @@ const decideClaimSql = extractFunction(
 );
 const atomicAssignment = "supabase/migrations/20261204001628_atomic_vendor_assignment.sql";
 const sellingOptIn = "supabase/migrations/20261207101900_claimed_vendor_selling.sql";
+const claimClosesApplication = "supabase/migrations/20261209120000_claim_closes_portal_application.sql";
 const schema = `
 create role anon;
 create role authenticated;
@@ -234,6 +235,7 @@ async function database() {
   const db = new PGlite();
   await db.exec(schema);
   await db.exec(readFileSync(join(root, sellingOptIn), "utf8"));
+  await db.exec(readFileSync(join(root, claimClosesApplication), "utf8"));
   return db;
 }
 
@@ -462,6 +464,66 @@ test("reject leaves the stall unclaimed and the role unchanged", async () => {
   );
   assert.equal(claim.rows[0]?.status, "rejected");
   assert.equal(claim.rows[0]?.admin_note, "Not enough evidence");
+});
+
+test("approving a claim closes only the matching portal request", async () => {
+  const db = await database();
+  const marketRequest = "88888888-8888-4888-8888-888888888888";
+  await seedDirectory(db);
+  await seedVendorClaim(db, CLAIM, OWNER);
+  await db.query(
+    "insert into public.portal_applications (id, user_id, kind) values ($1, $2, 'vendor'), ($3, $2, 'market')",
+    [CLAIM2, OWNER, marketRequest],
+  );
+  await setAuth(db, "service_role", null);
+  await db.query("select public.decide_claim($1, 'approved', null)", [CLAIM]);
+  assert.deepEqual(
+    (await db.query("select kind::text as kind, status::text as status, assigned_target_id::text as assigned_target_id from public.portal_applications order by kind")).rows,
+    [
+      { kind: "market", status: "pending", assigned_target_id: null },
+      { kind: "vendor", status: "approved", assigned_target_id: VENDOR },
+    ],
+  );
+});
+
+test("a claim approval rolls back when the portal request cannot close", async () => {
+  const db = await database();
+  await seedDirectory(db);
+  await seedVendorClaim(db, CLAIM, OWNER);
+  await db.query("insert into public.portal_applications (id, user_id, kind) values ($1, $2, 'vendor')", [CLAIM2, OWNER]);
+  await db.exec(`
+    create function public.ignore_approval() returns trigger language plpgsql as $$ begin return null; end; $$;
+    create trigger ignore_approval before update on public.portal_applications
+      for each row execute function public.ignore_approval();
+  `);
+  await setAuth(db, "service_role", null);
+  const raised = await expectRaise(() => db.query("select public.decide_claim($1, 'approved', null)", [CLAIM]));
+  assert.match(raised.message, /Could not approve that request/);
+  assert.equal(await vendorOwner(db), null);
+  assert.equal(await roleOf(db, OWNER), "user");
+  const claim = await db.query<{ status: string }>(
+    "select status::text as status from public.claim_requests where id = $1",
+    [CLAIM],
+  );
+  assert.equal(claim.rows[0]?.status, "pending");
+  assert.deepEqual(
+    (await db.query("select status::text as status, assigned_target_id from public.portal_applications")).rows,
+    [{ status: "pending", assigned_target_id: null }],
+  );
+});
+
+test("rejecting a claim leaves the portal request pending", async () => {
+  const db = await database();
+  await seedDirectory(db);
+  await seedVendorClaim(db, CLAIM, OWNER);
+  await db.query("insert into public.portal_applications (id, user_id, kind) values ($1, $2, 'vendor')", [CLAIM2, OWNER]);
+  await setAuth(db, "service_role", null);
+  await db.query("select public.decide_claim($1, 'rejected', null)", [CLAIM]);
+  assert.equal(await vendorOwner(db), null);
+  assert.deepEqual(
+    (await db.query("select status::text as status from public.portal_applications")).rows,
+    [{ status: "pending" }],
+  );
 });
 
 test("market approval claims the market and leaves the stall alone", async () => {

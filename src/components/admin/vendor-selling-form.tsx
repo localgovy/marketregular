@@ -18,10 +18,17 @@ export function VendorSellingForm({
   );
 
   return (
-    <form action={action} className="grid gap-3">
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        action(new FormData(event.currentTarget));
+      }}
+    >
       <input type="hidden" name="vendor_id" value={vendorId} />
       <label className="flex items-baseline gap-2 text-sm">
         <input
+          key={approved ? "selling-on" : "selling-off"}
           type="checkbox"
           name="selling_approved"
           defaultChecked={approved}
@@ -29,6 +36,7 @@ export function VendorSellingForm({
         />
         <span>This vendor can sell to signed-in buyers</span>
       </label>
+      <input type="hidden" name="selling_loaded" value={approved ? "on" : "off"} />
       <p className="text-sm text-muted-foreground">
         Turning selling off closes pending checkouts. Card payments still wait until Stripe approves
         them. Alcohol is reserved without a card.

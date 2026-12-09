@@ -16,7 +16,13 @@ export function MarketOwnerForm({
   const [state, action, pending] = useActionState(assignMarketOwner, undefined);
 
   return (
-    <form action={action} className="grid max-w-md gap-3">
+    <form
+      className="grid max-w-md gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        action(new FormData(event.currentTarget));
+      }}
+    >
       <input type="hidden" name="market_id" value={marketId} />
       {ownerEmail ? (
         <p className="text-sm text-muted-foreground">Current owner: {ownerEmail}</p>

@@ -9,13 +9,14 @@ import {
   searchBlob,
 } from "../src/lib/markets-floor-search.ts";
 
-test("field rank keeps exact, prefix, and contains in that order", () => {
+test("field rank keeps an exact name, a whole word, then a prefix", () => {
   assert.equal(fieldRank("honey", "honey"), 0);
   assert.equal(fieldRank("honey world", "honey"), 1);
-  assert.equal(fieldRank("wildflower honey", "honey"), 2);
+  assert.equal(fieldRank("wildflower honey", "honey"), 1);
+  assert.equal(fieldRank("honeycrisp", "honey"), 2);
   assert.equal(fieldRank("bread", "honey"), null);
   assert.equal(bestFieldRank(["bread and bakery", "pies and sweets"], "pies"), 1);
-  assert.equal(bestFieldRank(["bread and bakery", "pies and sweets"], "and"), 2);
+  assert.equal(bestFieldRank(["bread and bakery", "pies and sweets"], "and"), null);
 });
 
 test("a longer query only needs the shorter query's matches", () => {

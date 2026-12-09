@@ -16,7 +16,13 @@ export function VendorOwnerForm({
   const [state, action, pending] = useActionState(assignVendorOwner, undefined);
 
   return (
-    <form action={action} className="grid max-w-md gap-3">
+    <form
+      className="grid max-w-md gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        action(new FormData(event.currentTarget));
+      }}
+    >
       <input type="hidden" name="vendor_id" value={vendorId} />
       {ownerEmail ? (
         <p className="text-sm text-muted-foreground">Current owner: {ownerEmail}</p>

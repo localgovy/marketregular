@@ -51,7 +51,7 @@ export default async function EditVendorPage({
 
   async function remove() {
     "use server";
-    await deleteVendor(id);
+    return deleteVendor(id);
   }
 
   return (

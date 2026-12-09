@@ -15,6 +15,7 @@ export function MaintenanceOptOutFields({
   const kind: MaintenanceKind = noun;
   const upkeep = upkeepFromOptOuts(kind, selected);
   const [choice, setChoice] = useState<ListingUpkeep>(upkeep);
+  const [picked, setPicked] = useState(() => [...selected]);
   return (
     <fieldset className="grid gap-2 sm:col-span-2">
       <legend className="text-base font-medium">Updates</legend>
@@ -55,21 +56,26 @@ export function MaintenanceOptOutFields({
         />
         <span>I pick the sections</span>
       </label>
-      {choice === "sections" ? (
-        <div className="grid gap-2 pl-6">
-          {sectionsFor(kind).map((section) => (
-            <label key={section.key} className="flex items-baseline gap-2 text-base">
-              <input
-                type="checkbox"
-                name="maintenance_opt_outs"
-                value={section.key}
-                defaultChecked={selected.includes(section.key)}
-              />
-              <span>{section.label}</span>
-            </label>
-          ))}
-        </div>
-      ) : null}
+      <div className={choice === "sections" ? "grid gap-2 pl-6" : "hidden"}>
+        {sectionsFor(kind).map((section) => (
+          <label key={section.key} className="flex items-baseline gap-2 text-base">
+            <input
+              type="checkbox"
+              name="maintenance_opt_outs"
+              value={section.key}
+              checked={picked.includes(section.key)}
+              onChange={() =>
+                setPicked((current) =>
+                  current.includes(section.key)
+                    ? current.filter((key) => key !== section.key)
+                    : [...current, section.key],
+                )
+              }
+            />
+            <span>{section.label}</span>
+          </label>
+        ))}
+      </div>
       <label className="mt-2 flex items-baseline gap-2 text-base">
         <input type="checkbox" name="maintenance_override" />
         <span>Save these sections anyway</span>

@@ -1,6 +1,9 @@
 import { headerNameScore } from "@/lib/header-match";
 
-/** Whole word, real plural, or a prefix of four or more letters. A substring is not a hit. */
+/**
+ * Header rank, with a miss dropped. 0 is the exact name, 1 is a whole word
+ * anywhere in it, and 2 is a prefix of a longer word.
+ */
 export function fieldRank(text: string, needle: string) {
   const score = headerNameScore(text, needle);
   return score.rank === 3 ? null : score.rank;

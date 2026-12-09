@@ -5,10 +5,10 @@ import {
   renameMenuSection,
   saveMenuItem,
 } from "@/app/actions/admin";
+import { AdminForm, AdminSubmit } from "@/components/admin/admin-form";
 import { MaintenanceOverride } from "@/components/maintenance-opt-out-fields";
 import { MenuSectionFields } from "@/components/menu-section-fields";
 import { CaretDownMark, CaretUpMark } from "@/components/marks";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { menuCategoryLabel, menuInProductSearch } from "@/lib/data/product-search";
 import { menuSectionsFromItems, type MenuSectionRef } from "@/lib/menu-sections";
@@ -58,20 +58,16 @@ export function AdminVendorMenu({
                     <p className="text-sm text-muted-foreground">On the vendor page. Not in product search.</p>
                   )}
                 </div>
-                <form
-                  action={async (formData) => {
-                    "use server";
-                    await deleteMenuItem(item.id, vendorId, formData);
-                  }}
-                  className="flex items-center gap-3"
-                >
+                <AdminForm action={deleteMenuItem} className="flex flex-wrap items-center gap-3">
+                  <input type="hidden" name="vendor_id" value={vendorId} />
+                  <input type="hidden" name="item_id" value={item.id} />
                   <MaintenanceOverride show={menuLeftAlone} />
-                  <Button type="submit" variant="ghost" size="sm">
+                  <AdminSubmit variant="ghost" size="sm" pendingLabel="Removing…">
                     Remove
-                  </Button>
-                </form>
+                  </AdminSubmit>
+                </AdminForm>
               </div>
-              <form action={assignMenuItemSection} className="grid gap-2 sm:grid-cols-2">
+              <AdminForm action={assignMenuItemSection} className="grid gap-2 sm:grid-cols-2">
                 <input type="hidden" name="vendor_id" value={vendorId} />
                 <input type="hidden" name="item_id" value={item.id} />
                 <MenuSectionFields
@@ -80,27 +76,27 @@ export function AdminVendorMenu({
                   defaultSection={item.menu_section}
                 />
                 <MaintenanceOverride show={menuLeftAlone} className="sm:col-span-2" />
-                <Button type="submit" variant="outline" className="w-fit">
+                <AdminSubmit variant="outline" className="w-fit" pendingLabel="Saving…">
                   Save section
-                </Button>
-              </form>
+                </AdminSubmit>
+              </AdminForm>
             </li>
           );
         })}
       </ul>
-      <form action={saveMenuItem} className="mt-4 grid gap-2 sm:grid-cols-2">
+      <AdminForm action={saveMenuItem} resetOnSuccess className="mt-4 grid gap-2 sm:grid-cols-2">
         <input type="hidden" name="vendor_id" value={vendorId} />
-        <Input name="name" placeholder="Item name" required aria-label="Item name" />
-        <Input name="price_cents" placeholder="Price CAD (e.g. 8.50)" aria-label="Price" />
-        <Input name="description" placeholder="Description" aria-label="Description" className="sm:col-span-2" />
-        <Input name="season" placeholder="Season" aria-label="Season" />
+        <Input name="name" placeholder="Item name" required maxLength={160} aria-label="Item name" />
+        <Input name="price_cents" placeholder="Price CAD (e.g. 8.50)" aria-label="Price" inputMode="decimal" />
+        <Input name="description" placeholder="Description" aria-label="Description" maxLength={2000} className="sm:col-span-2" />
+        <Input name="season" placeholder="Season" aria-label="Season" maxLength={120} />
         <Input name="dietary" placeholder="Dietary tags, comma sep" aria-label="Dietary tags" />
         <MenuSectionFields id={`${vendorId}-new-item`} sections={sections} />
         <MaintenanceOverride show={menuLeftAlone} className="sm:col-span-2" />
-        <Button type="submit" className="w-fit">
+        <AdminSubmit className="w-fit" pendingLabel="Saving…">
           Add item
-        </Button>
-      </form>
+        </AdminSubmit>
+      </AdminForm>
     </section>
   );
 }
@@ -127,7 +123,7 @@ function AdminMenuSections({
             key={section.name}
             className="grid gap-2 border-b border-border py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
           >
-            <form action={renameMenuSection} className="grid gap-1.5 min-w-0">
+            <AdminForm action={renameMenuSection} className="grid gap-1.5 min-w-0">
               <input type="hidden" name="vendor_id" value={vendorId} />
               <input type="hidden" name="from" value={section.name} />
               <label htmlFor={`${vendorId}-admin-section-${index}`} className="text-sm font-medium">
@@ -143,40 +139,38 @@ function AdminMenuSections({
                   className="min-w-0 flex-1"
                 />
                 <MaintenanceOverride show={menuLeftAlone} />
-                <Button type="submit">Rename</Button>
+                <AdminSubmit pendingLabel="Saving…">Rename</AdminSubmit>
               </div>
-            </form>
+            </AdminForm>
             <div className="flex items-center gap-1">
-              <form action={moveMenuSection}>
+              <AdminForm action={moveMenuSection}>
                 <input type="hidden" name="vendor_id" value={vendorId} />
                 <input type="hidden" name="section" value={section.name} />
                 <input type="hidden" name="direction" value="up" />
                 <MaintenanceOverride show={menuLeftAlone} />
-                <Button
-                  type="submit"
+                <AdminSubmit
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Move up"
                   disabled={index === 0}
                 >
                   <CaretUpMark size="control" />
-                </Button>
-              </form>
-              <form action={moveMenuSection}>
+                </AdminSubmit>
+              </AdminForm>
+              <AdminForm action={moveMenuSection}>
                 <input type="hidden" name="vendor_id" value={vendorId} />
                 <input type="hidden" name="section" value={section.name} />
                 <input type="hidden" name="direction" value="down" />
                 <MaintenanceOverride show={menuLeftAlone} />
-                <Button
-                  type="submit"
+                <AdminSubmit
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Move down"
                   disabled={index === sections.length - 1}
                 >
                   <CaretDownMark size="control" />
-                </Button>
-              </form>
+                </AdminSubmit>
+              </AdminForm>
             </div>
           </li>
         ))}

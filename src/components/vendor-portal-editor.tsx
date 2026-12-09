@@ -58,6 +58,7 @@ import { menuSectionsFromItems, type MenuSectionRef } from "@/lib/menu-sections"
 import {
   dayHoursLabel,
   dollarsFromCents,
+  vendorPublicPageExists,
   normalizePortalTag,
   PORTAL_TAG_CAP,
   stallForToday,
@@ -1079,13 +1080,13 @@ export function VendorPortalEditor({
   const hasSellable = listing.menus.some((item) => sellableMenuItem(item) || reservableAlcoholItem(item));
   const aboutReady = Boolean(listing.name.trim() && (listing.phone?.trim() || listing.email?.trim()));
   const paymentsReady = listing.selling_approved && (listing.card_payments_active || alcoholOnly);
-  const pageOnSite = listing.status === "published";
+  const pageOnSite = vendorPublicPageExists(listing.status, listing.stalls.length, staysWithoutHall);
   const setupSteps = [
     { title: "Market", done: marketOnSite, view: "markets" as const, body: marketOnSite ? listing.stalls.filter((stall) => stall.market_published).map((stall) => stall.market_name).join(", ") : hasMarket ? "This market isn’t on the site yet." : staysWithoutHall ? "Your page stays up without a market. Add one before shoppers can order." : "Add the market you sell at." },
     { title: "Something to sell", done: hasSellable, view: "products" as const, body: "Add a price of at least $1, and pickup or preorder. Pickup charges only while that market is open. Preorder is how shoppers pay before then. Alcohol is paid at the stall." },
     { title: "Payments", done: paymentsReady, view: "payments" as const, body: !listing.selling_approved ? "Card payments are off." : paymentsReady && !listing.card_payments_active ? "Alcohol is paid at the stall." : listing.payments_started && !listing.card_payments_active ? "Stripe is still checking." : paymentsConfigured ? "Stripe checks who you are and where to send the money." : "Card payments aren’t open yet." },
     { title: "About", done: aboutReady, view: "profile" as const, body: aboutReady ? "Shoppers can see your name and how to reach you." : "Add your name and a phone or email." },
-    { title: "On the site", done: pageOnSite, view: "profile" as const, body: pageOnSite ? "Shoppers can open this page." : "This page isn’t on the site yet, so a Buy or Reserve button can’t show." },
+    { title: "On the site", done: pageOnSite, view: "profile" as const, body: pageOnSite ? "Shoppers can open this page." : listing.status === "published" ? "This page stays hidden until a market is on the site." : "This page isn’t on the site yet, so a Buy or Reserve button can’t show." },
   ];
   const setupDone = setupSteps.filter((step) => step.done).length;
   const showSetup = listing.orders.length === 0 && setupDone < setupSteps.length;
