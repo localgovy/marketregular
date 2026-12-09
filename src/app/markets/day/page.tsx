@@ -16,7 +16,7 @@ import { serverNowMs } from "@/lib/clock";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { breadcrumbJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export const metadata: Metadata = pageMeta({
   title: copyText(siteCopy["/markets/day"].title),

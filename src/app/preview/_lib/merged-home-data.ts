@@ -13,6 +13,12 @@ import { visiblePriceCents } from "@/lib/product-hits";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import {
+  pickVisit,
+  visitWhen,
+  visitWhere,
+  type HomeClockSource,
+} from "@/app/preview/_lib/merged-home-clock";
+import {
   civilDateAtOffset,
   formatMonthDay,
   formatTime,
@@ -150,23 +156,18 @@ export type MergedHeroPlate = {
 
 export type MergedHomeData = {
   census: { markets: number; vendors: number; menus: number };
-  todayLabel: string;
   popular: Array<{ label: string; href: string }>;
   hero: {
     vegetables: { href: string; imageUrl: string | null; alt: string };
     plates: MergedHeroPlate[];
   };
-  markets: {
-    counts: { open: number; later: number; weekend: number };
-    open: MergedMarketCard[];
-    later: MergedMarketCard[];
-    weekend: MergedMarketCard[];
-    near: MergedMarketCard[];
-  };
   products: MergedProductCard[];
   aisles: Array<{ slug: string; label: string; href: string; imageUrl: string | null; alt: string }>;
   vendors: MergedVendorCard[];
   cities: Array<{ name: string; count: number; href: string }>;
+  /** Schedules the browser uses to keep open, later, and weekend current. */
+  clock: HomeClockSource;
+  renderedAt: number;
 };
 
 type MenuRow = {
@@ -186,10 +187,6 @@ type Visit = {
   schedules: MarketSchedule[];
   slot: NextOpenSlot;
 };
-
-function hoursPhrase(opens: string, closes: string) {
-  return `${formatTime(opens)} to ${formatTime(closes)}`;
-}
 
 function normalizeName(value: string) {
   return value
@@ -223,312 +220,6 @@ function publicPrice(
   return formatPrice(visiblePriceCents(category, cents, containsAlcohol));
 }
 
-const phraseFormats = new Map<string, Intl.DateTimeFormat>();
-
-function phraseFormat(kind: "month-day" | "year" | "weekday" | "today" | "ymd", tz: string) {
-  const key = `${kind}:${tz}`;
-  const cached = phraseFormats.get(key);
-  if (cached) return cached;
-  const formatter =
-    kind === "month-day"
-      ? new Intl.DateTimeFormat("en-CA", { timeZone: tz, month: "2-digit", day: "2-digit" })
-      : kind === "year"
-        ? new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric" })
-        : kind === "weekday"
-          ? new Intl.DateTimeFormat("en-US", {
-              timeZone: tz,
-              weekday: "short",
-              month: "short",
-              day: "numeric",
-            })
-          : kind === "today"
-            ? new Intl.DateTimeFormat("en-US", {
-                timeZone: tz,
-                weekday: "long",
-                month: "short",
-                day: "numeric",
-              })
-            : new Intl.DateTimeFormat("en-CA", {
-                timeZone: tz,
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-              });
-  phraseFormats.set(key, formatter);
-  return formatter;
-}
-
-function monthDayNow(now: Date, tz: string) {
-  const parts = phraseFormat("month-day", tz).formatToParts(now);
-  const month = parts.find((part) => part.type === "month")?.value ?? "01";
-  const day = parts.find((part) => part.type === "day")?.value ?? "01";
-  return `${month}-${day}`;
-}
-
-function yearIfLater(when: Date, now: Date, tz: string) {
-  const format = phraseFormat("year", tz);
-  const year = format.format(when);
-  return year !== format.format(now) ? year : null;
-}
-
-function datePhrase(offset: number, province: string, now: Date) {
-  const tz = provinceTz(province);
-  const when = civilDateAtOffset(now, offset, tz);
-  const parts = phraseFormat("weekday", tz).formatToParts(when);
-  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
-  const month = parts.find((part) => part.type === "month")?.value ?? "";
-  const day = parts.find((part) => part.type === "day")?.value ?? "";
-  const label = `${weekday}, ${month} ${day}`;
-  const year = yearIfLater(when, now, tz);
-  return year ? `${label}, ${year}` : label;
-}
-
-function backPhrase(schedules: MarketSchedule[], province: string, now: Date, weekday: number) {
-  const rows = schedules.filter((row) => Number(row.weekday) === weekday);
-  const slot = nextOpenSlot(rows, province, now);
-  if (!slot) return null;
-  const tz = provinceTz(province);
-  const when = civilDateAtOffset(now, slot.offset, tz);
-  const parts = phraseFormat("month-day", tz).formatToParts(when);
-  const month = parts.find((part) => part.type === "month")?.value;
-  const day = parts.find((part) => part.type === "day")?.value;
-  if (!month || !day) return null;
-  const label = formatMonthDay(`${month}-${day}`);
-  const year = yearIfLater(when, now, tz);
-  return year ? `${label}, ${year}` : label;
-}
-
-function sessionOnOffset(schedules: MarketSchedule[], offset: number, province: string, now: Date) {
-  const tz = provinceTz(province);
-  const { weekday } = zonedParts(now, tz);
-  const day = (((weekday + offset) % 7) + 7) % 7;
-  const when = civilDateAtOffset(now, offset, tz);
-  return (
-    schedules.find(
-      (row) => Number(row.weekday) === day && inSeason(when, row.season_start, row.season_end, tz),
-    ) ?? null
-  );
-}
-
-function weekendOffsets(now: Date, tz: string) {
-  const { weekday } = zonedParts(now, tz);
-  if (weekday === 0) return { saturday: -1, sunday: 0 };
-  if (weekday === 6) return { saturday: 0, sunday: 1 };
-  const saturday = 6 - weekday;
-  return { saturday, sunday: saturday + 1 };
-}
-
-function todaySession(schedules: MarketSchedule[], province: string, now: Date) {
-  const tz = provinceTz(province);
-  const { weekday, minutes } = zonedParts(now, tz);
-  const rows = schedules.filter(
-    (row) => Number(row.weekday) === weekday && inSeason(now, row.season_start, row.season_end, tz),
-  );
-  const open = rows.find((row) => minutes >= parseHm(row.opens_at) && minutes <= parseHm(row.closes_at));
-  if (open) return open;
-  const later = rows
-    .filter((row) => parseHm(row.opens_at) > minutes)
-    .sort((a, b) => parseHm(a.opens_at) - parseHm(b.opens_at))[0];
-  if (later) return later;
-  return rows.sort((a, b) => parseHm(b.closes_at) - parseHm(a.closes_at))[0] ?? null;
-}
-
-function seasonEndsToday(row: MarketSchedule, province: string, now: Date) {
-  const end = row.season_end;
-  if (!end || !MONTH_DAY.test(end)) return false;
-  return end === monthDayNow(now, provinceTz(province));
-}
-
-function compareMarkets(a: MergedMarketCard, b: MergedMarketCard) {
-  const logo = Number(!a.logoUrl) - Number(!b.logoUrl);
-  if (logo !== 0) return logo;
-  const rank: Record<MergedChipKind, number> = { open: 0, later: 1, next: 2, done: 3 };
-  const status = rank[a.chipKind] - rank[b.chipKind];
-  if (status !== 0) return status;
-  return a.name.localeCompare(b.name);
-}
-
-function marketCard(
-  market: Market,
-  chip: string,
-  chipKind: MergedChipKind,
-  when: string,
-): MergedMarketCard {
-  return {
-    id: market.id,
-    name: market.name,
-    city: market.city,
-    href: `/markets/${market.slug}`,
-    logoUrl: market.logo_url,
-    lat: market.lat,
-    lng: market.lng,
-    chip,
-    chipKind,
-    when,
-  };
-}
-
-function describeMarket(market: Market, schedules: MarketSchedule[], now: Date): {
-  open: MergedMarketCard | null;
-  later: MergedMarketCard | null;
-  weekend: { card: MergedMarketCard; offset: number } | null;
-} | null {
-  if (!schedules.length) return null;
-  const today = sessionToday(schedules, market.province, now);
-  const tz = provinceTz(market.province);
-  const offsets = weekendOffsets(now, tz);
-  const saturday = sessionOnOffset(schedules, offsets.saturday, market.province, now);
-  const sunday = sessionOnOffset(schedules, offsets.sunday, market.province, now);
-  const row = todaySession(schedules, market.province, now);
-
-  let open: MergedMarketCard | null = null;
-  let later: MergedMarketCard | null = null;
-  if ((today === "open" || today === "later") && row) {
-    const hours = hoursPhrase(row.opens_at, row.closes_at);
-    if (today === "open") {
-      open = marketCard(
-        market,
-        seasonEndsToday(row, market.province, now) ? "Last day" : "Open now",
-        "open",
-        `Today · ${hours}`,
-      );
-    } else {
-      later = marketCard(
-        market,
-        `Opens ${formatTime(row.opens_at)}`,
-        "later",
-        `Today · ${hours}`,
-      );
-    }
-  }
-
-  const candidates = [
-    saturday ? { row: saturday, offset: offsets.saturday, day: WEEKDAYS[6] } : null,
-    sunday ? { row: sunday, offset: offsets.sunday, day: WEEKDAYS[0] } : null,
-  ].flatMap((item) => (item ? [item] : []));
-  const upcoming = candidates
-    .filter((item) => item.offset > 0 || (item.offset === 0 && today !== "done"))
-    .sort((a, b) => a.offset - b.offset)[0];
-  const shown = upcoming ?? [...candidates].sort((a, b) => b.offset - a.offset)[0];
-  let weekend: { card: MergedMarketCard; offset: number } | null = null;
-  if (shown) {
-    const hoursRow = shown.offset === 0 && row ? row : shown.row;
-    const hours = hoursPhrase(hoursRow.opens_at, hoursRow.closes_at);
-    const past = shown.offset < 0 || (shown.offset === 0 && today === "done");
-    const label = shown.offset === 0 ? "Today" : datePhrase(shown.offset, market.province, now);
-    const back = past ? backPhrase(schedules, market.province, now, Number(hoursRow.weekday)) : null;
-    const last = !past && shown.offset === 0 && seasonEndsToday(hoursRow, market.province, now);
-    const when = past
-      ? back
-        ? `${hours}, back ${back}`
-        : `${hours}, last one this season`
-      : shown.offset === 0
-        ? last
-          ? `Today, last day · ${hours}`
-          : `Today · ${hours}`
-        : `${label} · ${hours}`;
-    const chipKind: MergedChipKind = past
-      ? "done"
-      : shown.offset === 0 && today === "open"
-        ? "open"
-        : shown.offset === 0 && today === "later"
-          ? "later"
-          : "next";
-    weekend = {
-      offset: shown.offset,
-      card: marketCard(market, shown.day, chipKind, when),
-    };
-  }
-
-  if (!open && !later && !weekend) return null;
-  return { open, later, weekend };
-}
-
-function describeNear(market: Market, schedules: MarketSchedule[], now: Date): MergedMarketCard | null {
-  if (market.lat == null || market.lng == null || !schedules.length) return null;
-  const slot = nextOpenSlot(schedules, market.province, now);
-  if (!slot) return null;
-  const hours = hoursPhrase(slot.opensAt, slot.closesAt);
-  if (slot.waitMinutes === 0) {
-    const row = todaySession(schedules, market.province, now);
-    const last = row != null && seasonEndsToday(row, market.province, now);
-    return marketCard(market, last ? "Last day" : "Open now", "open", `Today · ${hours}`);
-  }
-  if (slot.offset === 0) {
-    return marketCard(market, `Opens ${formatTime(slot.opensAt)}`, "later", `Today · ${hours}`);
-  }
-  const label = datePhrase(slot.offset, market.province, now);
-  return marketCard(market, WEEKDAYS[slot.weekday] ?? label, "next", `${label} · ${hours}`);
-}
-
-function stallSchedules(stall: StallRef, schedules: MarketSchedule[]) {
-  if (!stall.days.length) return [];
-  const days = new Set(stall.days);
-  return schedules.filter((row) => days.has(Number(row.weekday)));
-}
-
-function pickVisit(
-  stalls: StallRef[],
-  marketsById: Map<string, Market>,
-  schedulesByMarket: Map<string, MarketSchedule[]>,
-  now: Date,
-): Visit | null {
-  let best: Visit | null = null;
-  for (const stall of stalls) {
-    const market = marketsById.get(stall.market_id);
-    if (!market) continue;
-    const schedules = stallSchedules(stall, schedulesByMarket.get(market.id) ?? []);
-    const slot = nextOpenSlot(schedules, market.province, now);
-    if (!slot) continue;
-    if (!best || slot.waitMinutes < best.slot.waitMinutes) {
-      best = { market, stall, schedules, slot };
-    }
-  }
-  return best;
-}
-
-function visitWhen(visit: Visit, now: Date) {
-  const { slot, schedules, market } = visit;
-  const hours = hoursPhrase(slot.opensAt, slot.closesAt);
-  if (slot.waitMinutes === 0) {
-    const openRow = todaySession(schedules, market.province, now);
-    const last = openRow != null && seasonEndsToday(openRow, market.province, now);
-    return {
-      chip: last ? "Last day" : "Open today",
-      chipKind: "open" as const,
-      when: `Today · ${hours}`,
-    };
-  }
-  if (slot.offset === 0) {
-    return {
-      chip: `Opens ${formatTime(slot.opensAt)}`,
-      chipKind: "later" as const,
-      when: `Today · ${hours}`,
-    };
-  }
-  const label = datePhrase(slot.offset, market.province, now);
-  return { chip: "Next market day", chipKind: "next" as const, when: `${label} · ${hours}` };
-}
-
-function visitWhere(visit: Visit, now: Date) {
-  const { slot, market, schedules } = visit;
-  if (slot.waitMinutes === 0) {
-    const row = todaySession(schedules, market.province, now);
-    if (row && seasonEndsToday(row, market.province, now)) return `${market.name} · Today, last day`;
-    return `${market.name} · Today`;
-  }
-  if (slot.offset === 0) return `${market.name} · Today, opens ${formatTime(slot.opensAt)}`;
-  return `${market.name} · Next: ${datePhrase(slot.offset, market.province, now)}`;
-}
-
-function todayLabel(now: Date) {
-  const parts = phraseFormat("today", LAUNCH_TZ).formatToParts(now);
-  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
-  const month = parts.find((part) => part.type === "month")?.value ?? "";
-  const day = parts.find((part) => part.type === "day")?.value ?? "";
-  return `${weekday}, ${month} ${day}`;
-}
-
 function cardSalesOpen() {
   return VENDOR_SALES_OPEN && stripeChargesConfigured();
 }
@@ -555,7 +246,12 @@ function offerForMenu(
 }
 
 function torontoYmd(now: Date) {
-  const parts = phraseFormat("ymd", LAUNCH_TZ).formatToParts(now);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: LAUNCH_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
   const year = parts.find((part) => part.type === "year")?.value ?? "2026";
   const month = parts.find((part) => part.type === "month")?.value ?? "01";
   const day = parts.find((part) => part.type === "day")?.value ?? "01";
@@ -1091,24 +787,6 @@ function assembleHome(
   }
   const marketsById = new Map(hours.markets.map((market) => [market.id, market]));
 
-  const open: MergedMarketCard[] = [];
-  const later: MergedMarketCard[] = [];
-  const weekendRanked: Array<{ card: MergedMarketCard; offset: number }> = [];
-  const near: MergedMarketCard[] = [];
-  for (const market of hours.markets) {
-    const marketSchedules = schedulesByMarket.get(market.id) ?? [];
-    const described = describeMarket(market, marketSchedules, now);
-    if (described?.open) open.push(described.open);
-    if (described?.later) later.push(described.later);
-    if (described?.weekend) weekendRanked.push(described.weekend);
-    const nearby = describeNear(market, marketSchedules, now);
-    if (nearby) near.push(nearby);
-  }
-  open.sort(compareMarkets);
-  later.sort(compareMarkets);
-  weekendRanked.sort((a, b) => a.offset - b.offset || a.card.name.localeCompare(b.card.name));
-  const weekend = weekendRanked.map((item) => item.card);
-
   const vendorById = new Map(slice.vendors.map((vendor) => [vendor.id, vendor]));
   const vendorBySlug = new Map(slice.vendors.map((vendor) => [vendor.slug, vendor]));
   const menusByVendor = new Map<string, MenuRow[]>();
@@ -1125,12 +803,15 @@ function assembleHome(
   }
 
   const products: MergedProductCard[] = [];
+  const clockProducts: HomeClockSource["products"] = [];
   for (const pick of PRODUCT_PICKS) {
     const vendor = vendorBySlug.get(pick.vendorSlug);
     if (!vendor) continue;
     const menu = findMenu(menusByVendor.get(vendor.id) ?? [], pick.names);
     if (!menu?.image_url) continue;
-    const visit = pickVisit(stallsByVendor.get(vendor.id) ?? [], marketsById, schedulesByMarket, now);
+    const stalls = stallsByVendor.get(vendor.id) ?? [];
+    clockProducts.push({ stalls });
+    const visit = pickVisit(stalls, marketsById, schedulesByMarket, now);
     const when = visit
       ? visitWhen(visit, now)
       : { chip: "See hours", chipKind: "next" as const, when: "See the vendor's markets" };
@@ -1152,6 +833,7 @@ function assembleHome(
   }
 
   const featured: MergedVendorCard[] = [];
+  const clockVendors: HomeClockSource["vendors"] = [];
   for (const row of slice.featured) {
     if (featured.length >= FEATURED_COUNT) break;
     const vendor = vendorById.get(row.vendorId);
@@ -1169,7 +851,9 @@ function assembleHome(
       ];
     });
     if (highlights.length < 2) continue;
-    const visit = pickVisit(stallsByVendor.get(vendor.id) ?? [], marketsById, schedulesByMarket, now);
+    const stalls = stallsByVendor.get(vendor.id) ?? [];
+    clockVendors.push({ stalls });
+    const visit = pickVisit(stalls, marketsById, schedulesByMarket, now);
     const rating =
       vendor.ratingAvg != null && Number.isFinite(vendor.ratingAvg) ? vendor.ratingAvg.toFixed(1) : null;
     featured.push({
@@ -1221,7 +905,6 @@ function assembleHome(
 
   return {
     census: { markets: census.markets, vendors: census.vendors, menus: census.menus },
-    todayLabel: todayLabel(now),
     popular: [...POPULAR],
     hero: {
       vegetables: {
@@ -1230,13 +913,6 @@ function assembleHome(
         alt: vegetables?.alt ?? "Vegetables at a market stall",
       },
       plates: plates.length ? plates : platesFromProducts(products, now),
-    },
-    markets: {
-      counts: { open: open.length, later: later.length, weekend: weekend.length },
-      open,
-      later,
-      weekend,
-      near,
     },
     products,
     aisles: AISLES.map((aisle) => {
@@ -1251,6 +927,29 @@ function assembleHome(
     }),
     vendors: featured,
     cities,
+    clock: {
+      markets: hours.markets.map((market) => ({
+        id: market.id,
+        name: market.name,
+        slug: market.slug,
+        city: market.city,
+        province: market.province,
+        lat: market.lat,
+        lng: market.lng,
+        logo_url: market.logo_url,
+      })),
+      schedules: hours.schedules.map((row) => ({
+        market_id: row.market_id,
+        weekday: row.weekday,
+        opens_at: row.opens_at,
+        closes_at: row.closes_at,
+        season_start: row.season_start,
+        season_end: row.season_end,
+      })),
+      products: clockProducts,
+      vendors: clockVendors,
+    },
+    renderedAt: now.getTime(),
   };
 }
 

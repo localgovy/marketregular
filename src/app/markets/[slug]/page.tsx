@@ -3,7 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { MarketProfileMock } from "@/components/market-profile";
 import { loadMarketProfilePreview } from "@/lib/market-profile";
 import { JsonLd } from "@/components/json-ld";
-import { requireBuildSnapshot } from "@/lib/data/build-snapshot";
+import { isProductionBuild, listingBuildSlugs } from "@/lib/data/build-snapshot";
 import { getMarketBySlug, listMarkets } from "@/lib/data/catalog";
 import { retiredMarketTarget } from "@/lib/data/retired-listings";
 import { listingQualifier, seasonAliasTarget } from "@/lib/listing-siblings";
@@ -21,7 +21,10 @@ export const dynamic = "force-static";
 export const dynamicParams = false;
 
 export async function generateStaticParams() {
-  await requireBuildSnapshot();
+  if (isProductionBuild()) {
+    const slugs = await listingBuildSlugs("market");
+    return slugs.map((slug) => ({ slug }));
+  }
   const markets = await listMarkets();
   return markets.map((market) => ({ slug: market.slug }));
 }

@@ -1,15 +1,8 @@
 import "server-only";
 
 import { cache } from "react";
-import { isProductionBuild, requireBuildSnapshot } from "@/lib/data/build-snapshot";
-import { getListingContact, getMarketBySlug } from "@/lib/data/catalog";
-import { chunkIds, ID_IN_CHUNK } from "@/lib/data/id-chunks";
-import {
-  MENU_PUBLIC_FLAT,
-  MENU_PUBLIC_PHOTO,
-  stripContainsAlcohol,
-  stripMenuCategory,
-} from "@/lib/data/published-menu-select";
+import { buildRosterMenus, isProductionBuild } from "@/lib/data/build-snapshot";
+import { cachedMenusForVendors, getListingContact, getMarketBySlug } from "@/lib/data/catalog";
 import { FIND_AREAS, sortTagsForDisplay } from "@/lib/find-paths";
 import { toGeoMarket, type GeoMarket } from "@/lib/geo";
 import { PRODUCT_TAGS, WEEKDAYS } from "@/lib/constants";
@@ -23,8 +16,7 @@ import {
   siblingSlugs,
 } from "@/lib/listing-siblings";
 import type { MapMarket } from "@/lib/directory-page";
-import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
-import { publishedMenuSelectMissingSections } from "@/lib/menu-sections";
+import { menuItemPhotoUrl } from "@/lib/menu-item-photo-url";
 import { menuCategoryLabel } from "@/lib/product-categories";
 import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
@@ -146,62 +138,17 @@ export type MarketProfilePreview = {
   nowMs: number;
 };
 
-function narrowerMenuColumns(columns: string, error: { message?: string; code?: string }) {
-  if (columns.includes("image_url") && publishedMenuSelectMissingPhoto(error)) {
-    return columns.replace(", image_url", "");
-  }
-  if (publishedMenuSelectMissingSections(error)) return MENU_PUBLIC_FLAT;
-  const message = (error.message ?? "").toLowerCase();
-  if (message.includes("contains_alcohol")) return stripContainsAlcohol(columns);
-  if (message.includes("product_category") || message.includes("product_slug")) {
-    return stripMenuCategory(columns);
-  }
-  return null;
-}
-
 async function menusForRoster(ids: string[]): Promise<MenuItem[]> {
   if (!ids.length) return [];
   if (isProductionBuild()) {
-    const snap = await requireBuildSnapshot();
-    if (snap) return ids.flatMap((id) => snap.menusForVendor(id));
+    const baked = buildRosterMenus(ids);
+    if (baked) return baked;
   }
-  const supabase = createServiceClient();
-  if (!supabase) {
+  if (!createServiceClient()) {
     const { menusFor } = await import("@/data/directory");
     return ids.flatMap((id) => menusFor(id));
   }
-
-  let columns: string = MENU_PUBLIC_PHOTO;
-  const rows: MenuItem[] = [];
-  for (const slice of chunkIds(ids, ID_IN_CHUNK)) {
-    for (let from = 0; from < 20_000; from += 1000) {
-      let result = await supabase
-        .from("published_menus")
-        .select(columns)
-        .in("vendor_id", slice)
-        .range(from, from + 999);
-      const narrower = result.error ? narrowerMenuColumns(columns, result.error) : null;
-      if (result.error && narrower && narrower !== columns) {
-        columns = narrower;
-        result = await supabase
-          .from("published_menus")
-          .select(columns)
-          .in("vendor_id", slice)
-          .range(from, from + 999);
-      }
-      if (result.error) return [];
-      const batch = (result.data ?? []) as unknown as MenuItem[];
-      rows.push(...batch);
-      if (batch.length < 1000) break;
-    }
-  }
-
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    if (!row?.id || seen.has(row.id)) return false;
-    seen.add(row.id);
-    return true;
-  });
+  return cachedMenusForVendors(ids);
 }
 
 function menuLines(

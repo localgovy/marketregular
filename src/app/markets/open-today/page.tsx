@@ -19,7 +19,7 @@ import { zonedParts } from "@/lib/schedule";
 import { breadcrumbJsonLd, itemListJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
 
 /** Which weekday it is can wait an hour. Open, later, and closed follow the browser clock. */
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export const metadata: Metadata = pageMeta({
   title: copyText(siteCopy["/markets/open-today"].title),

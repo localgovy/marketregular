@@ -1,11 +1,17 @@
 import { unstable_cache } from "next/cache";
+import { connection } from "next/server";
 import { getVendorBySlug } from "@/lib/data/catalog";
 import { DIRECTORY_TAG } from "@/lib/directory-cache";
 import { LAUNCH_CITY } from "@/lib/launch";
 import { sellsLine } from "@/lib/listing-copy";
 import { OG_CONTENT_TYPE, OG_SIZE, ogCard } from "@/lib/og-card";
 
-/** One card a day. Sharing a stall does not render it again on every crawl. */
+/**
+ * Drawn when a share crawler asks, then kept for a day.
+ * A static image here would be painted once per stall during the build.
+ * `connection()` is the request-time API that keeps this off the prerender.
+ */
+export const dynamic = "force-dynamic";
 export const revalidate = 86400;
 
 export const size = OG_SIZE;
@@ -39,19 +45,34 @@ const loadVendorOg = unstable_cache(
   { revalidate: 86400, tags: [DIRECTORY_TAG] },
 );
 
+const loadVendorOgPng = unstable_cache(
+  async (slug: string) => {
+    const card = await loadVendorOg(slug);
+    const image = await ogCard(
+      card ?? {
+        kicker: `${LAUNCH_CITY} market vendors`,
+        title: "Vendor",
+        lines: [],
+      },
+    );
+    return Buffer.from(await image.arrayBuffer()).toString("base64");
+  },
+  ["vendor-og-png-v1"],
+  { revalidate: 86400, tags: [DIRECTORY_TAG] },
+);
+
 export default async function VendorOgImage({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await connection();
   const { slug } = await params;
-  const card = await loadVendorOg(slug);
-  if (!card) {
-    return await ogCard({
-      kicker: `${LAUNCH_CITY} market vendors`,
-      title: "Vendor",
-      lines: [],
-    });
-  }
-  return await ogCard(card);
+  const png = await loadVendorOgPng(slug);
+  return new Response(Buffer.from(png, "base64"), {
+    headers: {
+      "content-type": OG_CONTENT_TYPE,
+      "cache-control": "public, max-age=86400",
+    },
+  });
 }

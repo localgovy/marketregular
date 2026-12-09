@@ -5,7 +5,7 @@ import { productsBrowsePath, type CatalogueSort } from "@/lib/product-browse-hre
 import { BREAKFAST_ID, parseAisle } from "@/lib/product-catalogue";
 
 /** Same hourly catalogue as /products. Next.js requires the number to be a literal. */
-export const revalidate = 3600;
+export const revalidate = 86400;
 export const dynamicParams = false;
 
 export function generateStaticParams() {

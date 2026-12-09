@@ -16,9 +16,9 @@ export const PUBLISHED_ROWS_REVALIDATE_SECONDS = 24 * 60 * 60;
 
 /**
  * Cached directory pages. Open-now is computed in the browser, so the HTML
- * refreshes hourly with the published rows instead of every couple of minutes.
+ * refreshes daily with the published rows. Edits drop the directory tag at once.
  */
-export const DIRECTORY_REVALIDATE_SECONDS = 60 * 60;
+export const DIRECTORY_REVALIDATE_SECONDS = 24 * 60 * 60;
 
 /**
  * Next refuses to store one data-cache entry over 2MB.

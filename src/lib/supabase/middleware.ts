@@ -1,5 +1,6 @@
 import { loadMyProfile } from "@/lib/my-profile";
 import { cookieLooksLikeSupabaseAuth } from "@/lib/supabase/auth-cookie";
+import { SIGNED_IN_HINT } from "@/lib/signed-in-hint";
 import { supabaseAnonKey, supabaseCookieOptions, supabaseUrl } from "@/lib/supabase/env";
 import { needsOnboarding, onboardingExemptPath, onboardingHref, skipsShopperOnboarding } from "@/lib/onboarding";
 import { mustSetPassword, passwordChangeAllowed } from "@/lib/password-gate";
@@ -37,8 +38,14 @@ export async function updateSession(request: NextRequest) {
     .some((cookie) => cookieLooksLikeSupabaseAuth(cookie.name));
 
   if (!hasAuthCookie) {
+    if (request.cookies.get(SIGNED_IN_HINT)) {
+      supabaseResponse.cookies.set(SIGNED_IN_HINT, "", {
+        ...supabaseCookieOptions(),
+        maxAge: 0,
+      });
+    }
     if (!navigation || (!needsAuth && path !== "/onboarding")) return supabaseResponse;
-    return loginRedirect(request);
+    return copyCookies(supabaseResponse, loginRedirect(request));
   }
 
   const supabase = createServerClient(url, key, {
@@ -62,6 +69,20 @@ export async function updateSession(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (user && request.cookies.get(SIGNED_IN_HINT)?.value !== "1") {
+    supabaseResponse.cookies.set(SIGNED_IN_HINT, "1", {
+      ...supabaseCookieOptions(),
+      httpOnly: false,
+      maxAge: 60 * 60 * 24 * 400,
+    });
+  }
+  if (!user && request.cookies.get(SIGNED_IN_HINT)) {
+    supabaseResponse.cookies.set(SIGNED_IN_HINT, "", {
+      ...supabaseCookieOptions(),
+      maxAge: 0,
+    });
+  }
 
   if (user && mustSetPassword(user.app_metadata) && !passwordChangeAllowed(path)) {
     const next = navigation ? `${path}${request.nextUrl.search}` : "/account";

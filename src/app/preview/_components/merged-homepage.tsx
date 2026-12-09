@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { homeClockView } from "@/app/preview/_lib/merged-home-clock";
 import type {
   MergedChipKind,
   MergedHeroPlate,
   MergedHomeData,
   MergedMarketCard,
 } from "@/app/preview/_lib/merged-home-data";
+import { useNow } from "@/lib/use-now";
 import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/components/marks";
 import { SaleOfferLink } from "@/components/sale-offer-link";
 import { HomeSignupCard } from "@/components/home-signup-card";
@@ -224,12 +226,24 @@ function kmBetween(origin: { lat: number; lng: number }, card: MergedMarketCard)
 export function MergedHomepage({
   data,
   mockChrome = false,
-  signedIn = false,
+  signedIn,
 }: {
   data: MergedHomeData;
   mockChrome?: boolean;
+  /** Set for a preview. Omit on the public homepage so the hint cookie can choose. */
   signedIn?: boolean;
 }) {
+  const nowMs = useNow(data.renderedAt);
+  const live = useMemo(() => homeClockView(new Date(nowMs), data.clock), [data.clock, nowMs]);
+  const markets = live.markets;
+  const products = data.products.map((product, index) => ({
+    ...product,
+    ...(live.products[index] ?? {}),
+  }));
+  const vendors = data.vendors.map((vendor, index) => ({
+    ...vendor,
+    where: live.vendors[index] ?? vendor.where,
+  }));
   const searchId = useId();
   const railRef = useRef<HTMLUListElement>(null);
   const nearRequest = useRef(0);
@@ -242,15 +256,15 @@ export function MergedHomepage({
 
   const marketCards = useMemo(() => {
     const cap = 10;
-    if (tab === "open") return data.markets.open.slice(0, cap);
-    if (tab === "later") return data.markets.later.slice(0, cap);
+    if (tab === "open") return markets.open.slice(0, cap);
+    if (tab === "later") return markets.later.slice(0, cap);
     if (tab === "near" && origin) {
-      return [...data.markets.near]
+      return [...markets.near]
         .sort((a, b) => kmBetween(origin, a) - kmBetween(origin, b))
         .slice(0, cap);
     }
-    return weekendSample(data.markets.weekend, cap);
-  }, [data.markets, origin, tab]);
+    return weekendSample(markets.weekend, cap);
+  }, [markets, origin, tab]);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -266,7 +280,7 @@ export function MergedHomepage({
       rail.removeEventListener("scroll", sync);
       window.removeEventListener("resize", sync);
     };
-  }, [data.products.length]);
+  }, [products.length]);
 
   function scrollRail(direction: number) {
     const rail = railRef.current;
@@ -497,9 +511,9 @@ export function MergedHomepage({
             <div role="group" aria-label="Filter markets" className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
               {(
                 [
-                  ["open", "Open now", data.markets.counts.open],
-                  ["later", "Later today", data.markets.counts.later],
-                  ["weekend", "This weekend", data.markets.counts.weekend],
+                  ["open", "Open now", markets.counts.open],
+                  ["later", "Later today", markets.counts.later],
+                  ["weekend", "This weekend", markets.counts.weekend],
                 ] as const
               ).map(([id, label, count]) => {
                 const selected = tab === id;
@@ -608,7 +622,7 @@ export function MergedHomepage({
               <h2 id="products-title">Find it at the stalls</h2>
             </div>
             <div
-              className={cn("hidden gap-1.5", data.products.length > 0 && "min-[900px]:flex")}
+              className={cn("hidden gap-1.5", products.length > 0 && "min-[900px]:flex")}
               aria-label="Scroll products"
             >
               <button
@@ -631,13 +645,13 @@ export function MergedHomepage({
               </button>
             </div>
           </div>
-          {data.products.length ? (
+          {products.length ? (
             <ul
               ref={railRef}
               aria-label="Products at local market stalls"
               className="grid snap-x snap-mandatory grid-flow-col auto-cols-[minmax(222px,68%)] gap-2.5 overflow-x-auto pb-3.5 min-[900px]:auto-cols-[calc((100%-40px)/5)]"
             >
-              {data.products.map((product) => (
+              {products.map((product) => (
                 <li
                   key={`${product.href}-${product.name}`}
                   className="flex snap-start flex-col rounded-sm border border-border bg-card"
@@ -756,7 +770,11 @@ export function MergedHomepage({
                 ))}
               </ol>
             </div>
-            <HomeSignupCard signedIn={signedIn} />
+            <SignedInSlot
+              signedIn={signedIn}
+              guest={<HomeSignupCard signedIn={false} />}
+              member={<HomeSignupCard signedIn />}
+            />
           </div>
         </section>
 
@@ -802,9 +820,9 @@ export function MergedHomepage({
               Browse all markets and vendors
             </Link>
           </div>
-          {data.vendors.length ? (
+          {vendors.length ? (
             <ul className="grid snap-x snap-mandatory grid-flow-col auto-cols-[minmax(272px,86%)] gap-2.5 overflow-x-auto pb-3 min-[900px]:grid-flow-row min-[900px]:auto-cols-auto min-[900px]:grid-cols-3 min-[900px]:overflow-visible">
-              {data.vendors.map((vendor) => (
+              {vendors.map((vendor) => (
                 <li
                   key={vendor.href}
                   className="flex snap-start flex-col gap-2.5 rounded-sm border border-border border-t-[3px] border-t-primary bg-card p-3"
@@ -946,26 +964,41 @@ export function MergedHomepage({
           </div>
           <div className="flex flex-col gap-2.5 rounded-sm border border-dashed border-[#cfc6b6] bg-card p-4 min-[900px]:p-6">
             <p className="text-sm font-medium text-stamp">For shoppers</p>
-            <h2>{signedIn ? "You're signed in." : "Create an account."}</h2>
-            <p className="max-w-[48ch] text-[#38342f]">
-              Save markets and come back to them on any browser.
-            </p>
+            <SignedInSlot
+              signedIn={signedIn}
+              guest={
+                <>
+                  <h2>Create an account.</h2>
+                  <p className="max-w-[48ch] text-[#38342f]">Save markets and come back to them on any browser.</p>
+                </>
+              }
+              member={
+                <>
+                  <h2>You&apos;re signed in.</h2>
+                  <p className="max-w-[48ch] text-[#38342f]">Save markets and come back to them on any browser.</p>
+                </>
+              }
+            />
             <div className="mt-auto flex flex-wrap gap-2 pt-1">
-              {signedIn ? (
-                <Link
-                  href="/saved"
-                  className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
-                >
-                  See what you saved
-                </Link>
-              ) : (
-                <a
-                  href="#pickup"
-                  className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
-                >
-                  Create an account
-                </a>
-              )}
+              <SignedInSlot
+                signedIn={signedIn}
+                guest={
+                  <a
+                    href="#pickup"
+                    className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
+                  >
+                    Create an account
+                  </a>
+                }
+                member={
+                  <Link
+                    href="/saved"
+                    className="inline-flex min-h-10 items-center justify-center rounded-sm bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-[#2f554a]"
+                  >
+                    See what you saved
+                  </Link>
+                }
+              />
             </div>
           </div>
         </section>
@@ -991,5 +1024,24 @@ export function MergedHomepage({
       </footer>
       ) : null}
     </div>
+  );
+}
+
+function SignedInSlot({
+  signedIn,
+  guest,
+  member,
+}: {
+  signedIn?: boolean;
+  guest: ReactNode;
+  member: ReactNode;
+}) {
+  if (signedIn === true) return member;
+  if (signedIn === false) return guest;
+  return (
+    <>
+      <div className="mr-home-guest">{guest}</div>
+      <div className="mr-home-member">{member}</div>
+    </>
   );
 }

@@ -1,9 +1,12 @@
 import "server-only";
 
-import { open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pickApplyHref } from "@/lib/listing-audience";
+import { torontoDate } from "@/lib/selling";
 import { groupVendorHalls } from "@/lib/vendor-halls";
+import { publishesVendorRoster } from "@/lib/vendor-roster";
 import { publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
 import { publishedMenuSelectMissingSections } from "@/lib/menu-sections";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -14,6 +17,7 @@ import {
   MARKET_POST_CAP,
   postsWithinCaps,
   reviewsWithinCaps,
+  selectChunkedListingReviews,
   VENDOR_POST_CAP,
   type FindAssignmentPick,
   type FindMenuPick,
@@ -149,8 +153,12 @@ export function registerBuildDirectoryLoader(load: () => Promise<BuildDirectoryR
   directoryLoader = load;
 }
 
-function snapshotToken() {
+export function buildSnapshotToken() {
   return process.env.VERCEL_DEPLOYMENT_ID || `local:${process.ppid}`;
+}
+
+function snapshotToken() {
+  return buildSnapshotToken();
 }
 
 function existsError(error: unknown) {
@@ -210,7 +218,7 @@ async function loadSnapshot(): Promise<BuildSnapshot> {
   const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
     const cached = await readSnapshot(token);
-    if (cached) return indexSnapshot(cached);
+    if (cached) return finishSnapshot(cached);
     const lock = await acquireLock(token);
     if (!lock) {
       await sleep(POLL_MS);
@@ -218,10 +226,10 @@ async function loadSnapshot(): Promise<BuildSnapshot> {
     }
     try {
       const raced = await readSnapshot(token);
-      if (raced) return indexSnapshot(raced);
+      if (raced) return finishSnapshot(raced);
       const file = await fetchSnapshot(token);
       await writeSnapshot(file);
-      return indexSnapshot(file);
+      return finishSnapshot(file);
     } finally {
       await lock.close().catch(() => undefined);
       await unlink(lockPath).catch(() => undefined);
@@ -714,6 +722,354 @@ function indexSnapshot(file: SnapshotFile): BuildSnapshot {
       };
     },
   };
+}
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const sliceRoot = path.join(os.tmpdir(), "marketregular-build-slices-v1");
+
+export type VendorBuildSlice = {
+  version: number;
+  token: string;
+  id: string;
+  slug: string;
+  claimed: boolean;
+  contact: { phone: string | null; email: string | null };
+  vendor: Vendor;
+  menus: MenuItem[];
+  links: StallLink[];
+  markets: Market[];
+  posts: StoredPost[];
+  schedules: MarketSchedule[];
+  reviews: StoredReview[];
+};
+
+export type MarketHallSlice = { vendorId: string; halls: VendorHall[] };
+
+export type MarketBuildSlice = {
+  version: number;
+  token: string;
+  id: string;
+  slug: string;
+  claimed: boolean;
+  contact: { phone: string | null; email: string | null };
+  applyHref: string | null;
+  market: Market;
+  schedules: MarketSchedule[];
+  links: StallLink[];
+  posts: StoredPost[];
+  vendors: Vendor[];
+  reviews: StoredReview[];
+  extraVendors: Vendor[];
+  extraMarkets: Array<{ id: string; name: string; slug: string }>;
+  showRoster: boolean;
+  halls: MarketHallSlice[];
+  menus: MenuItem[];
+};
+
+type SliceManifest = {
+  version: number;
+  token: string;
+  vendors: string[];
+  markets: string[];
+};
+
+let manifestMemory: SliceManifest | null = null;
+const vendorSliceMemory = new Map<string, VendorBuildSlice>();
+const marketSliceMemory = new Map<string, MarketBuildSlice>();
+const claimMemory = new Map<string, boolean>();
+const menuMemory = new Map<string, MenuItem[]>();
+let marketMenusReady = false;
+const applyMemory = new Map<string, string | null>();
+
+async function finishSnapshot(file: SnapshotFile): Promise<BuildSnapshot> {
+  const snap = indexSnapshot(file);
+  await ensureListingSlices(file, snap);
+  return snap;
+}
+
+function slicePath(kind: "vendor" | "market", slug: string) {
+  if (!SLUG.test(slug)) throw new Error(`Listing slug is not a safe file name: ${slug}`);
+  return path.join(sliceRoot, kind, `${slug}.json`);
+}
+
+async function readJsonFile<T>(file: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as T;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function rememberClaim(kind: ListingKind, id: string, claimed: boolean) {
+  claimMemory.set(`${kind}:${id}`, claimed);
+}
+
+function rememberVendorSlice(slice: VendorBuildSlice) {
+  vendorSliceMemory.set(slice.slug, slice);
+  rememberClaim("vendor", slice.id, slice.claimed);
+}
+
+function rememberMarketSlice(slice: MarketBuildSlice) {
+  marketSliceMemory.set(slice.slug, slice);
+  rememberClaim("market", slice.id, slice.claimed);
+  marketMenusReady = true;
+  applyMemory.set(slice.id, slice.applyHref);
+  const seen = new Set<string>();
+  for (const menu of slice.menus) {
+    if (!menu.vendor_id || seen.has(menu.vendor_id)) continue;
+    seen.add(menu.vendor_id);
+    const list = menuMemory.get(menu.vendor_id) ?? [];
+    if (!list.length) menuMemory.set(menu.vendor_id, list);
+  }
+  for (const menu of slice.menus) {
+    const list = menuMemory.get(menu.vendor_id);
+    if (list && !list.some((row) => row.id === menu.id)) list.push(menu);
+  }
+}
+
+async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
+  const current = manifestMemory ?? (await readJsonFile<SliceManifest>(path.join(sliceRoot, "manifest.json")));
+  if (
+    current &&
+    current.version === VERSION &&
+    current.token === file.token &&
+    current.vendors.length === file.vendors.length &&
+    current.markets.length === file.markets.length
+  ) {
+    manifestMemory = current;
+    return;
+  }
+  const applyHrefs = await applyHrefsByMarket();
+  for (const [id, href] of applyHrefs) applyMemory.set(id, href);
+  await rm(sliceRoot, { recursive: true, force: true });
+  await mkdir(path.join(sliceRoot, "vendor"), { recursive: true });
+  await mkdir(path.join(sliceRoot, "market"), { recursive: true });
+  const jobs: { file: string; body: string }[] = [];
+  const vendorSlugs: string[] = [];
+  for (const vendor of file.vendors) {
+    if (!SLUG.test(vendor.slug)) throw new Error(`Listing slug is not a safe file name: ${vendor.slug}`);
+    const slice = vendorSlice(snap, vendor.slug, file.token);
+    if (!slice) continue;
+    vendorSlugs.push(vendor.slug);
+    jobs.push({ file: slicePath("vendor", vendor.slug), body: JSON.stringify(slice) });
+  }
+  const marketSlugs: string[] = [];
+  for (const market of file.markets) {
+    if (!SLUG.test(market.slug)) throw new Error(`Listing slug is not a safe file name: ${market.slug}`);
+    const slice = marketSlice(snap, market.slug, file.token, applyHrefs.get(market.id) ?? null);
+    if (!slice) continue;
+    marketSlugs.push(market.slug);
+    jobs.push({ file: slicePath("market", market.slug), body: JSON.stringify(slice) });
+  }
+  for (let index = 0; index < jobs.length; index += 80) {
+    await Promise.all(jobs.slice(index, index + 80).map((job) => writeFile(job.file, job.body)));
+  }
+  const manifest: SliceManifest = {
+    version: VERSION,
+    token: file.token,
+    vendors: vendorSlugs,
+    markets: marketSlugs,
+  };
+  await writeFile(path.join(sliceRoot, "manifest.json"), JSON.stringify(manifest));
+  manifestMemory = manifest;
+}
+
+function vendorSlice(snap: BuildSnapshot, slug: string, token: string): VendorBuildSlice | null {
+  const vendor = snap.vendorBySlug(slug);
+  if (!vendor) return null;
+  const links = snap.linksForVendor(vendor.id);
+  const marketIds = [...new Set(links.map((link) => link.market_id))];
+  const markets = marketIds.flatMap((id) => {
+    const market = snap.marketById(id);
+    return market && market.status === "published" ? [market] : [];
+  });
+  return {
+    version: VERSION,
+    token,
+    id: vendor.id,
+    slug,
+    claimed: snap.isClaimed("vendor", vendor.id),
+    contact: snap.contact("vendor", slug),
+    vendor,
+    menus: snap.menusForVendor(vendor.id),
+    links,
+    markets,
+    posts: snap.postsForMarkets(marketIds, VENDOR_POST_CAP).map((post) => ({
+      ...post,
+      profiles: post.profiles ? { display_name: post.profiles.display_name, avatar_url: null } : null,
+    })),
+    schedules: markets.flatMap((market) => snap.schedulesFor(market.id)),
+    reviews: snap.reviewsForVendor(vendor.id),
+  };
+}
+
+function marketSlice(
+  snap: BuildSnapshot,
+  slug: string,
+  token: string,
+  applyHref: string | null,
+): MarketBuildSlice | null {
+  const market = snap.marketBySlug(slug);
+  if (!market) return null;
+  const links = snap.linksForMarket(market.id);
+  const vendorIdList = links.map((link) => link.vendor_id);
+  const showRoster = publishesVendorRoster(market.slug);
+  const reviews = selectChunkedListingReviews(
+    snap.reviewPool(market.id, vendorIdList),
+    market.id,
+    vendorIdList,
+  );
+  const vendors: Vendor[] = [];
+  if (showRoster) {
+    for (const id of vendorIdList) {
+      const vendor = snap.vendorById(id);
+      if (vendor) vendors.push(vendor);
+    }
+  }
+  const extraVendors: Vendor[] = [];
+  const seenVendors = new Set(vendors.map((vendor) => vendor.id));
+  for (const review of reviews) {
+    if (!review.vendor_id || seenVendors.has(review.vendor_id)) continue;
+    const named = snap.vendorById(review.vendor_id);
+    if (!named) continue;
+    seenVendors.add(named.id);
+    extraVendors.push(named);
+  }
+  const extraMarkets: Array<{ id: string; name: string; slug: string }> = [];
+  const seenMarkets = new Set<string>([market.id]);
+  for (const review of reviews) {
+    if (!review.market_id || seenMarkets.has(review.market_id)) continue;
+    const named = snap.marketById(review.market_id);
+    if (!named) continue;
+    seenMarkets.add(named.id);
+    extraMarkets.push({ id: named.id, name: named.name, slug: named.slug });
+  }
+  const hallsMap = showRoster ? snap.hallsFor(vendorIdList) : new Map<string, VendorHall[]>();
+  const menus = vendorIdList.flatMap((id) => snap.menusForVendor(id));
+  return {
+    version: VERSION,
+    token,
+    id: market.id,
+    slug,
+    claimed: snap.isClaimed("market", market.id),
+    contact: snap.contact("market", slug),
+    applyHref,
+    market,
+    schedules: snap.schedulesFor(market.id),
+    links,
+    posts: snap.postsForMarket(market.id, MARKET_POST_CAP),
+    vendors,
+    reviews,
+    extraVendors,
+    extraMarkets,
+    showRoster,
+    halls: [...hallsMap.entries()].map(([vendorId, halls]) => ({ vendorId, halls })),
+    menus,
+  };
+}
+
+async function applyHrefsByMarket() {
+  const hrefs = new Map<string, string | null>();
+  const service = createServiceClient();
+  if (!service) return hrefs;
+  const today = torontoDate();
+  const grouped = new Map<string, { apply_url?: unknown; closes_on?: unknown }[]>();
+  for (let from = 0; from < 20_000; from += PAGE) {
+    const { data, error } = await service
+      .from("market_opportunities")
+      .select("market_id, apply_url, closes_on")
+      .eq("status", "open")
+      .order("market_id")
+      .range(from, from + PAGE - 1);
+    if (error || !data?.length) break;
+    for (const row of data) {
+      if (typeof row.market_id !== "string") continue;
+      const list = grouped.get(row.market_id) ?? [];
+      list.push({ apply_url: row.apply_url, closes_on: row.closes_on });
+      grouped.set(row.market_id, list);
+    }
+    if (data.length < PAGE) break;
+  }
+  for (const [id, rows] of grouped) {
+    rows.sort((a, b) => {
+      const left = typeof a.closes_on === "string" ? a.closes_on : "9999-99-99";
+      const right = typeof b.closes_on === "string" ? b.closes_on : "9999-99-99";
+      return left.localeCompare(right);
+    });
+    hrefs.set(id, pickApplyHref(rows, today));
+  }
+  return hrefs;
+}
+
+/** Slug list for prerender. The snapshot and its per-listing files are written once here. */
+export async function listingBuildSlugs(kind: "vendor" | "market"): Promise<string[]> {
+  if (!isProductionBuild()) return [];
+  await ensureBuildSnapshot();
+  const manifest =
+    manifestMemory ?? (await readJsonFile<SliceManifest>(path.join(sliceRoot, "manifest.json")));
+  if (!manifest || manifest.token !== snapshotToken() || manifest.version !== VERSION) {
+    throw new Error("Production build is missing listing slices.");
+  }
+  manifestMemory = manifest;
+  return kind === "vendor" ? manifest.vendors : manifest.markets;
+}
+
+async function readFreshSlice<T extends { version: number; token: string; slug: string }>(
+  kind: "vendor" | "market",
+  slug: string,
+): Promise<T | null> {
+  if (!SLUG.test(slug)) return null;
+  const manifest =
+    manifestMemory ?? (await readJsonFile<SliceManifest>(path.join(sliceRoot, "manifest.json")));
+  if (manifest) manifestMemory = manifest;
+  const listed = kind === "vendor" ? manifest?.vendors : manifest?.markets;
+  const parsed = await readJsonFile<T>(slicePath(kind, slug));
+  if (!parsed) {
+    if (listed?.includes(slug)) throw new Error(`${kind} build slice missing for ${slug}`);
+    return null;
+  }
+  if (parsed.version !== VERSION || parsed.token !== snapshotToken()) {
+    throw new Error(`Stale ${kind} build slice for ${slug}`);
+  }
+  return parsed;
+}
+
+export async function readVendorBuildSlice(slug: string): Promise<VendorBuildSlice | null> {
+  if (!isProductionBuild()) return null;
+  const cached = vendorSliceMemory.get(slug);
+  if (cached) return cached;
+  const slice = await readFreshSlice<VendorBuildSlice>("vendor", slug);
+  if (slice) rememberVendorSlice(slice);
+  return slice;
+}
+
+export async function readMarketBuildSlice(slug: string): Promise<MarketBuildSlice | null> {
+  if (!isProductionBuild()) return null;
+  const cached = marketSliceMemory.get(slug);
+  if (cached) return cached;
+  const slice = await readFreshSlice<MarketBuildSlice>("market", slug);
+  if (slice) rememberMarketSlice(slice);
+  return slice;
+}
+
+export async function readListingBuildClaim(kind: ListingKind, id: string): Promise<boolean> {
+  const remembered = claimMemory.get(`${kind}:${id}`);
+  if (remembered != null) return remembered;
+  if (ready) return ready.isClaimed(kind, id);
+  return false;
+}
+
+/** Menus for the market slice already read on this page. Null until that slice is loaded. */
+export function buildRosterMenus(vendorIds: readonly string[]): MenuItem[] | null {
+  if (!isProductionBuild() || !marketMenusReady) return null;
+  return vendorIds.flatMap((id) => menuMemory.get(id) ?? []);
+}
+
+/** Apply link from the market slice. Undefined until that market's slice is loaded. */
+export function buildApplyHref(marketId: string): string | null | undefined {
+  if (!applyMemory.has(marketId)) return undefined;
+  return applyMemory.get(marketId) ?? null;
 }
 
 function byCreated<T extends { created_at: string; id: string }>(a: T, b: T) {

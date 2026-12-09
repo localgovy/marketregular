@@ -7,18 +7,19 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** Files that must keep the one-read prerender. Deleting one of these sends the build back to a query per listing. */
 const FILE_MARKS = [
   ["next.config.ts", /staticGenerationMaxConcurrency:\s*1/],
-  ["src/app/markets/[slug]/page.tsx", /await requireBuildSnapshot\(\)/],
-  ["src/app/vendors/[slug]/page.tsx", /await requireBuildSnapshot\(\)/],
+  ["src/app/markets/[slug]/page.tsx", /listingBuildSlugs\(/],
+  ["src/app/vendors/[slug]/page.tsx", /listingBuildSlugs\(/],
+  ["src/app/vendors/[slug]/page.tsx", /bakeVendorAtlasSlices\(/],
   ["src/app/preview/home-1/page.tsx", /export const dynamic = "force-dynamic"/],
-  ["src/lib/listing-claimed.ts", /requireBuildSnapshot\(\)/],
+  ["src/lib/listing-claimed.ts", /readListingBuildClaim\(/],
   ["src/lib/data/product-search.ts", /requireBuildSnapshot\(\)/],
 ];
 
-const CATALOG_FUNCTIONS = [
-  "getPublishedDirectory",
-  "getListingContact",
-  "getMarketBySlug",
-  "getVendorBySlug",
+const CATALOG_MARKS = [
+  ["getPublishedDirectory", "requireBuildSnapshot("],
+  ["getListingContact", "readVendorBuildSlice("],
+  ["getMarketBySlug", "readMarketBuildSlice("],
+  ["getVendorBySlug", "readVendorBuildSlice("],
 ];
 
 export function functionBody(source, name) {
@@ -47,9 +48,9 @@ export function buildSnapshotProblemsIn(read) {
     problems.push("src/lib/data/catalog.ts is missing");
     return problems;
   }
-  for (const name of CATALOG_FUNCTIONS) {
+  for (const [name, mark] of CATALOG_MARKS) {
     const body = functionBody(catalog, name);
-    if (!body.includes("requireBuildSnapshot(")) {
+    if (!body.includes(mark)) {
       problems.push(`${name} can prerender by querying Supabase once per listing`);
     }
   }

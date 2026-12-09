@@ -358,6 +358,7 @@ export async function uploadOwnedLogo(formData: FormData): Promise<PortalResult>
   const objectName = `vendors/${id}/${crypto.randomUUID()}.${kind}`;
   const { error: uploadError } = await service.storage.from("listing-marks").upload(objectName, bytes, {
     contentType: LOGO_CONTENT[kind],
+    cacheControl: "31536000",
     upsert: false,
   });
   if (uploadError) return { error: "Could not save that image." };

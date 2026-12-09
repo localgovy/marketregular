@@ -100,7 +100,7 @@ test("the stylesheet is a cached file, not copied into every page", () => {
   assert.equal(config.includes("inlineCss"), false);
 });
 
-test("day routes rebuild hourly and read the clock in the browser", () => {
+test("day routes rebuild daily and read the clock in the browser", () => {
   const files = [
     "../src/app/markets/day/page.tsx",
     "../src/app/markets/day/[day]/page.tsx",
@@ -108,7 +108,7 @@ test("day routes rebuild hourly and read the clock in the browser", () => {
   ];
   for (const file of files) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /export const revalidate = 3600/, file);
+    assert.match(source, /export const revalidate = 86400/, file);
     assert.equal(source.includes("whenWord("), false, file);
     assert.equal(source.includes("revalidate = 900"), false, file);
   }
@@ -138,7 +138,7 @@ test("product browse is cached and product search cannot run for a minute", () =
   );
   const search = readFileSync(new URL("../src/app/products/search/page.tsx", import.meta.url), "utf8");
   assert.equal(browse.includes("searchParams"), false);
-  assert.match(browse, /export const revalidate = 3600/);
+  assert.match(browse, /export const revalidate = 86400/);
   const duration = search.match(/export const maxDuration = (\d+)/);
   assert.ok(duration);
   assert.ok(Number(duration[1]) <= 20);

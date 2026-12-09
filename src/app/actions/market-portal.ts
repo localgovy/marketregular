@@ -319,6 +319,7 @@ async function storeLogo(
   if (!service) return { error: "Could not save that image." as const, service: null, url: null };
   const { error: uploadError } = await service.storage.from("listing-marks").upload(objectName, bytes, {
     contentType: LOGO_CONTENT[kind],
+    cacheControl: "31536000",
     upsert: false,
   });
   if (uploadError) return { error: "Could not save that image." as const, service: null, url: null };

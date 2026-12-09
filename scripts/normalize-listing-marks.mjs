@@ -330,7 +330,7 @@ for (const row of written) {
   const { error } = await supabase.storage.from("listing-marks").upload(row.destPath, buf, {
     upsert: true,
     contentType: row.contentType,
-    cacheControl: "3600",
+    cacheControl: "31536000",
   });
   if (error) throw error;
   const url = publicUrl(row.destPath);

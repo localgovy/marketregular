@@ -19,16 +19,18 @@ import {
 } from "@/lib/directory-cache";
 import {
   isProductionBuild,
+  readMarketBuildSlice,
+  readVendorBuildSlice,
   registerBuildDirectoryLoader,
   requireBuildSnapshot,
   type BuildSnapshot,
+  type MarketBuildSlice,
 } from "@/lib/data/build-snapshot";
 import { selectInChunks } from "@/lib/data/id-chunks";
 import {
   LISTING_REVIEW_CAP,
   MARKET_POST_CAP,
   REVIEW_CHUNK,
-  selectChunkedListingReviews,
   VENDOR_POST_CAP,
 } from "@/lib/data/snapshot-select";
 import {
@@ -549,6 +551,99 @@ const loadCachedStallRows = publishedDirectoryRows<CachedStallRow>({
   headId: (row) => `${row.market_id}:${row.vendors.id}`,
   sort: byStall,
 });
+
+async function fetchPublishedMenuRange(from: number, to: number): Promise<MenuItem[]> {
+  const supabase = requirePublicDb();
+  const columns = await resolvePublishedMenuSelect(supabase);
+  const { data, error } = await supabase
+    .from("published_menus")
+    .select(columns)
+    .order("vendor_id")
+    .order("id")
+    .range(from, to);
+  if (error) directoryFailed(error);
+  return asPublishedMenus(data);
+}
+
+const loadMenuRowManifest = unstable_cache(
+  async () => {
+    const supabase = requirePublicDb();
+    const { count, error } = await supabase
+      .from("published_menus")
+      .select("id", { count: "exact", head: true });
+    if (error || count == null) directoryFailed(error);
+    const sampleTo = Math.min(DIRECTORY_SAMPLE_ROWS, count) - 1;
+    const sample = sampleTo >= 0 ? await fetchPublishedMenuRange(0, sampleTo) : [];
+    return { count, window: windowFromSample(sample) };
+  },
+  ["published-menus-manifest-v1"],
+  PUBLISHED_ROWS_CACHE,
+);
+
+const loadMenuRowRange = unstable_cache(
+  async (from: number, to: number) => {
+    const rows = await fetchPublishedMenuRange(from, to);
+    return budgetRangeResult(rows, from, to);
+  },
+  ["published-menus-range-v1"],
+  PUBLISHED_ROWS_CACHE,
+);
+
+const loadMenuBounds = unstable_cache(
+  async () => {
+    const { count, window } = await loadMenuRowManifest();
+    const bounds: { from: number; to: number; firstVendor: string; lastVendor: string }[] = [];
+    for (const range of rangesForCount(count, window)) {
+      const rows = await loadBudgetedRange(
+        range.from,
+        range.to,
+        (from, to) => loadMenuRowRange(from, to),
+        DIRECTORY_CACHE_BUDGET,
+        "menus",
+      );
+      if (!rows.length) continue;
+      bounds.push({
+        from: range.from,
+        to: range.to,
+        firstVendor: rows[0]?.vendor_id ?? "",
+        lastVendor: rows[rows.length - 1]?.vendor_id ?? "",
+      });
+    }
+    return bounds;
+  },
+  ["published-menus-bounds-v1"],
+  PUBLISHED_ROWS_CACHE,
+);
+
+/** Menus for these stalls from the shared directory ranges, not one query per stall. */
+export async function cachedMenusForVendors(vendorIds: readonly string[]): Promise<MenuItem[]> {
+  const wanted = [...new Set(vendorIds.filter(Boolean))];
+  if (!wanted.length) return [];
+  const wantedSet = new Set(wanted);
+  const bounds = await readWithRetry("published menus", () => loadMenuBounds());
+  const ranges = bounds.filter((bound) =>
+    wanted.some((id) => id >= bound.firstVendor && id <= bound.lastVendor),
+  );
+  const pages = await Promise.all(
+    ranges.map((range) =>
+      loadBudgetedRange(
+        range.from,
+        range.to,
+        (from, to) => loadMenuRowRange(from, to),
+        DIRECTORY_CACHE_BUDGET,
+        "menus",
+      ),
+    ),
+  );
+  const seen = new Set<string>();
+  const rows: MenuItem[] = [];
+  for (const row of pages.flat()) {
+    if (!wantedSet.has(row.vendor_id) || seen.has(row.id)) continue;
+    seen.add(row.id);
+    rows.push(row);
+  }
+  return rows;
+}
 
 const loadCachedSchedules = publishedDirectoryRows<MarketSchedule>({
   name: "schedules",
@@ -1457,76 +1552,18 @@ function mapVendorDetail(input: {
   };
 }
 
-function marketDetailFromSnapshot(snap: BuildSnapshot, slug: string): MarketDetail | null {
-  const market = snap.marketBySlug(slug);
-  if (!market) return null;
-  const links = snap.linksForMarket(market.id);
-  const vendorIdList = links.map((link) => link.vendor_id);
-  const showRoster = publishesVendorRoster(market.slug);
-  const reviews = selectChunkedListingReviews(snap.reviewPool(market.id, vendorIdList), market.id, vendorIdList);
-  const vendors: Vendor[] = [];
-  if (showRoster) {
-    for (const id of vendorIdList) {
-      const vendor = snap.vendorById(id);
-      if (vendor) vendors.push(vendor);
-    }
-  }
-  const extraVendors: Vendor[] = [];
-  const seenVendors = new Set(vendors.map((vendor) => vendor.id));
-  for (const review of reviews) {
-    if (!review.vendor_id || seenVendors.has(review.vendor_id)) continue;
-    const named = snap.vendorById(review.vendor_id);
-    if (!named) continue;
-    seenVendors.add(named.id);
-    extraVendors.push(named);
-  }
-  const extraMarkets: Array<{ id: string; name: string; slug: string }> = [];
-  const seenMarkets = new Set<string>([market.id]);
-  for (const review of reviews) {
-    if (!review.market_id || seenMarkets.has(review.market_id)) continue;
-    const named = snap.marketById(review.market_id);
-    if (!named) continue;
-    seenMarkets.add(named.id);
-    extraMarkets.push(named);
-  }
+function marketDetailFromSlice(slice: MarketBuildSlice): MarketDetail {
   return mapMarketDetail({
-    market,
-    schedules: snap.schedulesFor(market.id),
-    links,
-    posts: snap.postsForMarket(market.id, MARKET_POST_CAP),
-    vendors,
-    hallsMap: showRoster ? snap.hallsFor(vendorIdList) : new Map(),
-    reviews,
-    extraVendors,
-    extraMarkets,
-    showRoster,
-  });
-}
-
-function vendorDetailFromSnapshot(snap: BuildSnapshot, slug: string): VendorDetail | null {
-  const vendor = snap.vendorBySlug(slug);
-  if (!vendor) return null;
-  const links = snap.linksForVendor(vendor.id);
-  const marketIds = [...new Set(links.map((link) => link.market_id))];
-  const markets: Market[] = [];
-  for (const id of marketIds) {
-    const market = snap.marketById(id);
-    if (market && market.status === "published") markets.push(market);
-  }
-  const schedules: MarketSchedule[] = [];
-  for (const market of markets) schedules.push(...snap.schedulesFor(market.id));
-  return mapVendorDetail({
-    slug,
-    vendor,
-    menus: asPublishedMenus(snap.menusForVendor(vendor.id)),
-    links,
-    markets,
-    posts: snap.postsForMarkets(marketIds, VENDOR_POST_CAP).map((post) => ({
-      ...post,
-      profiles: post.profiles ? { display_name: post.profiles.display_name } : null,
-    })),
-    schedules,
-    reviews: snap.reviewsForVendor(vendor.id),
+    market: slice.market,
+    schedules: slice.schedules,
+    links: slice.links,
+    posts: slice.posts,
+    vendors: slice.vendors,
+    hallsMap: new Map(slice.halls.map((row) => [row.vendorId, row.halls])),
+    reviews: slice.reviews,
+    extraVendors: slice.extraVendors,
+    extraMarkets: slice.extraMarkets,
+    showRoster: slice.showRoster,
   });
 }
 
@@ -1545,8 +1582,9 @@ export const getListingContact = cache(async function getListingContact(
     return { phone: vendor?.phone ?? null, email: vendor?.email ?? null };
   }
   if (isProductionBuild()) {
-    const snap = await requireBuildSnapshot();
-    if (snap) return snap.contact(kind, slug);
+    const slice =
+      kind === "vendor" ? await readVendorBuildSlice(slug) : await readMarketBuildSlice(slug);
+    return slice?.contact ?? EMPTY_CONTACT;
   }
   const { data, error } = await supabase.rpc("get_listing_contact", {
     p_kind: kind,
@@ -1568,8 +1606,9 @@ export const getMarketBySlug = cache(async function getMarketBySlug(
   const supabase = publicDb();
   if (!supabase) return localMarketBySlug(slug);
   if (isProductionBuild()) {
-    const snap = await requireBuildSnapshot();
-    if (snap) return marketDetailFromSnapshot(snap, slug);
+    const slice = await readMarketBuildSlice(slug);
+    if (!slice) return null;
+    return marketDetailFromSlice(slice);
   }
 
   const { data: market, error } = await supabase
@@ -1672,8 +1711,18 @@ export const getVendorBySlug = cache(async function getVendorBySlug(
   const supabase = publicDb();
   if (!supabase) return localVendorBySlug(slug);
   if (isProductionBuild()) {
-    const snap = await requireBuildSnapshot();
-    if (snap) return vendorDetailFromSnapshot(snap, slug);
+    const slice = await readVendorBuildSlice(slug);
+    if (!slice) return null;
+    return mapVendorDetail({
+      slug,
+      vendor: slice.vendor,
+      menus: asPublishedMenus(slice.menus),
+      links: slice.links,
+      markets: slice.markets,
+      posts: slice.posts,
+      schedules: slice.schedules,
+      reviews: slice.reviews,
+    });
   }
 
   const { data: vendor, error } = await supabase
@@ -1686,8 +1735,8 @@ export const getVendorBySlug = cache(async function getVendorBySlug(
   if (!vendor) return null;
 
   const visitor = visitorDb();
-  const [menusRes, linksRes, reviewsRes] = await Promise.all([
-    selectPublishedMenusForVendor(supabase, vendor.id),
+  const [menus, linksRes, reviewsRes] = await Promise.all([
+    cachedMenusForVendors([vendor.id]),
     supabase.from("published_stalls").select(STALL_PUBLIC).eq("vendor_id", vendor.id),
     visitor
       ? visitor
@@ -1699,12 +1748,10 @@ export const getVendorBySlug = cache(async function getVendorBySlug(
           .limit(LISTING_NOTE_CAP)
       : Promise.resolve({ data: [] as ReviewRow[], error: null }),
   ]);
-  if (menusRes.error) directoryFailed(menusRes.error);
   if (linksRes.error) directoryFailed(linksRes.error);
   if (reviewsRes.error) directoryFailed(reviewsRes.error);
   const links = linksRes.data;
   const reviews = reviewsRes.data;
-
   const marketIds = (links ?? []).map((link: { market_id: string }) => link.market_id);
   const [marketsRes, postsRes, scheduleRes] = await Promise.all([
     marketIds.length > 0
@@ -1734,7 +1781,7 @@ export const getVendorBySlug = cache(async function getVendorBySlug(
   return mapVendorDetail({
     slug,
     vendor: vendor as Vendor,
-    menus: asPublishedMenus(menusRes.data),
+    menus,
     links: links ?? [],
     markets: (marketsRes.data ?? []) as Market[],
     posts: (postsRes.data ?? []) as VendorPostRow[],

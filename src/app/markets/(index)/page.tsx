@@ -14,7 +14,7 @@ export const maxDuration = 60;
  * One cached directory. Search, filters, and open-now stay in the browser, so a query does not start another render.
  * This has to be a number literal equal to DIRECTORY_REVALIDATE_SECONDS. Next.js does not read an imported constant.
  */
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export async function generateMetadata(): Promise<Metadata> {
   const census = await getDirectoryCensus();

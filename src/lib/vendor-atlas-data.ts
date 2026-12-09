@@ -1,5 +1,8 @@
 import "server-only";
 
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   getListingContact,
   getVendorBySlug,
@@ -8,10 +11,16 @@ import {
   listStalls,
   listVendors,
 } from "@/lib/data/catalog";
+import { buildSnapshotToken, isProductionBuild, requireBuildSnapshot } from "@/lib/data/build-snapshot";
+import { withVendorCountryTags } from "@/lib/country-tags";
+import { withListingStats } from "@/lib/listing-score";
+import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
+import { withVendorProductTags } from "@/lib/vendor-tags";
 import {
   EMPTY_PRODUCT_PHOTOS,
   listProductPhotos,
   productPhoto,
+  type ProductPhotoIndex,
 } from "@/lib/data/product-photos";
 import { FIND_PAGES } from "@/data/find-pages";
 import { DIRECTORY_REVALIDATE_SECONDS } from "@/lib/directory-cache";
@@ -289,6 +298,235 @@ async function getSharedVendorAtlasContext(): Promise<SharedVendorAtlasContext> 
   return sharedContextTask;
 }
 
+type AtlasPeers = {
+  fellowsByMarketId: Record<string, VendorAtlasFellowStall[]>;
+  similarVendors: VendorAtlasPeer[];
+  peerHalls: VendorAtlasClock["peerHalls"];
+  peerStalls: VendorAtlasClock["peerStalls"];
+};
+
+function emptyAtlasPeers(): AtlasPeers {
+  return { fellowsByMarketId: {}, similarVendors: [], peerHalls: {}, peerStalls: {} };
+}
+
+function rankAtlasPeers({
+  vendorId,
+  markets,
+  primaryCategoryId,
+  primaryCategoryLabel,
+  photos,
+  ctx,
+}: {
+  vendorId: string;
+  markets: { id: string; slug: string }[];
+  primaryCategoryId: string | null;
+  primaryCategoryLabel: string | null;
+  photos: ProductPhotoIndex;
+  ctx: SharedVendorAtlasContext;
+}): AtlasPeers {
+  const { vendorById, stallsByMarketId, stallsByVendorId, marketsById, schedulesByMarketId } = ctx;
+  const vendorMarketSlugSet = new Set(markets.map((market) => market.slug));
+  const fellowsByMarketId: Record<string, VendorAtlasFellowStall[]> = {};
+  for (const market of markets) {
+    const rawFellows = (stallsByMarketId.get(market.id) ?? []).filter((stall) => stall.id !== vendorId);
+    fellowsByMarketId[market.id] = rawFellows
+      .map((stall) => {
+        const vendor = vendorById.get(stall.id);
+        const categoryId = categoryIdsForVendor(stall.name, vendor?.tags)[0] ?? null;
+        const categoryLabel = categoryId ? labelForCategory(categoryId) : "";
+        return {
+          slug: stall.slug,
+          name: stall.name,
+          logoUrl: listingMarkSrc(vendor?.logo_url),
+          specialty: categoryLabel,
+          categoryId,
+          categoryLabel,
+          ratingAvg: vendor?.rating_avg ?? null,
+          reviewCount: vendor?.review_count ?? 0,
+          stall: stall.stall,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.logoUrl)) - Number(Boolean(a.logoUrl)) ||
+          (b.reviewCount ?? 0) - (a.reviewCount ?? 0) ||
+          a.name.localeCompare(b.name),
+      )
+      .slice(0, 6);
+  }
+
+  const peerPhoto = primaryCategoryId ? (photos.aisle[primaryCategoryId] ?? null) : null;
+  const rankedPeers =
+    primaryCategoryId == null
+      ? []
+      : [...vendorById.values()].flatMap((vendor) => {
+          if (vendor.id === vendorId) return [];
+          if (categoryIdsForVendor(vendor.name, vendor.tags)[0] !== primaryCategoryId) return [];
+          const stalls = stallsByVendorId.get(vendor.id);
+          if (!stalls?.length) return [];
+          const shared = stalls.find((stall) => {
+            const market = marketsById.get(stall.market_id);
+            return market ? vendorMarketSlugSet.has(market.slug) : false;
+          });
+          return [{ vendor, stalls, shared: Boolean(shared) }];
+        })
+          .sort(
+            (a, b) =>
+              Number(b.shared) - Number(a.shared) ||
+              (b.vendor.review_count ?? 0) - (a.vendor.review_count ?? 0) ||
+              a.vendor.name.localeCompare(b.vendor.name, "en-CA"),
+          )
+          .slice(0, 6);
+
+  const peerHalls: VendorAtlasClock["peerHalls"] = {};
+  const peerStalls: VendorAtlasClock["peerStalls"] = {};
+  const similarVendors: VendorAtlasPeer[] = rankedPeers.map(({ vendor, stalls }) => {
+    const sharedStall = stalls.find((stall) => {
+      const market = marketsById.get(stall.market_id);
+      return market ? vendorMarketSlugSet.has(market.slug) : false;
+    });
+    const sharedMarket = sharedStall ? marketsById.get(sharedStall.market_id) : undefined;
+    const knownStalls = stalls.filter((stall) => marketsById.has(stall.market_id));
+    for (const stall of knownStalls) {
+      const market = marketsById.get(stall.market_id);
+      if (!market) continue;
+      peerHalls[market.id] ??= {
+        province: market.province,
+        schedules: (schedulesByMarketId.get(market.id) ?? []).map(clockScheduleRow),
+      };
+    }
+    peerStalls[vendor.id] = knownStalls.map((stall) => ({
+      marketId: stall.market_id,
+      days: stall.days,
+    }));
+    const peerMarkets = knownStalls.flatMap((stall) => {
+      const market = marketsById.get(stall.market_id);
+      return market ? [{ name: market.name, slug: market.slug, hours: [] }] : [];
+    });
+    return {
+      id: vendor.id,
+      slug: vendor.slug,
+      name: vendor.name,
+      logoUrl: listingMarkSrc(vendor.logo_url),
+      ratingAvg: vendor.rating_avg ?? null,
+      reviewCount: vendor.review_count ?? 0,
+      badge: "On the schedule",
+      primaryCategoryId,
+      primaryCategoryLabel: primaryCategoryLabel ?? "",
+      photoUrl: peerPhoto?.url ?? null,
+      photoAlt: peerPhoto?.alt ?? primaryCategoryLabel ?? "",
+      sharedMarketName: sharedMarket?.name ?? null,
+      sharedMarketSlug: sharedMarket?.slug ?? null,
+      items: [],
+      markets: peerMarkets.slice(0, 2),
+    };
+  });
+  return { fellowsByMarketId, similarVendors, peerHalls, peerStalls };
+}
+
+const atlasRoot = path.join(os.tmpdir(), "marketregular-build-slices-v1", "atlas");
+
+type VendorAtlasBakeFile = AtlasPeers & { version: 1; token: string; slug: string };
+
+function atlasBakePath(slug: string) {
+  return path.join(atlasRoot, `${slug}.json`);
+}
+
+async function readVendorAtlasBake(slug: string): Promise<AtlasPeers | null> {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
+  try {
+    const parsed = JSON.parse(await readFile(atlasBakePath(slug), "utf8")) as VendorAtlasBakeFile;
+    if (parsed.version !== 1 || parsed.token !== buildSnapshotToken() || parsed.slug !== slug) return null;
+    return parsed;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** One pass over the directory, then each stall page reads only its peer file. */
+export async function bakeVendorAtlasSlices() {
+  if (!isProductionBuild()) return;
+  const snap = await requireBuildSnapshot();
+  if (!snap) return;
+  const records = snap.records();
+  const listed = new Set([...records.stalls.map((stall) => stall.id), ...records.rosterVendorIds]);
+  const vendors = records.vendors
+    .map((vendor) => withListingStats(withVendorProductTags(withVendorCountryTags(vendor))))
+    .filter((vendor) => listed.has(vendor.id) || UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug));
+  const markets = records.markets.map((market) => withListingStats(market));
+  const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]));
+  const stallsByMarketId = new Map<string, StallRef[]>();
+  const stallsByVendorId = new Map<string, StallRef[]>();
+  for (const stall of records.stalls) {
+    const atMarket = stallsByMarketId.get(stall.market_id) ?? [];
+    atMarket.push(stall);
+    stallsByMarketId.set(stall.market_id, atMarket);
+    const forVendor = stallsByVendorId.get(stall.id) ?? [];
+    forVendor.push(stall);
+    stallsByVendorId.set(stall.id, forVendor);
+  }
+  const schedulesByMarketId = new Map<string, MarketSchedule[]>();
+  for (const row of records.schedules) {
+    const list = schedulesByMarketId.get(row.market_id) ?? [];
+    list.push(row);
+    schedulesByMarketId.set(row.market_id, list);
+  }
+  const marketsById = new Map(markets.map((market) => [market.id, market]));
+  const photos = await listProductPhotos().catch(() => EMPTY_PRODUCT_PHOTOS);
+  const ctx: SharedVendorAtlasContext = {
+    expires: 0,
+    vendorById,
+    stallsByMarketId,
+    stallsByVendorId,
+    marketsById,
+    schedulesByMarketId,
+    photos,
+  };
+  await mkdir(atlasRoot, { recursive: true });
+  const token = buildSnapshotToken();
+  const jobs: { file: string; body: string }[] = [];
+  for (const row of records.vendors) {
+    const vendor = withListingStats(withVendorProductTags(withVendorCountryTags(row)));
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(vendor.slug)) continue;
+    const menus = snap.menusForVendor(vendor.id);
+    const counts = new Map<string, number>();
+    for (const item of menus) {
+      const category =
+        item.product_category ??
+        matchFindPageByName(item.name, item.product_slug ?? null)?.category ??
+        null;
+      if (!category) continue;
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+    }
+    if (counts.size === 0) {
+      for (const category of categoryIdsForVendor(vendor.name, vendor.tags).slice(0, 3)) {
+        counts.set(category, 0);
+      }
+    }
+    const primaryCategoryId =
+      [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+    const links = snap.linksForVendor(vendor.id);
+    const vendorMarkets = links.flatMap((link) => {
+      const market = snap.marketById(link.market_id);
+      return market && market.status === "published" ? [{ id: market.id, slug: market.slug }] : [];
+    });
+    const peers = rankAtlasPeers({
+      vendorId: vendor.id,
+      markets: vendorMarkets,
+      primaryCategoryId,
+      primaryCategoryLabel: primaryCategoryId ? labelForCategory(primaryCategoryId) : null,
+      photos,
+      ctx,
+    });
+    const body: VendorAtlasBakeFile = { version: 1, token, slug: vendor.slug, ...peers };
+    jobs.push({ file: atlasBakePath(vendor.slug), body: JSON.stringify(body) });
+  }
+  for (let index = 0; index < jobs.length; index += 80) {
+    await Promise.all(jobs.slice(index, index + 80).map((job) => writeFile(job.file, job.body)));
+  }
+}
+
 export async function buildVendorAtlasData({
   vendor: resolvedVendor,
   contact,
@@ -300,16 +538,9 @@ export async function buildVendorAtlasData({
   claimed: boolean;
   nowMs: number;
 }): Promise<VendorAtlasData> {
-  const ctx = await getSharedVendorAtlasContext();
-
-  const {
-    vendorById,
-    stallsByMarketId,
-    stallsByVendorId,
-    marketsById,
-    schedulesByMarketId,
-    photos,
-  } = ctx;
+  const baked = isProductionBuild() ? await readVendorAtlasBake(resolvedVendor.slug) : null;
+  const ctx = baked ? null : await getSharedVendorAtlasContext();
+  const photos = ctx?.photos ?? (await listProductPhotos().catch(() => EMPTY_PRODUCT_PHOTOS));
   const now = new Date(nowMs);
 
   // Tags name a category only when the map has one. Nothing else fills the gap.
@@ -483,35 +714,20 @@ export async function buildVendorAtlasData({
       schedules: market.schedules.map(clockScheduleRow),
     };
   }
+  const peers =
+    baked ??
+    (ctx
+      ? rankAtlasPeers({
+          vendorId: resolvedVendor.id,
+          markets: resolvedVendor.markets,
+          primaryCategoryId,
+          primaryCategoryLabel,
+          photos,
+          ctx,
+        })
+      : emptyAtlasPeers());
   const markets: VendorAtlasMarket[] = rankedMarkets.map((market) => {
-    const rawFellows = (stallsByMarketId.get(market.id) ?? []).filter(
-      (st) => st.id !== resolvedVendor.id,
-    );
-    const fellowVendors: VendorAtlasFellowStall[] = rawFellows
-      .map((st) => {
-        const v = vendorById.get(st.id);
-        const catId = categoryIdsForVendor(st.name, v?.tags)[0] ?? null;
-        const categoryLabel = catId ? labelForCategory(catId) : "";
-        const specialty = categoryLabel;
-        return {
-          slug: st.slug,
-          name: st.name,
-          logoUrl: listingMarkSrc(v?.logo_url),
-          specialty,
-          categoryId: catId,
-          categoryLabel,
-          ratingAvg: v?.rating_avg ?? null,
-          reviewCount: v?.review_count ?? 0,
-          stall: st.stall,
-        };
-      })
-      .sort(
-        (a, b) =>
-          Number(Boolean(b.logoUrl)) - Number(Boolean(a.logoUrl)) ||
-          (b.reviewCount ?? 0) - (a.reviewCount ?? 0) ||
-          a.name.localeCompare(b.name),
-      )
-      .slice(0, 6);
+    const fellowVendors = peers.fellowsByMarketId[market.id] ?? [];
 
     const tags = (market.tags ?? []).map((tag) => tag.toLowerCase());
     return {
@@ -538,74 +754,7 @@ export async function buildVendorAtlasData({
     };
   });
 
-  // Similar stalls in the same product category
-  const vendorMarketSlugSet = new Set(markets.map((m) => m.slug));
-
-  const peerPhoto = primaryCategoryId ? (photos.aisle[primaryCategoryId] ?? null) : null;
-  const peerLabel = primaryCategoryLabel;
-  const rankedPeers =
-    primaryCategoryId == null
-      ? []
-      : [...vendorById.values()].flatMap((vendor) => {
-      if (vendor.slug === resolvedVendor.slug) return [];
-      if (categoryIdsForVendor(vendor.name, vendor.tags)[0] !== primaryCategoryId) return [];
-      const stalls = stallsByVendorId.get(vendor.id);
-      if (!stalls?.length) return [];
-      const shared = stalls.find((stall) => {
-        const market = marketsById.get(stall.market_id);
-        return market ? vendorMarketSlugSet.has(market.slug) : false;
-      });
-      return [{ vendor, stalls, shared: Boolean(shared) }];
-    })
-    .sort(
-      (a, b) =>
-        Number(b.shared) - Number(a.shared) ||
-        (b.vendor.review_count ?? 0) - (a.vendor.review_count ?? 0) ||
-        a.vendor.name.localeCompare(b.vendor.name, "en-CA"),
-    )
-    .slice(0, 6);
-  const peerHalls: VendorAtlasClock["peerHalls"] = {};
-  const peerStalls: VendorAtlasClock["peerStalls"] = {};
-  const similarVendors: VendorAtlasPeer[] = rankedPeers.map(({ vendor, stalls }) => {
-    const sharedStall = stalls.find((stall) => {
-      const market = marketsById.get(stall.market_id);
-      return market ? vendorMarketSlugSet.has(market.slug) : false;
-    });
-    const sharedMarket = sharedStall ? marketsById.get(sharedStall.market_id) : undefined;
-    const knownStalls = stalls.filter((stall) => marketsById.has(stall.market_id));
-    for (const stall of knownStalls) {
-      const market = marketsById.get(stall.market_id)!;
-      peerHalls[market.id] ??= {
-        province: market.province,
-        schedules: (schedulesByMarketId.get(market.id) ?? []).map(clockScheduleRow),
-      };
-    }
-    peerStalls[vendor.id] = knownStalls.map((stall) => ({
-      marketId: stall.market_id,
-      days: stall.days,
-    }));
-    const peerMarkets = knownStalls.map((stall) => {
-      const market = marketsById.get(stall.market_id)!;
-      return { name: market.name, slug: market.slug, hours: [] };
-    });
-    return {
-      id: vendor.id,
-      slug: vendor.slug,
-      name: vendor.name,
-      logoUrl: listingMarkSrc(vendor.logo_url),
-      ratingAvg: vendor.rating_avg ?? null,
-      reviewCount: vendor.review_count ?? 0,
-      badge: "On the schedule",
-      primaryCategoryId,
-      primaryCategoryLabel: peerLabel ?? "",
-      photoUrl: peerPhoto?.url ?? null,
-      photoAlt: peerPhoto?.alt ?? peerLabel ?? "",
-      sharedMarketName: sharedMarket?.name ?? null,
-      sharedMarketSlug: sharedMarket?.slug ?? null,
-      items: [],
-      markets: peerMarkets.slice(0, 2),
-    };
-  });
+  const { similarVendors, peerHalls, peerStalls } = peers;
 
   const summaryLine = vendorSummaryLine({
     name: resolvedVendor.name,

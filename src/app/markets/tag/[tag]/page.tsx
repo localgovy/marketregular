@@ -23,7 +23,7 @@ import { tagLabel } from "@/lib/tag-label";
 import { publicStallCount } from "@/lib/vendor-roster";
 import type { Market, MarketSchedule, Vendor } from "@/types/database";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 export const dynamicParams = false;
 
 /** Only stalls a shopper can actually visit get a card here. */
