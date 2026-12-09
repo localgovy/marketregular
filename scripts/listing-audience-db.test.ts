@@ -4,6 +4,9 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { listingFromInput, listingSaveSlug, parseListingDetail } from "@/lib/listing-saves";
+import { parseProductDetail, productDetailJson, productFromInput, productSaveSlug } from "@/lib/product-saves";
+import { followSaveSlug, storedSaveSlug } from "@/lib/save-aliases";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -187,9 +190,20 @@ test("owners read their own totals, repeats inside 30 minutes do not count, and 
   }
 });
 
+test("a stored save slug follows one alias hop", () => {
+  const aliases = [{ kind: "vendor" as const, from: "honey-world", to: "honey-world-east" }];
+  assert.equal(followSaveSlug(aliases, "vendor", "honey-world"), "honey-world-east");
+  assert.equal(followSaveSlug(aliases, "market", "honey-world"), "honey-world");
+  assert.equal(storedSaveSlug(aliases, "vendor", ["honey-world"], "honey-world-east"), "honey-world");
+  assert.equal(
+    storedSaveSlug(aliases, "vendor", ["honey-world-east", "honey-world"], "honey-world-east"),
+    "honey-world-east",
+  );
+});
+
 test("a slug rename moves saves onto the new slug and keeps the earlier date", async () => {
   const db = new PGlite();
-  const move = readFileSync(join(root, "supabase/migrations/20261209160000_move_saves_on_slug_rename.sql"), "utf8");
+  const move = readFileSync(join(root, "supabase/migrations/20261209190000_rename_embedded_saves.sql"), "utf8");
   try {
     await db.exec(`
       create schema if not exists private;
@@ -207,6 +221,7 @@ test("a slug rename moves saves onto the new slug and keeps the earlier date", a
         user_id uuid not null,
         kind text not null,
         slug text not null,
+        detail jsonb,
         created_at timestamptz not null default now(),
         primary key (user_id, kind, slug)
       );
@@ -291,6 +306,189 @@ test("a slug rename moves saves onto the new slug and keeps the earlier date", a
       "select slug from public.saves where kind = 'vendor' and slug = 'wychwood-barns'",
     );
     assert.equal(stillThere.rows[0]?.slug, "wychwood-barns");
+  } finally {
+    await db.close();
+  }
+});
+
+test("a slug rename rewrites product and note saves and leaves a different vendor save", async () => {
+  const db = new PGlite();
+  const move = readFileSync(join(root, "supabase/migrations/20261209190000_rename_embedded_saves.sql"), "utf8");
+  const honey = productFromInput({
+    vendorSlug: "honey-world",
+    vendorName: "Honey World",
+    items: [
+      { name: "Wildflower Honey", priceCents: 1200, href: null },
+      { name: "Clover", priceCents: 800, href: null },
+    ],
+    markets: [
+      {
+        slug: "wychwood-barns",
+        name: "Wychwood Barns",
+        days: [6],
+        hours: [{ day: "Sat", hours: "8 AM-2 PM" }],
+        ratingAvg: null,
+        reviewCount: 0,
+      },
+    ],
+  });
+  const later = productFromInput({
+    vendorSlug: "honey-world-east",
+    vendorName: "Honey World",
+    items: [
+      { name: "Wildflower Honey", priceCents: 1200, href: null },
+      { name: "Clover", priceCents: 800, href: null },
+    ],
+    markets: [
+      {
+        slug: "wychwood-barns",
+        name: "Wychwood Barns",
+        days: [6],
+        hours: [{ day: "Sat", hours: "8 AM-2 PM" }],
+        ratingAvg: null,
+        reviewCount: 0,
+      },
+    ],
+  });
+  const other = productFromInput({
+    vendorSlug: "other-stall",
+    vendorName: "Other Stall",
+    items: [{ name: "Pie", priceCents: 500, href: null }],
+    markets: [],
+  });
+  const note = listingFromInput({
+    blog: "saturday-note",
+    heading: "Wychwood hours",
+    hours: "8 AM-2 PM",
+    marketSlug: "wychwood-barns",
+    marketName: "Wychwood Barns",
+    vendors: [{ slug: "honey-world", name: "Honey World" }],
+  });
+  const elsewhere = listingFromInput({
+    blog: "saturday-note",
+    heading: "Other hours",
+    hours: "9 AM-1 PM",
+    marketSlug: "other-market",
+    marketName: "Other Market",
+    vendors: [{ slug: "honey-world", name: "Honey World" }],
+  });
+  assert.ok(honey && later && other && note && elsewhere);
+  const expectedProduct = productSaveSlug("honey-world-east", ["Wildflower Honey", "Clover"]);
+  const expectedNote = listingSaveSlug("saturday-note", "Wychwood hours", "wychwood-barns-west");
+  try {
+    await db.exec(`
+      create schema if not exists private;
+      create role anon;
+      create role authenticated;
+      create table public.markets (
+        id uuid primary key,
+        slug text not null unique
+      );
+      create table public.vendors (
+        id uuid primary key,
+        slug text not null unique
+      );
+      create table public.saves (
+        user_id uuid not null,
+        kind text not null,
+        slug text not null,
+        detail jsonb,
+        created_at timestamptz not null default now(),
+        primary key (user_id, kind, slug)
+      );
+      create table public.listing_slug_aliases (
+        kind text not null check (kind in ('market', 'vendor')),
+        from_slug text not null,
+        to_slug text not null,
+        created_at timestamptz not null default now(),
+        primary key (kind, from_slug),
+        check (from_slug <> to_slug)
+      );
+      ${move}
+      create trigger markets_record_slug_alias
+        after update of slug on public.markets
+        for each row
+        when (old.slug is distinct from new.slug)
+        execute function private.record_listing_slug_alias('market');
+      create trigger vendors_record_slug_alias
+        after update of slug on public.vendors
+        for each row
+        when (old.slug is distinct from new.slug)
+        execute function private.record_listing_slug_alias('vendor');
+    `);
+    await db.exec(`
+      insert into public.markets (id, slug) values ('${MARKET}', 'wychwood-barns');
+      insert into public.vendors (id, slug) values ('${VENDOR}', 'honey-world');
+    `);
+    await db.query(
+      `insert into public.saves (user_id, kind, slug, detail, created_at) values
+        ($1, 'product', $2, $3::jsonb, '2026-11-01T15:00:00Z'),
+        ($1, 'product', $4, $5::jsonb, '2026-12-01T15:00:00Z'),
+        ($6, 'product', $7, $8::jsonb, '2026-10-01T15:00:00Z'),
+        ($6, 'listing', $9, $10::jsonb, '2026-11-02T15:00:00Z'),
+        ($6, 'listing', $11, $12::jsonb, '2026-11-03T15:00:00Z'),
+        ($6, 'vendor', 'other-stall', null, '2026-09-01T15:00:00Z')`,
+      [
+        OWNER,
+        honey.slug,
+        JSON.stringify(productDetailJson(honey)),
+        later.slug,
+        JSON.stringify(productDetailJson(later)),
+        OTHER,
+        other.slug,
+        JSON.stringify(productDetailJson(other)),
+        note.slug,
+        JSON.stringify({ ...note, slug: undefined }),
+        elsewhere.slug,
+        JSON.stringify({ ...elsewhere, slug: undefined }),
+      ],
+    );
+
+    await db.query("update public.markets set slug = $1 where id = $2", ["wychwood-barns-west", MARKET]);
+    await db.query("update public.vendors set slug = $1 where id = $2", ["honey-world-east", VENDOR]);
+
+    const products = await db.query<{ slug: string; detail: unknown; created_at: string }>(
+      `select slug, detail, created_at::text
+       from public.saves
+       where kind = 'product' and user_id = $1`,
+      [OWNER],
+    );
+    assert.equal(products.rows.length, 1);
+    assert.equal(products.rows[0]?.slug, expectedProduct);
+    assert.equal(new Date(products.rows[0]?.created_at ?? "").toISOString(), "2026-11-01T15:00:00.000Z");
+    const savedProduct = parseProductDetail(products.rows[0]?.slug ?? "", products.rows[0]?.detail);
+    assert.equal(savedProduct?.vendorSlug, "honey-world-east");
+    assert.equal(savedProduct?.markets[0]?.slug, "wychwood-barns-west");
+    assert.equal(savedProduct?.slug, expectedProduct);
+
+    const otherProduct = await db.query<{ slug: string; detail: unknown }>(
+      "select slug, detail from public.saves where kind = 'product' and user_id = $1",
+      [OTHER],
+    );
+    assert.equal(otherProduct.rows[0]?.slug, other.slug);
+    assert.equal(parseProductDetail(other.slug, otherProduct.rows[0]?.detail)?.vendorSlug, "other-stall");
+
+    const notes = await db.query<{ slug: string; detail: unknown }>(
+      "select slug, detail from public.saves where kind = 'listing' and user_id = $1 order by slug",
+      [OTHER],
+    );
+    const rewritten = notes.rows.find((row) => row.slug === expectedNote);
+    const parked = notes.rows.find((row) => row.slug === elsewhere.slug);
+    assert.ok(rewritten);
+    assert.ok(parked);
+    const savedNote = parseListingDetail(rewritten.slug, rewritten.detail);
+    assert.equal(savedNote?.marketSlug, "wychwood-barns-west");
+    assert.equal(savedNote?.vendors[0]?.slug, "honey-world-east");
+    assert.equal(savedNote?.slug, expectedNote);
+    const parkedNote = parseListingDetail(parked.slug, parked.detail);
+    assert.equal(parkedNote?.marketSlug, "other-market");
+    assert.equal(parkedNote?.vendors[0]?.slug, "honey-world-east");
+    assert.equal(parkedNote?.slug, listingSaveSlug("saturday-note", "Other hours", "other-market"));
+
+    const vendorSave = await db.query<{ slug: string }>(
+      "select slug from public.saves where kind = 'vendor' and slug = 'other-stall'",
+    );
+    assert.equal(vendorSave.rows[0]?.slug, "other-stall");
   } finally {
     await db.close();
   }

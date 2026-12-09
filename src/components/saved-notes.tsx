@@ -7,6 +7,7 @@ import { ListingScore } from "@/components/listing-score";
 import { ListingSaveButton, SaveButton } from "@/components/save-button";
 import { formatPostedOn } from "@/lib/format";
 import { displayListingHeading } from "@/lib/listing-saves";
+import { followSaveSlug, type SaveAlias } from "@/lib/save-aliases";
 import type { SavedListing, SavedListingVendor } from "@/lib/saves";
 import { cn } from "@/lib/utils";
 
@@ -49,19 +50,22 @@ function listingGroups(rows: SavedListing[]) {
 function VendorPeeks({
   vendors,
   scores,
+  aliases,
 }: {
   vendors: SavedListingVendor[];
   scores: Map<string, SavedListingVendorScore>;
+  aliases: readonly SaveAlias[];
 }) {
   if (!vendors.length) return null;
 
   return (
     <ul className="mt-4 grid gap-1.5">
       {vendors.map((vendor) => {
-        const score = scores.get(vendor.slug);
+        const slug = followSaveSlug(aliases, "vendor", vendor.slug);
+        const score = scores.get(slug);
         return (
           <li key={vendor.slug} className="min-w-0 text-sm leading-relaxed">
-            <Link href={`/vendors/${vendor.slug}`} className="hover:underline">
+            <Link href={`/vendors/${slug}`} className="hover:underline">
               {vendor.name}
             </Link>
             {score ? (
@@ -84,13 +88,16 @@ function SavedVisit({
   heading,
   market,
   vendorScores,
+  aliases,
 }: {
   listing: SavedListing;
   heading?: string;
   market?: SavedListingMarket;
   vendorScores: Map<string, SavedListingVendorScore>;
+  aliases: readonly SaveAlias[];
 }) {
   const saveOnHeading = Boolean(heading);
+  const marketSlug = followSaveSlug(aliases, "market", listing.marketSlug);
   const ratingAvg = market?.rating_avg ?? listing.ratingAvg;
   const reviewCount = market?.review_count ?? listing.reviewCount;
   const address = market?.address?.trim() || null;
@@ -99,7 +106,7 @@ function SavedVisit({
     <div className="min-w-0">
       <p>
         <Link
-          href={`/markets/${listing.marketSlug}`}
+          href={`/markets/${marketSlug}`}
           className="text-base font-medium hover:underline"
         >
           {listing.marketName}
@@ -125,7 +132,7 @@ function SavedVisit({
         {address ? <span className="text-muted-foreground">·</span> : null}
         <Hours value={listing.hours} className="text-foreground" />
       </p>
-      <VendorPeeks vendors={listing.vendors} scores={vendorScores} />
+      <VendorPeeks vendors={listing.vendors} scores={vendorScores} aliases={aliases} />
     </div>
   );
 
@@ -155,6 +162,7 @@ export function SavedNotesSection({
   listings = [],
   markets = [],
   vendors = [],
+  aliases = [],
   heading: Heading,
   listClassName,
 }: {
@@ -163,6 +171,7 @@ export function SavedNotesSection({
   listings?: SavedListing[];
   markets?: SavedListingMarket[];
   vendors?: SavedListingVendorScore[];
+  aliases?: readonly SaveAlias[];
   heading: "h2" | "h3";
   listClassName?: string;
 }) {
@@ -239,8 +248,9 @@ export function SavedNotesSection({
                           <SavedVisit
                             listing={only}
                             heading={group.heading}
-                            market={marketBySlug.get(only.marketSlug)}
+                            market={marketBySlug.get(followSaveSlug(aliases, "market", only.marketSlug))}
                             vendorScores={vendorScores}
+                            aliases={aliases}
                           />
                         ) : (
                           <>
@@ -250,8 +260,9 @@ export function SavedNotesSection({
                                 <li key={listing.slug}>
                                   <SavedVisit
                                     listing={listing}
-                                    market={marketBySlug.get(listing.marketSlug)}
+                                    market={marketBySlug.get(followSaveSlug(aliases, "market", listing.marketSlug))}
                                     vendorScores={vendorScores}
+                                    aliases={aliases}
                                   />
                                 </li>
                               ))}

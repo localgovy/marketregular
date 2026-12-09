@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { notFound, permanentRedirect } from "next/navigation";
 import { MarketProfileMock } from "@/components/market-profile";
 import { loadMarketProfilePreview } from "@/lib/market-profile";
@@ -41,6 +42,7 @@ export async function generateMetadata({
   if (!market) {
     const retired = await retiredMarketTarget(slug);
     if (retired) permanentRedirect(retired);
+    await connection();
     notFound();
   }
   return pageMeta({
@@ -71,6 +73,7 @@ export default async function MarketPage({
   if (!market) {
     const retired = await retiredMarketTarget(slug);
     if (retired) permanentRedirect(retired);
+    await connection();
     notFound();
   }
 

@@ -8,6 +8,7 @@ import { SavedProductsSection } from "@/components/saved-products";
 import { SaveButton } from "@/components/save-button";
 import { VerifiedName } from "@/components/verified-stamp";
 import { siteCopy } from "@/content/site-copy";
+import { storedSaveSlug, type SaveAlias } from "@/lib/save-aliases";
 import { useHydratedSaves } from "@/lib/use-hydrated-saves";
 import type { Saves } from "@/lib/saves";
 import type { Market, Vendor } from "@/types/database";
@@ -19,6 +20,7 @@ export function AccountSavedLists({
   nextHours,
   vendorWhen,
   initialSaves,
+  aliases = [],
 }: {
   markets: Market[];
   vendors: Vendor[];
@@ -26,10 +28,17 @@ export function AccountSavedLists({
   nextHours: Record<string, string>;
   vendorWhen: Record<string, string>;
   initialSaves: Saves;
+  aliases?: readonly SaveAlias[];
 }) {
   const saves = useHydratedSaves(initialSaves);
-  const savedMarkets = markets.filter((market) => saves.markets.includes(market.slug));
-  const savedVendors = vendors.filter((vendor) => saves.vendors.includes(vendor.slug));
+  const savedMarkets = markets.flatMap((market) => {
+    const stored = storedSaveSlug(aliases, "market", saves.markets, market.slug);
+    return stored ? [{ market, stored }] : [];
+  });
+  const savedVendors = vendors.flatMap((vendor) => {
+    const stored = storedSaveSlug(aliases, "vendor", saves.vendors, vendor.slug);
+    return stored ? [{ vendor, stored }] : [];
+  });
   const empty =
     !savedMarkets.length &&
     !savedVendors.length &&
@@ -63,7 +72,7 @@ export function AccountSavedLists({
         <h3>{siteCopy["/account"].markets}</h3>
         {savedMarkets.length ? (
           <ul className="mt-2 ring-1 ring-border">
-            {savedMarkets.map((market) => {
+            {savedMarkets.map(({ market, stored }) => {
               const hours = nextHours[market.slug];
               return (
                 <li
@@ -99,7 +108,7 @@ export function AccountSavedLists({
                     <span />
                   )}
                   <span className="pr-2">
-                    <SaveButton kind="market" slug={market.slug} name={market.name} />
+                    <SaveButton kind="market" slug={stored} name={market.name} />
                   </span>
                 </li>
               );
@@ -113,7 +122,7 @@ export function AccountSavedLists({
         <h3>{siteCopy["/account"].stalls}</h3>
         {savedVendors.length ? (
           <ul className="mt-2 ring-1 ring-border">
-            {savedVendors.map((vendor) => (
+            {savedVendors.map(({ vendor, stored }) => (
               <li
                 key={vendor.id}
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border last:border-b-0"
@@ -134,7 +143,7 @@ export function AccountSavedLists({
                   </span>
                 </Link>
                 <span className="pr-2">
-                  <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} />
+                  <SaveButton kind="vendor" slug={stored} name={vendor.name} />
                 </span>
               </li>
             ))}
@@ -147,6 +156,7 @@ export function AccountSavedLists({
         products={saves.products ?? []}
         markets={markets}
         vendors={vendors}
+        aliases={aliases}
         heading="h3"
       />
       <SavedNotesSection
@@ -155,6 +165,7 @@ export function AccountSavedLists({
         listings={saves.listings}
         markets={markets}
         vendors={vendors}
+        aliases={aliases}
         heading="h3"
         listClassName="mt-2"
       />

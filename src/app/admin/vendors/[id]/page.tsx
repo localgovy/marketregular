@@ -47,6 +47,8 @@ export default async function EditVendorPage({
       .eq("markets.status", "published"),
   ]);
   const ownerEmail = owner.data?.user?.email ?? null;
+  const rosterFailed = Boolean(roster.error);
+  if (roster.error) console.error("admin vendor roster", roster.error);
   const menuLeftAlone = readOptOuts("vendor", vendor.maintenance_opt_outs).includes("menu");
   const passwordLine =
     secret.error
@@ -62,6 +64,11 @@ export default async function EditVendorPage({
 
   return (
     <div className="grid gap-10">
+      {rosterFailed ? (
+        <p role="alert" className="text-destructive">
+          Could not check whether maps open.
+        </p>
+      ) : null}
       <ListingAudiencePanel
         report={audience}
         voice="this"
@@ -72,17 +79,17 @@ export default async function EditVendorPage({
           email: vendor.email,
           website: vendor.website,
           instagram: vendor.instagram,
-          directions:
-            !roster.error &&
-            vendorRosterOpensDirections(
-              (roster.data ?? []).map((row) => {
-                const market = Array.isArray(row.markets) ? row.markets[0] : row.markets;
-                return {
-                  market_published: true,
-                  market_address: typeof market?.address === "string" ? market.address : null,
-                };
-              }),
-            ),
+          directions: rosterFailed
+            ? true
+            : vendorRosterOpensDirections(
+                (roster.data ?? []).map((row) => {
+                  const market = Array.isArray(row.markets) ? row.markets[0] : row.markets;
+                  return {
+                    market_published: true,
+                    market_address: typeof market?.address === "string" ? market.address : null,
+                  };
+                }),
+              ),
           apply: false,
         })}
       />

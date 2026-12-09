@@ -8,7 +8,9 @@ import {
   listVendors,
 } from "@/lib/data/catalog";
 import { toGeoMarket } from "@/lib/geo";
+import { loadSaveAliases } from "@/lib/data/save-aliases";
 import { takeCatalogSlot } from "@/lib/mail-limit";
+import { followSaveSlug, type SaveAlias } from "@/lib/save-aliases";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { vendorsSellingToday } from "@/lib/vendor-week";
 import type { Market, MarketSchedule } from "@/types/database";
@@ -71,29 +73,35 @@ export type SavedRailMarket = Pick<
   "id" | "slug" | "name" | "address" | "city" | "lat" | "lng" | "rating_avg" | "review_count"
 >;
 
-export async function getSavedRailMarkets(slugs: string[]): Promise<SavedRailMarket[]> {
+export async function getSavedRailMarkets(slugs: string[]): Promise<{
+  markets: SavedRailMarket[];
+  aliases: SaveAlias[];
+}> {
   const parsed = z.array(z.string().max(160)).safeParse(slugs);
-  const wanted = new Set(
-    (parsed.success ? parsed.data : [])
-      .filter((slug) => slug.length > 0)
-      .slice(0, 80),
-  );
-  if (!wanted.size) return [];
-  if (!(await takeCatalogSlot())) return [];
+  const requested = (parsed.success ? parsed.data : [])
+    .filter((slug) => slug.length > 0)
+    .slice(0, 80);
+  const aliases = await loadSaveAliases();
+  const wanted = new Set(requested.map((slug) => followSaveSlug(aliases, "market", slug)));
+  if (!wanted.size) return { markets: [], aliases };
+  if (!(await takeCatalogSlot())) return { markets: [], aliases };
   const markets = await listMarkets();
-  return markets
-    .filter((market) => wanted.has(market.slug))
-    .map((market) => ({
-      id: market.id,
-      slug: market.slug,
-      name: market.name,
-      address: market.address,
-      city: market.city,
-      lat: market.lat,
-      lng: market.lng,
-      rating_avg: market.rating_avg,
-      review_count: market.review_count,
-    }));
+  return {
+    aliases,
+    markets: markets
+      .filter((market) => wanted.has(market.slug))
+      .map((market) => ({
+        id: market.id,
+        slug: market.slug,
+        name: market.name,
+        address: market.address,
+        city: market.city,
+        lat: market.lat,
+        lng: market.lng,
+        rating_avg: market.rating_avg,
+        review_count: market.review_count,
+      })),
+  };
 }
 
 export async function getVendorsTodaySlice(offset: number, limit: number, nowIso: string) {

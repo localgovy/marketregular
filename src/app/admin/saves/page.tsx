@@ -94,12 +94,15 @@ export default async function AdminSavesPage() {
   const [marketsRes, vendorsRes, emails] = await Promise.all([
     marketSlugs.length
       ? supabase.from("markets").select("slug, name").in("slug", marketSlugs)
-      : Promise.resolve({ data: [] as { slug: string; name: string }[] }),
+      : Promise.resolve({ data: [] as { slug: string; name: string }[], error: null }),
     vendorSlugs.length
       ? supabase.from("vendors").select("slug, name").in("slug", vendorSlugs)
-      : Promise.resolve({ data: [] as { slug: string; name: string }[] }),
+      : Promise.resolve({ data: [] as { slug: string; name: string }[], error: null }),
     emailsByUserId(supabase),
   ]);
+  const namesFailed = Boolean(marketsRes.error || vendorsRes.error);
+  if (marketsRes.error) console.error("admin save markets", marketsRes.error);
+  if (vendorsRes.error) console.error("admin save vendors", vendorsRes.error);
 
   const markets = new Map((marketsRes.data ?? []).map((row) => [row.slug, row.name]));
   const vendors = new Map((vendorsRes.data ?? []).map((row) => [row.slug, row.name]));
@@ -122,6 +125,14 @@ export default async function AdminSavesPage() {
       groups.push(group);
     }
     group.saves.push(saveLabel(row, markets, vendors, blogs));
+  }
+
+  if (namesFailed) {
+    return (
+      <p role="alert" className="text-destructive">
+        Could not open those saves.
+      </p>
+    );
   }
 
   if (savesFailed && !groups.length) {

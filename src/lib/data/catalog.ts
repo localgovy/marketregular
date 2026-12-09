@@ -1622,8 +1622,17 @@ export const getMarketBySlug = cache(async function getMarketBySlug(
 
   const visitor = visitorDb();
   const [schedulesRes, linksRes, postsRes] = await Promise.all([
-    supabase.from("published_schedules").select(SCHEDULE_PUBLIC).eq("market_id", market.id),
-    supabase.from("published_stalls").select(STALL_PUBLIC).eq("market_id", market.id),
+    supabase
+      .from("published_schedules")
+      .select(SCHEDULE_PUBLIC)
+      .eq("market_id", market.id)
+      .order("id"),
+    supabase
+      .from("published_stalls")
+      .select(STALL_PUBLIC)
+      .eq("market_id", market.id)
+      .order("vendor_id")
+      .order("stall", { nullsFirst: true }),
     visitor
       ? visitor
           .from("posts")
@@ -1737,7 +1746,12 @@ export const getVendorBySlug = cache(async function getVendorBySlug(
   const visitor = visitorDb();
   const [menus, linksRes, reviewsRes] = await Promise.all([
     cachedMenusForVendors([vendor.id]),
-    supabase.from("published_stalls").select(STALL_PUBLIC).eq("vendor_id", vendor.id),
+    supabase
+      .from("published_stalls")
+      .select(STALL_PUBLIC)
+      .eq("vendor_id", vendor.id)
+      .order("market_id")
+      .order("stall", { nullsFirst: true }),
     visitor
       ? visitor
           .from("reviews")
@@ -1771,7 +1785,11 @@ export const getVendorBySlug = cache(async function getVendorBySlug(
           .limit(VENDOR_POST_CAP)
       : Promise.resolve({ data: [] as VendorPostRow[], error: null }),
     marketIds.length > 0
-      ? supabase.from("published_schedules").select(SCHEDULE_PUBLIC).in("market_id", marketIds)
+      ? supabase
+          .from("published_schedules")
+          .select(SCHEDULE_PUBLIC)
+          .in("market_id", marketIds)
+          .order("id")
       : Promise.resolve({ data: [] as MarketSchedule[], error: null }),
   ]);
   if (marketsRes.error) directoryFailed(marketsRes.error);

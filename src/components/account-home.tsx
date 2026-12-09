@@ -26,6 +26,7 @@ import { NowLabel } from "@/components/now-label";
 import { TorontoWeek } from "@/components/toronto-week";
 import { Button } from "@/components/ui/button";
 import { copyText, siteCopy } from "@/content/site-copy";
+import { currentSaveSlugs, type SaveAlias } from "@/lib/save-aliases";
 import { externalHref } from "@/lib/format";
 import { TimeAgo } from "@/components/time-ago";
 import { decodeFloorBody } from "@/lib/floor-note";
@@ -80,6 +81,7 @@ export function AccountHome({
   notes,
   applications,
   saves,
+  aliases = [],
   reviewCount,
   visitPlanEmailedAt,
   orders,
@@ -105,6 +107,7 @@ export function AccountHome({
   notes: SavedNote[];
   applications: PortalApplication[];
   saves: Saves;
+  aliases?: readonly SaveAlias[];
   reviewCount: number;
   visitPlanEmailedAt?: string | null;
   orders: Array<{
@@ -129,10 +132,8 @@ export function AccountHome({
 }) {
   const name = profile.display_name?.trim() || "Regular";
   const handle = profile.username ? `@${profile.username}` : null;
-  const visitSlugs =
-    saves.markets.length > 0
-      ? saves.markets.slice(0, 3)
-      : (profile.favorite_market_slugs ?? []).slice(0, 3);
+  const visitSource = saves.markets.length > 0 ? saves.markets : (profile.favorite_market_slugs ?? []);
+  const visitSlugs = currentSaveSlugs(aliases, "market", visitSource).slice(0, 3);
   const vendorBySlug = new Map(vendors.map((vendor) => [vendor.slug, vendor]));
   const listingName = new Map<string, { name: string; href: string | null }>();
   for (const market of markets) {
@@ -280,6 +281,7 @@ export function AccountHome({
               nextHours={nextHours}
               vendorWhen={vendorWhen}
               initialSaves={saves}
+              aliases={aliases}
             />
             {visitSlugs.length ? (
               <EmailVisitButton

@@ -12,6 +12,7 @@ import { BookmarkMark } from "@/components/marks";
 import { SaveButton, useSaves } from "@/components/save-button";
 import { VerifiedName } from "@/components/verified-stamp";
 import { siteCopy } from "@/content/site-copy";
+import { followSaveSlug, storedSaveSlug, type SaveAlias } from "@/lib/save-aliases";
 import { useHydratedSaves } from "@/lib/use-hydrated-saves";
 import { EMPTY_SAVES, type Saves } from "@/lib/saves";
 import { useAuthCookie } from "@/lib/supabase/use-auth-cookie";
@@ -20,7 +21,11 @@ import type { Market, Vendor } from "@/types/database";
 export function SavedRail() {
   const saves = useSaves();
   const signedIn = useAuthCookie();
-  const [loaded, setLoaded] = useState<{ key: string; rows: SavedRailMarket[] } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    rows: SavedRailMarket[];
+    aliases: SaveAlias[];
+  } | null>(null);
   const saveKey = saves.markets.join(" ");
   const idle = !signedIn || !saves.markets.length;
 
@@ -29,8 +34,8 @@ export function SavedRail() {
     let cancelled = false;
     const key = saveKey;
     const slugs = key.split(" ").filter(Boolean);
-    void getSavedRailMarkets(slugs).then((rows) => {
-      if (!cancelled) setLoaded({ key, rows });
+    void getSavedRailMarkets(slugs).then((result) => {
+      if (!cancelled) setLoaded({ key, rows: result.markets, aliases: result.aliases });
     });
     return () => {
       cancelled = true;
@@ -38,12 +43,17 @@ export function SavedRail() {
   }, [idle, saveKey]);
 
   const markets = idle || loaded?.key !== saveKey ? [] : loaded.rows;
+  const aliases = idle || loaded?.key !== saveKey ? [] : loaded.aliases;
   const ready = idle || loaded?.key === saveKey;
 
   const bySlug = new Map(markets.map((market) => [market.slug, market]));
+  const seenMarkets = new Set<string>();
   const savedMarkets = saves.markets.flatMap((slug) => {
-    const market = bySlug.get(slug);
-    return market ? [market] : [];
+    const market = bySlug.get(followSaveSlug(aliases, "market", slug));
+    if (!market || seenMarkets.has(market.id)) return [];
+    seenMarkets.add(market.id);
+    const stored = storedSaveSlug(aliases, "market", saves.markets, market.slug) ?? slug;
+    return [{ market, stored }];
   });
   const vendorCount = saves.vendors.length;
   const blogCount = saves.blogs.length;
@@ -71,7 +81,7 @@ export function SavedRail() {
       <div className="grid gap-3">
         {savedMarkets.length ? (
           <ul className="ring-1 ring-border">
-            {savedMarkets.map((market) => (
+            {savedMarkets.map(({ market, stored }) => (
               <li
                 key={market.id}
                 className="flex items-center gap-2 border-b border-border last:border-b-0"
@@ -98,7 +108,7 @@ export function SavedRail() {
                   />
                 </div>
                 <span className="pr-2">
-                  <SaveButton kind="market" slug={market.slug} name={market.name} />
+                  <SaveButton kind="market" slug={stored} name={market.name} />
                 </span>
               </li>
             ))}
@@ -136,16 +146,24 @@ export function SavedList({
   notes,
   followAccount = false,
   initialSaves = EMPTY_SAVES,
+  aliases = [],
 }: {
   markets: Market[];
   vendors: Vendor[];
   notes: SavedNote[];
   followAccount?: boolean;
   initialSaves?: Saves;
+  aliases?: readonly SaveAlias[];
 }) {
   const saves = useHydratedSaves(initialSaves);
-  const savedMarkets = markets.filter((market) => saves.markets.includes(market.slug));
-  const savedVendors = vendors.filter((vendor) => saves.vendors.includes(vendor.slug));
+  const savedMarkets = markets.flatMap((market) => {
+    const stored = storedSaveSlug(aliases, "market", saves.markets, market.slug);
+    return stored ? [{ market, stored }] : [];
+  });
+  const savedVendors = vendors.flatMap((vendor) => {
+    const stored = storedSaveSlug(aliases, "vendor", saves.vendors, vendor.slug);
+    return stored ? [{ vendor, stored }] : [];
+  });
   const empty =
     !savedMarkets.length &&
     !savedVendors.length &&
@@ -164,7 +182,7 @@ export function SavedList({
         <h2>{siteCopy["/saved"].markets}</h2>
         {savedMarkets.length ? (
           <ul className="mt-3 bg-card ring-1 ring-border">
-            {savedMarkets.map((market) => (
+            {savedMarkets.map(({ market, stored }) => (
               <li
                 key={market.id}
                 className="flex items-center gap-2 border-b border-border last:border-b-0"
@@ -193,7 +211,7 @@ export function SavedList({
                   </span>
                 </div>
                 <span className="pr-3">
-                  <SaveButton kind="market" slug={market.slug} name={market.name} />
+                  <SaveButton kind="market" slug={stored} name={market.name} />
                 </span>
               </li>
             ))}
@@ -206,7 +224,7 @@ export function SavedList({
         <h2>{siteCopy["/saved"].vendors}</h2>
         {savedVendors.length ? (
           <ul className="mt-3 bg-card ring-1 ring-border">
-            {savedVendors.map((vendor) => (
+            {savedVendors.map(({ vendor, stored }) => (
               <li
                 key={vendor.id}
                 className="flex items-center gap-2 border-b border-border last:border-b-0"
@@ -229,7 +247,7 @@ export function SavedList({
                   </span>
                 </Link>
                 <span className="pr-3">
-                  <SaveButton kind="vendor" slug={vendor.slug} name={vendor.name} />
+                  <SaveButton kind="vendor" slug={stored} name={vendor.name} />
                 </span>
               </li>
             ))}
@@ -242,6 +260,7 @@ export function SavedList({
         products={saves.products ?? []}
         markets={markets}
         vendors={vendors}
+        aliases={aliases}
         heading="h2"
       />
       <SavedNotesSection
@@ -250,6 +269,7 @@ export function SavedList({
         listings={saves.listings}
         markets={markets}
         vendors={vendors}
+        aliases={aliases}
         heading="h2"
         listClassName="mt-3 bg-card"
       />

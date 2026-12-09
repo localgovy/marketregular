@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SavedList } from "@/components/saved-rail";
 import { listBlogPosts } from "@/lib/blog";
 import { readMySaves } from "@/lib/data/account";
+import { loadSaveAliases } from "@/lib/data/save-aliases";
 import { getCurrentProfile, listMarkets, listVendors } from "@/lib/data/catalog";
 import { cookieLooksLikeSupabaseAuth } from "@/lib/supabase/auth-cookie";
 import { copyText, siteCopy } from "@/content/site-copy";
@@ -30,7 +31,10 @@ export default async function SavedPage() {
     listMarkets(),
     profile ? listVendors() : Promise.resolve([]),
   ]);
-  const loaded = profile ? await readMySaves() : { saves: EMPTY_SAVES, failed: false };
+  const [loaded, aliases] = await Promise.all([
+    profile ? readMySaves() : Promise.resolve({ saves: EMPTY_SAVES, failed: false }),
+    loadSaveAliases(),
+  ]);
   const saves = loaded.saves;
   const suggested = [...markets]
     .filter((market) => market.city.trim().toLowerCase() === LAUNCH_CITY.toLowerCase())
@@ -86,6 +90,7 @@ export default async function SavedPage() {
           notes={notes.map(({ slug, title, date, kicker }) => ({ slug, title, date, kicker }))}
           followAccount
           initialSaves={saves}
+          aliases={aliases}
         />
       ) : null}
     </div>

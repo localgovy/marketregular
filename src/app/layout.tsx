@@ -12,6 +12,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteFooterGate } from "@/components/site-footer-gate";
 import { JsonLd } from "@/components/json-ld";
 import { OAUTH_HASH_SCRUB_SCRIPT } from "@/lib/analytics";
+import { SIGNED_IN_BOOT } from "@/lib/signed-in-hint";
 import { SITE_TITLE } from "@/content/site-copy";
 import { SITE_NAME, SITE_URL, SITE_OG } from "@/lib/constants";
 import { SITE_DESCRIPTION, websiteJsonLd } from "@/lib/seo";
@@ -74,6 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${grotesk.variable} ${display.variable} ${nums.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-background text-foreground">
+        <script dangerouslySetInnerHTML={{ __html: SIGNED_IN_BOOT }} />
         <SiteGeo>
           <JsonLd data={websiteJsonLd()} />
           <SiteHeader />

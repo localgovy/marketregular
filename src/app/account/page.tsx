@@ -10,6 +10,8 @@ import {
   listVendors,
 } from "@/lib/data/catalog";
 import { loadAccount } from "@/lib/data/account";
+import { loadSaveAliases } from "@/lib/data/save-aliases";
+import { currentSaveSlugs } from "@/lib/save-aliases";
 import { listBlogPosts } from "@/lib/blog";
 import { toGeoMarket } from "@/lib/geo";
 import { nextOpenLabel } from "@/lib/schedule";
@@ -39,7 +41,7 @@ export default async function AccountPage() {
   const skip = session.supabase ? await skipsShopperOnboarding(session.supabase, profile) : false;
   if (!skip) redirect(onboardingHref("/account"));
 
-  const [account, markets, vendors, stalls, schedules, orders, portal, marketPortal] = await Promise.all([
+  const [account, markets, vendors, stalls, schedules, orders, portal, marketPortal, aliases] = await Promise.all([
     loadAccount(profile.id),
     listMarkets(),
     listVendors(),
@@ -48,6 +50,7 @@ export default async function AccountPage() {
     loadBuyerOrders(profile.id),
     loadVendorPortal(),
     loadMarketPortal(),
+    loadSaveAliases(),
   ]);
 
   const scheduleMap = new Map<string, MarketSchedule[]>();
@@ -64,23 +67,25 @@ export default async function AccountPage() {
   }
 
   const saves = account.saves;
+  const savedMarketSlugs = currentSaveSlugs(aliases, "market", saves.markets);
+  const savedVendorSlugs = currentSaveSlugs(aliases, "vendor", saves.vendors);
 
   const stallWeek = savedVendorsThisWeek(
-    saves.vendors,
+    savedVendorSlugs,
     stalls,
     markets,
     vendors,
     scheduleMap,
   );
   const sellingToday = savedVendorsSellingToday(
-    saves.vendors,
+    savedVendorSlugs,
     stalls,
     markets,
     vendors,
     scheduleMap,
   );
 
-  const weekSlugs = new Set(saves.markets);
+  const weekSlugs = new Set(savedMarketSlugs);
   for (const pick of stallWeek) {
     for (const place of pick.where) weekSlugs.add(place.marketSlug);
   }
@@ -101,7 +106,7 @@ export default async function AccountPage() {
       markets: market ? { name: market.name, slug: market.slug } : null,
     };
   });
-  const savedMarket = markets.find((market) => saves.markets.includes(market.slug));
+  const savedMarket = markets.find((market) => savedMarketSlugs.includes(market.slug));
 
   return (
     <AccountHome
@@ -128,6 +133,7 @@ export default async function AccountPage() {
       }))}
       applications={account.applications}
       saves={saves}
+      aliases={aliases}
       reviewCount={account.reviewCount}
       visitPlanEmailedAt={account.visitPlanEmailedAt}
       orders={orders}

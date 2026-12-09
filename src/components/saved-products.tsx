@@ -15,6 +15,7 @@ import { ProductSaveButton } from "@/components/save-button";
 import { WEEKDAYS } from "@/lib/constants";
 import { formatPrice } from "@/lib/format";
 import type { SavedProduct } from "@/lib/product-saves";
+import { followSaveSlug, type SaveAlias } from "@/lib/save-aliases";
 import type { Market, Vendor } from "@/types/database";
 
 function shortDays(days: number[]) {
@@ -29,13 +30,16 @@ function SavedProductCard({
   markets,
   photos,
   sales,
+  aliases,
 }: {
   product: SavedProduct;
   vendor?: Vendor;
   markets: Map<string, Market>;
   photos: Record<string, string>;
   sales: Record<string, SavedItemSale>;
+  aliases: readonly SaveAlias[];
 }) {
+  const vendorSlug = followSaveSlug(aliases, "vendor", product.vendorSlug);
   const vendorName = vendor?.name ?? product.vendorName;
   const ratingAvg = vendor ? vendor.rating_avg : product.ratingAvg;
   const reviewCount = vendor ? vendor.review_count : product.reviewCount;
@@ -46,7 +50,7 @@ function SavedProductCard({
         <div className="flex min-w-[min(100%,12rem)] max-w-full flex-1 items-center gap-2">
           <ListingMark src={vendor?.logo_url} plate />
           <p className="min-w-0">
-            <Link href={`/vendors/${product.vendorSlug}`} className="text-base font-medium hover:underline">
+            <Link href={`/vendors/${vendorSlug}`} className="text-base font-medium hover:underline">
               {vendorName}
             </Link>
             <ListingScore parens ratingAvg={ratingAvg} reviewCount={reviewCount} className="ml-2" />
@@ -56,8 +60,8 @@ function SavedProductCard({
       </div>
       <ul>
         {product.items.map((item, index) => {
-          const photoKey = menuItemPhotoPairKey(product.vendorSlug, item.name);
-          const saleKey = savedSaleLookupKey(product.vendorSlug, item.name, item.priceCents);
+          const photoKey = menuItemPhotoPairKey(vendorSlug, item.name);
+          const saleKey = savedSaleLookupKey(vendorSlug, item.name, item.priceCents);
           const live = saleKey ? sales[saleKey] : undefined;
           const price = formatPrice(live ? live.priceCents : item.priceCents);
           const offer = live?.offer ?? null;
@@ -93,7 +97,8 @@ function SavedProductCard({
       {product.markets.length ? (
         <ul>
           {product.markets.map((market) => {
-            const live = markets.get(market.slug);
+            const marketSlug = followSaveSlug(aliases, "market", market.slug);
+            const live = markets.get(marketSlug);
             const name = live?.name ?? market.name;
             const scoreAvg = live ? live.rating_avg : market.ratingAvg;
             const scoreCount = live ? live.review_count : market.reviewCount;
@@ -101,7 +106,7 @@ function SavedProductCard({
             return (
               <li key={market.slug} className="border-b border-border px-4 py-3 last:border-b-0">
                 <p className="min-w-0">
-                  <Link href={`/markets/${market.slug}`} className="text-base font-medium hover:underline">
+                  <Link href={`/markets/${marketSlug}`} className="text-base font-medium hover:underline">
                     {name}
                   </Link>
                   <ListingScore
@@ -136,12 +141,14 @@ export function SavedProductsSection({
   products,
   markets,
   vendors,
+  aliases = [],
   heading: Heading,
   className,
 }: {
   products: SavedProduct[];
   markets: Market[];
   vendors: Vendor[];
+  aliases?: readonly SaveAlias[];
   heading: "h2" | "h3";
   className?: string;
 }) {
@@ -152,12 +159,12 @@ export function SavedProductsSection({
     () =>
       products.flatMap((product) =>
         product.items.map((item) => ({
-          vendorSlug: product.vendorSlug,
+          vendorSlug: followSaveSlug(aliases, "vendor", product.vendorSlug),
           name: item.name,
           priceCents: item.priceCents,
         })),
       ),
-    [products],
+    [products, aliases],
   );
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [sales, setSales] = useState<Record<string, SavedItemSale>>({});
@@ -193,10 +200,11 @@ export function SavedProductsSection({
             <SavedProductCard
               key={product.slug}
               product={product}
-              vendor={vendorBySlug.get(product.vendorSlug)}
+              vendor={vendorBySlug.get(followSaveSlug(aliases, "vendor", product.vendorSlug))}
               markets={marketBySlug}
               photos={photos}
               sales={sales}
+              aliases={aliases}
             />
           ))}
         </ul>
