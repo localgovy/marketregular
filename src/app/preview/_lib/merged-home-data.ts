@@ -58,6 +58,8 @@ const AISLES = [
 
 const HERO_PLATE_COUNT = 5;
 const HERO_DRAW = 24;
+/** Today through this many days. Matches home_hero_plates. */
+const HERO_UPCOMING_DAYS = 60;
 
 const PRODUCT_PICKS: Array<{ vendorSlug: string; names: string[]; contain: boolean }> = [
   { vendorSlug: "future-bakery", names: ["San Francisco Sourdough Bread"], contain: false },
@@ -243,6 +245,26 @@ function offerForMenu(
     priceCents: menu.price_cents,
     cardSalesOpen: cardSalesOpen(),
   });
+}
+
+function vendorHasUpcomingMarket(
+  stalls: StallRef[],
+  marketsById: Map<string, Market>,
+  schedulesByMarket: Map<string, MarketSchedule[]>,
+  now: Date,
+) {
+  for (const stall of stalls) {
+    if (!stall.days.length) continue;
+    const market = marketsById.get(stall.market_id);
+    if (!market) continue;
+    const days = new Set(stall.days);
+    const schedules = (schedulesByMarket.get(market.id) ?? []).filter((row) =>
+      days.has(Number(row.weekday)),
+    );
+    if (nextOpenSlot(schedules, market.province, now, { horizonDays: HERO_UPCOMING_DAYS })) return true;
+    if (sessionToday(schedules, market.province, now) === "done") return true;
+  }
+  return false;
 }
 
 function torontoYmd(now: Date) {
@@ -732,7 +754,7 @@ async function readHomeDaySlice(day: string): Promise<HomeDaySlice> {
   };
 }
 
-const loadCachedHomeSlice = unstable_cache(readHomeDaySlice, ["home-day-slice-v1"], {
+const loadCachedHomeSlice = unstable_cache(readHomeDaySlice, ["home-day-slice-v2"], {
   revalidate: PUBLISHED_ROWS_REVALIDATE_SECONDS,
   tags: [DIRECTORY_TAG],
 });
@@ -803,6 +825,7 @@ function assembleHome(
   }
 
   const products: MergedProductCard[] = [];
+  const plateFallbacks: MergedProductCard[] = [];
   const clockProducts: HomeClockSource["products"] = [];
   for (const pick of PRODUCT_PICKS) {
     const vendor = vendorBySlug.get(pick.vendorSlug);
@@ -815,7 +838,7 @@ function assembleHome(
     const when = visit
       ? visitWhen(visit, now)
       : { chip: "See hours", chipKind: "next" as const, when: "See the vendor's markets" };
-    products.push({
+    const card: MergedProductCard = {
       name: menu.name,
       href: `/vendors/${vendor.slug}#menu`,
       imageUrl: menu.image_url,
@@ -829,7 +852,9 @@ function assembleHome(
       stall: formatStallNote(visit?.stall.stall ?? null),
       ...when,
       saleOffer: offerForMenu(menu, vendor.slug),
-    });
+    };
+    products.push(card);
+    if (vendorHasUpcomingMarket(stalls, marketsById, schedulesByMarket, now)) plateFallbacks.push(card);
   }
 
   const featured: MergedVendorCard[] = [];
@@ -912,7 +937,7 @@ function assembleHome(
         imageUrl: vegetables?.url ?? null,
         alt: vegetables?.alt ?? "Vegetables at a market stall",
       },
-      plates: plates.length ? plates : platesFromProducts(products, now),
+      plates: plates.length ? plates : platesFromProducts(plateFallbacks, now),
     },
     products,
     aisles: AISLES.map((aisle) => {

@@ -16,6 +16,9 @@ import { HomeSignupCard } from "@/components/home-signup-card";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
+const marketFilterChip =
+  "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm border border-[#cfc6b6] bg-background px-3 text-sm font-semibold whitespace-nowrap text-foreground";
+
 const NAV = [
   { href: "/markets", label: "Markets" },
   { href: "/products", label: "Products" },
@@ -508,45 +511,44 @@ export function MergedHomepage({
                 All {tally(data.census.markets)} markets
               </Link>
             </div>
-            <div role="group" aria-label="Filter markets" className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
-              {(
-                [
-                  ["open", "Open now", markets.counts.open],
-                  ["later", "Later today", markets.counts.later],
-                  ["weekend", "This weekend", markets.counts.weekend],
-                ] as const
-              ).map(([id, label, count]) => {
-                const selected = tab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => chooseTab(id)}
-                    className={cn(
-                      "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm border border-[#cfc6b6] bg-background px-3 text-sm font-semibold whitespace-nowrap",
-                      selected && "border-board bg-board text-chalk",
-                    )}
-                  >
-                    {label}
-                    <span className={cn("type-census text-base", selected ? "text-[#f4a090]" : "text-muted-foreground")}>
-                      {tally(count)}
-                    </span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                aria-pressed={tab === "near"}
-                onClick={() => chooseTab("near")}
-                className={cn(
-                  "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm border border-[#cfc6b6] bg-background px-3 text-sm font-semibold whitespace-nowrap",
-                  tab === "near" && "border-board bg-board text-chalk",
-                )}
-              >
-                <PinMark size="chip" />
-                Near me
-              </button>
+            <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+              <div role="group" aria-label="Filter markets" className="flex gap-1.5">
+                {(
+                  [
+                    ["open", "Open now", markets.counts.open],
+                    ["later", "Later today", markets.counts.later],
+                    ["weekend", "This weekend", markets.counts.weekend],
+                  ] as const
+                ).map(([id, label, count]) => {
+                  const selected = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => chooseTab(id)}
+                      className={cn(marketFilterChip, selected && "border-board bg-board text-chalk")}
+                    >
+                      {label}
+                      <span className={cn("type-census text-base", selected ? "text-[#f4a090]" : "text-muted-foreground")}>
+                        {tally(count)}
+                      </span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  aria-pressed={tab === "near"}
+                  onClick={() => chooseTab("near")}
+                  className={cn(marketFilterChip, tab === "near" && "border-board bg-board text-chalk")}
+                >
+                  <PinMark size="chip" />
+                  Near me
+                </button>
+              </div>
+              <Link href="/events" className={marketFilterChip}>
+                Holiday events
+              </Link>
             </div>
             {tab === "near" && locating ? (
               <p className="mb-2 rounded-sm border border-dashed border-[#cfc6b6] bg-secondary px-2.5 py-2 text-sm text-muted-foreground">
@@ -609,9 +611,6 @@ export function MergedHomepage({
                   {tab === "near" ? "All markets" : "See every market open today"}
                 </Link>
               )}
-              <Link href="/events" className="text-sm font-semibold">
-                Holiday events
-              </Link>
             </div>
           </div>
         </section>
