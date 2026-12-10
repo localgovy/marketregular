@@ -548,13 +548,66 @@ function ProductCard({
   );
 }
 
+export type MarketProfileFloor = {
+  slug: string;
+  label: string;
+  vendorCount: number;
+  href: string;
+};
+
+export type MarketProfileFloorSwitch = {
+  activeSlug: string;
+  floors: MarketProfileFloor[];
+};
+
+function FloorChips({ floorSwitch }: { floorSwitch: MarketProfileFloorSwitch }) {
+  return (
+    <div className="mt-4 border-t border-border pt-4">
+      <p id="market-floor-switch" className="text-sm text-muted-foreground">
+        Switch market
+      </p>
+      <div
+        className="mt-2 grid grid-cols-2 ring-1 ring-board"
+        role="group"
+        aria-labelledby="market-floor-switch"
+      >
+        {floorSwitch.floors.map((floor, index) => {
+          const selected = floor.slug === floorSwitch.activeSlug;
+          return (
+            <Link
+              key={floor.slug}
+              href={floor.href}
+              aria-current={selected ? "page" : undefined}
+              className={cn(
+                "flex min-w-0 flex-col gap-0.5 px-3 py-2.5",
+                index > 0 && "border-l border-board",
+                selected
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-secondary text-foreground hover:bg-card",
+              )}
+            >
+              <span className="text-sm font-medium">{floor.label}</span>
+              <span className={cn("type-nums text-sm", !selected && "text-muted-foreground")}>
+                {formatCensus(floor.vendorCount)} vendors
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function MarketProfileMock({
   data,
   audience = false,
+  floorSwitch,
 }: {
   data: MarketProfilePreview;
   /** Public page only. Previews do not count. */
   audience?: boolean;
+  /** Preview only. Swaps this profile between two listings of one market. */
+  floorSwitch?: MarketProfileFloorSwitch;
 }) {
   const market = data.market;
   const now = useNow(data.nowMs);
@@ -613,6 +666,7 @@ export function MarketProfileMock({
   const rated = data.feed.filter((item) => item.rating != null);
   const average =
     rated.length > 0 ? rated.reduce((sum, item) => sum + (item.rating ?? 0), 0) / rated.length : null;
+  const siblingNote = floorSwitch ? null : data.siblingNote;
 
   function resetLimit() {
     setLimit(PAGE_SIZE);
@@ -669,20 +723,21 @@ export function MarketProfileMock({
                 </div>
               </div>
             </div>
-            {market.about || market.tags.length || data.siblingNote ? (
+            {floorSwitch ? <FloorChips floorSwitch={floorSwitch} /> : null}
+            {market.about || market.tags.length || siblingNote ? (
               <div className="mt-4">
                 {market.about ? (
                   <p className="text-base leading-relaxed text-muted-foreground">{market.about}</p>
                 ) : null}
                 <TagList className={market.about ? "mt-3" : undefined} tags={market.tags} />
-                {data.siblingNote ? (
+                {siblingNote ? (
                   <p
                     className={cn(
                       "text-base text-muted-foreground",
                       market.about || market.tags.length ? "mt-3" : undefined,
                     )}
                   >
-                    {data.siblingNote}
+                    {siblingNote}
                     {data.siblingLead && data.otherFloors.length ? (
                       <>
                         {` ${data.siblingLead} `}
