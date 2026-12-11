@@ -20,3 +20,21 @@ as $$
 $$;
 
 revoke all on function public.password_change_pending() from public, anon, authenticated;
+
+create or replace function public.username_is_taken(p_username text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where username = lower(btrim(p_username))
+      and id is distinct from (select auth.uid())
+  );
+$$;
+
+revoke all on function public.username_is_taken(text) from public, anon, authenticated;
+grant execute on function public.username_is_taken(text) to authenticated;

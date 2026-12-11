@@ -25,14 +25,34 @@ export async function usernameAvailable(raw: string) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { available: false as const, error: "Sign in first." };
-  const { data, error: queryError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("username", username)
-    .maybeSingle();
-  if (queryError) return { available: false as const, error: "Could not check that handle." };
-  if (data && data.id !== user.id) return { available: false as const, error: "That handle is taken." };
-  return { available: true as const, error: null };
+  const { data, error: queryError } = await supabase.rpc("username_is_taken", {
+    p_username: username,
+  });
+  if (!queryError && typeof data === "boolean") {
+    if (data) return { available: false as const, error: "That handle is taken." };
+    return { available: true as const, error: null };
+  }
+  // The check function is not on this database yet. The service role can see
+  // every handle; the reply is still only taken or free.
+  const missing =
+    queryError?.code === "PGRST202" ||
+    (queryError?.message ?? "").toLowerCase().includes("username_is_taken");
+  if (missing) {
+    const service = createServiceClient();
+    if (service) {
+      const { data: row, error: lookupError } = await service
+        .from("profiles")
+        .select("id")
+        .eq("username", username)
+        .maybeSingle();
+      if (!lookupError) {
+        if (row && row.id !== user.id) return { available: false as const, error: "That handle is taken." };
+        return { available: true as const, error: null };
+      }
+    }
+  }
+  console.error("onboarding.username", queryError?.code ?? "unknown");
+  return { available: false as const, error: "Could not check that handle." };
 }
 
 export async function completeOnboarding(formData: FormData) {

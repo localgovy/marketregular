@@ -468,3 +468,9 @@ test("the newest password lock reads the account row, and handles use that check
   assert.match(statement, /raw_app_meta_data/);
   assert.equal(/auth\.jwt\s*\(/i.test(statement), false);
   assert.match(statement.toLowerCase(), /security definer/);
+  assert.match(sql, /grant execute on function public.username_is_taken\(text\) to authenticated/);
+  assert.match(sql, /revoke all on function public.username_is_taken\(text\) from public, anon, authenticated/);
+  const onboarding = readFileSync(new URL("../src/app/actions/onboarding.ts", import.meta.url), "utf8");
+  assert.match(onboarding, /username_is_taken/);
+  assert.match(onboarding, /PGRST202/);
+});
