@@ -76,4 +76,11 @@ test("header search migration keeps the old rows and indexes short words", () =>
   assert.match(sql, /header menu hits changed/);
   assert.match(sql, /regexp_split_to_array\(public\.fold_search_text\(vm\.name\)/);
   assert.match(sql, /char_length\(part\) < 3/);
+  const halls = readFileSync(
+    join(root, "supabase/migrations/20261211220000_header_search_halls.sql"),
+    "utf8",
+  );
+  assert.match(halls, /header menu hits changed/);
+  assert.match(halls, /header vendor hits changed/);
+  assert.match(halls, /'market_id', mv\.market_id/);
 });

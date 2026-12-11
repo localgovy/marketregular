@@ -1100,24 +1100,74 @@ let directorySnapshotMemory: DirectorySnapshot | null = null;
 let directorySnapshotTask: Promise<DirectorySnapshot> | null = null;
 let directorySnapshotGeneration = 0;
 
+const HEADER_SEARCH_CACHE_MS = 10_000;
+const HEADER_SEARCH_CACHE_LIMIT = 50;
+
 const headerSearchCache = new Map<string, { expires: number; value: unknown }>();
 const headerSearchInflight = new Map<string, Promise<unknown>>();
+let headerPlaceMemory: { expires: number; value: unknown } | null = null;
+let headerPlaceTask: Promise<unknown> | null = null;
+
+function rememberHeaderSearch(query: string, value: unknown, now: number) {
+  for (const [key, entry] of headerSearchCache) {
+    if (entry.expires <= now) headerSearchCache.delete(key);
+  }
+  headerSearchCache.delete(query);
+  while (headerSearchCache.size >= HEADER_SEARCH_CACHE_LIMIT) {
+    const oldest = headerSearchCache.keys().next().value;
+    if (oldest === undefined) break;
+    headerSearchCache.delete(oldest);
+  }
+  headerSearchCache.set(query, { expires: now + HEADER_SEARCH_CACHE_MS, value });
+}
+
+/**
+ * Markets and schedules do not depend on the letters. One load per process,
+ * shared by later header searches, until a publish clears the directory or
+ * the directory snapshot's lifetime passes.
+ */
+export function shareHeaderPlaces<T>(load: () => Promise<T>): Promise<T> {
+  if (headerPlaceMemory && headerPlaceMemory.expires <= Date.now()) headerPlaceMemory = null;
+  if (headerPlaceMemory) return Promise.resolve(headerPlaceMemory.value as T);
+  if (headerPlaceTask) return headerPlaceTask as Promise<T>;
+  const generation = directorySnapshotGeneration;
+  const task = load()
+    .then((value) => {
+      if (generation === directorySnapshotGeneration) {
+        headerPlaceMemory = {
+          expires: Date.now() + DIRECTORY_REVALIDATE_SECONDS * 1000,
+          value,
+        };
+      }
+      return value;
+    })
+    .finally(() => {
+      if (headerPlaceTask === task) headerPlaceTask = null;
+    });
+  headerPlaceTask = task;
+  return task;
+}
 
 /**
  * One header search at a time per query. A finished read stays for 10 seconds
  * so the next keystroke can recompute open and later from the same halls.
+ * Expired reads are dropped, and only the 50 newest queries are kept.
  */
 export function shareHeaderSearch<T>(query: string, load: () => Promise<T>): Promise<T> {
+  const now = Date.now();
   const cached = headerSearchCache.get(query);
-  if (cached && cached.expires > Date.now()) return Promise.resolve(cached.value as T);
+  if (cached && cached.expires > now) {
+    headerSearchCache.delete(query);
+    headerSearchCache.set(query, cached);
+    return Promise.resolve(cached.value as T);
+  }
+  if (cached) headerSearchCache.delete(query);
   const pending = headerSearchInflight.get(query);
   if (pending) return pending as Promise<T>;
   const generation = directorySnapshotGeneration;
   const promise = load()
     .then((value) => {
-      if (generation === directorySnapshotGeneration) {
-        headerSearchCache.set(query, { expires: Date.now() + 10_000, value });
-      }
+      if (generation === directorySnapshotGeneration) rememberHeaderSearch(query, value, Date.now());
       return value;
     })
     .finally(() => {
@@ -1152,6 +1202,8 @@ export function clearDirectoryMemory() {
   directorySnapshotTask = null;
   headerSearchCache.clear();
   headerSearchInflight.clear();
+  headerPlaceMemory = null;
+  headerPlaceTask = null;
 }
 
 async function buildDirectorySnapshot(generation: number): Promise<DirectorySnapshot> {

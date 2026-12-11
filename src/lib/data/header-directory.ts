@@ -1,6 +1,7 @@
 import { chunkIds } from "@/lib/data/id-chunks";
 import {
   peekDirectorySnapshot,
+  shareHeaderPlaces,
   type DirectorySnapshotPeek,
 } from "@/lib/data/catalog";
 import { localMarkets, localSchedules, localStalls, localVendors } from "@/lib/data/local";
@@ -69,15 +70,50 @@ function readMenuRows(data: unknown): HeaderMenuRow[] {
   });
 }
 
-async function headerMenuHits(query: string): Promise<HeaderMenuRow[]> {
-  if (isInjectionProbe(query)) return [];
+type StallHall = { market_id: string; days: number[] };
+
+type NamedRows = {
+  rows: HeaderMenuRow[];
+  /** Null when the lookup did not return halls, so the stall read still runs. */
+  halls: Map<string, StallHall[]> | null;
+};
+
+function parseHalls(value: unknown): StallHall[] {
+  if (!Array.isArray(value)) return [];
+  const halls: StallHall[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.market_id !== "string") continue;
+    halls.push({ market_id: row.market_id, days: asDays(row.days) });
+  }
+  return halls;
+}
+
+/** Null when a returned row has no halls column. An empty list has nothing to attach. */
+function hallsByVendor(data: unknown, idKey: "vendor_id" | "id"): Map<string, StallHall[]> | null {
+  if (!Array.isArray(data)) return null;
+  if (!data.length) return new Map();
+  if (data.some((row) => !row || typeof row !== "object" || !("halls" in row))) return null;
+  const halls = new Map<string, StallHall[]>();
+  for (const row of data) {
+    const item = row as Record<string, unknown>;
+    const id = item[idKey];
+    if (typeof id !== "string" || halls.has(id)) continue;
+    halls.set(id, parseHalls(item.halls));
+  }
+  return halls;
+}
+
+async function headerMenuHits(query: string): Promise<NamedRows> {
+  if (isInjectionProbe(query)) return { rows: [], halls: new Map() };
   const supabase = createServiceClient();
   if (!supabase) searchFailed();
   const { data, error } = await supabase
     .rpc("header_menu_hits", { q: query })
     .abortSignal(AbortSignal.timeout(HEADER_READ_MS));
   if (error) searchFailed();
-  return readMenuRows(data);
+  return { rows: readMenuRows(data), halls: hallsByVendor(data, "vendor_id") };
 }
 
 type NarrowMarket = HeaderDirectory["markets"][number];
@@ -209,8 +245,6 @@ async function selectChunks<T>(
   return pages.flat();
 }
 
-type ColdNames = { markets: NarrowMarket[]; vendors: NarrowVendor[] };
-
 function readMarkets(data: unknown): NarrowMarket[] {
   if (!Array.isArray(data)) searchFailed();
   const markets: NarrowMarket[] = [];
@@ -272,35 +306,82 @@ async function loadSchedules(): Promise<MarketSchedule[]> {
   });
 }
 
-async function loadColdNames(query: string): Promise<ColdNames> {
+type HeaderPlaces = { markets: NarrowMarket[]; schedules: MarketSchedule[] };
+
+async function loadMarkets(): Promise<NarrowMarket[]> {
   const supabase = createServiceClient();
-  if (!supabase) return { markets: [], vendors: [] };
-  const [markets, vendors] = await Promise.all([
-    supabase
-      .from("published_markets")
-      .select("id, slug, name, city, province, logo_url")
-      .limit(1000)
-      .abortSignal(AbortSignal.timeout(HEADER_READ_MS)),
-    supabase
-      .rpc("header_vendor_hits", { q: query })
-      .limit(1000)
-      .abortSignal(AbortSignal.timeout(HEADER_READ_MS)),
-  ]);
-  if (markets.error || vendors.error) searchFailed();
-  return { markets: readMarkets(markets.data), vendors: readVendors(vendors.data) };
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("published_markets")
+    .select("id, slug, name, city, province, logo_url")
+    .limit(1000)
+    .abortSignal(AbortSignal.timeout(HEADER_READ_MS));
+  if (error) searchFailed();
+  return readMarkets(data);
+}
+
+async function loadHeaderPlaces(): Promise<HeaderPlaces> {
+  const [markets, schedules] = await Promise.all([loadMarkets(), loadSchedules()]);
+  return { markets, schedules };
+}
+
+type VendorPack = { vendors: NarrowVendor[]; halls: Map<string, StallHall[]> | null };
+
+async function loadVendorHits(query: string): Promise<VendorPack> {
+  const supabase = createServiceClient();
+  if (!supabase) return { vendors: [], halls: new Map() };
+  const { data, error } = await supabase
+    .rpc("header_vendor_hits", { q: query })
+    .limit(1000)
+    .abortSignal(AbortSignal.timeout(HEADER_READ_MS));
+  if (error) searchFailed();
+  return { vendors: readVendors(data), halls: hallsByVendor(data, "id") };
+}
+
+function combinedHalls(
+  menuHalls: Map<string, StallHall[]> | null,
+  vendorHalls: Map<string, StallHall[]> | null,
+): Map<string, StallHall[]> | null {
+  if (!menuHalls || !vendorHalls) return null;
+  const halls = new Map(vendorHalls);
+  for (const [id, rows] of menuHalls) {
+    if (!halls.has(id)) halls.set(id, rows);
+  }
+  return halls;
+}
+
+function stallsFromHalls(halls: Map<string, StallHall[]>): StallRef[] {
+  const stalls: StallRef[] = [];
+  for (const [vendorId, rows] of halls) {
+    for (const hall of rows) {
+      stalls.push({
+        id: vendorId,
+        name: "",
+        slug: "",
+        market_id: hall.market_id,
+        stall: null,
+        days: hall.days,
+      });
+    }
+  }
+  return stalls;
 }
 
 /**
  * Name matches and the halls those stalls use. Does not sort the directory
- * or load every vendor. Callers pass menu vendor ids so product halls are included.
+ * or load every vendor. Menu vendor ids fill halls the name lookup did not return.
  */
 export async function loadColdHeaderDirectory(
   query: string,
   menuVendorIds: readonly string[],
 ): Promise<HeaderDirectory> {
   if (!createServiceClient()) return fromLocal();
-  const [names, schedules] = await Promise.all([loadColdNames(query), loadSchedules()]);
-  return finishCold(names, menuVendorIds, schedules);
+  const [menu, vendors, places] = await Promise.all([
+    headerMenuHits(query),
+    loadVendorHits(query),
+    shareHeaderPlaces(loadHeaderPlaces),
+  ]);
+  return finishCold(vendors, places, menuVendorIds, menu.halls);
 }
 
 /** Menu rows plus the halls and names the header ranks. Uses a warm snapshot when this process already has one. */
@@ -310,31 +391,35 @@ export async function loadHeaderSearchInputs(query: string): Promise<{
 }> {
   const warm = peekDirectorySnapshot();
   if (warm) {
-    const menuRows = await headerMenuHits(query);
-    return { directory: fromWarm(warm), menuRows };
+    const menu = await headerMenuHits(query);
+    return { directory: fromWarm(warm), menuRows: menu.rows };
   }
   if (!createServiceClient()) {
-    const menuRows = await headerMenuHits(query);
-    return { directory: fromLocal(), menuRows };
+    const menu = await headerMenuHits(query);
+    return { directory: fromLocal(), menuRows: menu.rows };
   }
-  const [menuRows, names, schedules] = await Promise.all([
+  const [menu, vendors, places] = await Promise.all([
     headerMenuHits(query),
-    loadColdNames(query),
-    loadSchedules(),
+    loadVendorHits(query),
+    shareHeaderPlaces(loadHeaderPlaces),
   ]);
-  const vendorIds = [...new Set(menuRows.map((row) => row.vendor_id))];
-  const directory = await finishCold(names, vendorIds, schedules);
-  return { directory, menuRows };
+  const directory = await finishCold(vendors, places, menu.rows.map((row) => row.vendor_id), menu.halls);
+  return { directory, menuRows: menu.rows };
 }
 
 async function finishCold(
-  names: ColdNames,
+  vendors: VendorPack,
+  places: HeaderPlaces,
   menuVendorIds: readonly string[],
-  schedules: MarketSchedule[],
+  menuHalls: Map<string, StallHall[]> | null,
 ): Promise<HeaderDirectory> {
+  const halls = combinedHalls(menuHalls, vendors.halls);
+  if (halls) {
+    return directoryFromLists(vendors.vendors, places.markets, stallsFromHalls(halls), places.schedules);
+  }
   const supabase = createServiceClient();
   if (!supabase) return fromLocal();
-  const vendorIds = [...new Set([...names.vendors.map((vendor) => vendor.id), ...menuVendorIds])];
+  const vendorIds = [...new Set([...vendors.vendors.map((vendor) => vendor.id), ...menuVendorIds])];
   const stallRows = await selectChunks<Record<string, unknown>>(vendorIds, (slice) =>
     supabase
       .from("published_stalls")
@@ -354,5 +439,5 @@ async function finishCold(
       days: asDays(row.days),
     });
   }
-  return directoryFromLists(names.vendors, names.markets, stalls, schedules);
+  return directoryFromLists(vendors.vendors, places.markets, stalls, places.schedules);
 }

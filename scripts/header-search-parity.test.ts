@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { searchDirectory } from "../src/lib/data/catalog.ts";
+import { clearDirectoryMemory, searchDirectory, shareHeaderSearch } from "../src/lib/data/catalog.ts";
 import { loadColdHeaderDirectory, loadHeaderSearchInputs } from "../src/lib/data/header-directory.ts";
 import {
   rankHeaderSearch,
@@ -84,6 +84,29 @@ function sameSuggestions(query: string, before: HeaderSearchSuggestions, after: 
   logoFilled(before.vendors, after.vendors);
   logoFilled(before.markets, after.markets);
 }
+
+test("header search cache keeps the fifty newest queries", async () => {
+  clearDirectoryMemory();
+  for (let i = 0; i < 55; i += 1) {
+    const value = await shareHeaderSearch(`q${i}`, async () => `v${i}`);
+    assert.equal(value, `v${i}`);
+  }
+  let reloaded = false;
+  const oldest = await shareHeaderSearch("q0", async () => {
+    reloaded = true;
+    return "fresh";
+  });
+  assert.equal(reloaded, true);
+  assert.equal(oldest, "fresh");
+  let recentReloaded = false;
+  const recent = await shareHeaderSearch("q54", async () => {
+    recentReloaded = true;
+    return "nope";
+  });
+  assert.equal(recentReloaded, false);
+  assert.equal(recent, "v54");
+  clearDirectoryMemory();
+});
 
 test("header search matches the directory ranking", async () => {
   const cardSalesOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
