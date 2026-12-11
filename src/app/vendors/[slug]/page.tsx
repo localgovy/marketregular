@@ -26,10 +26,7 @@ export const dynamic = "force-static";
 export const dynamicParams = true;
 
 async function loadPublishedVendor(slug: string) {
-  const [vendor, contact] = await Promise.all([
-    getVendorBySlug(slug),
-    getListingContact("vendor", slug),
-  ]);
+  const vendor = await getVendorBySlug(slug);
   // notFound() and permanentRedirect() return never in this function. Awaiting a
   // separate Promise<never> does not narrow vendor, and the production build fails.
   if (!vendor) {
@@ -38,6 +35,7 @@ async function loadPublishedVendor(slug: string) {
     await connection();
     notFound();
   }
+  const contact = await getListingContact("vendor", slug);
   return { vendor, contact };
 }
 
