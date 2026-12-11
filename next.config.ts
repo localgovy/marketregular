@@ -54,9 +54,9 @@ async function liveListingRedirects() {
 
 const nextConfig: NextConfig = {
   experimental: {
-    // One page at a time on each worker. The build reads the directory once;
-    // extra in-flight pages would only hold more trees on the same cores.
-    staticGenerationMaxConcurrency: 1,
+    // Four pages in flight on each worker. The directory snapshot is already
+    // one shared read per worker, so a slow page can overlap the others.
+    staticGenerationMaxConcurrency: 4,
     serverActions: {
       bodySizeLimit: "6mb",
     },

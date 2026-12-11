@@ -129,6 +129,8 @@ export type BuildSnapshot = {
   reviewPool(marketId: string, vendorIds: readonly string[]): StoredReview[];
   hallsFor(vendorIds: readonly string[]): Map<string, VendorHall[]>;
   findMenus(slugs: readonly string[], classifiers: readonly string[]): FindMenuPick[];
+  menus(): MenuItem[];
+  assignments(): FindAssignmentPick[];
   records(): BuildDirectoryRecords;
 };
 
@@ -711,6 +713,12 @@ function indexSnapshot(file: SnapshotFile): BuildSnapshot {
       );
     },
     findMenus,
+    menus() {
+      return file.menus;
+    },
+    assignments() {
+      return file.assignments;
+    },
     records() {
       return {
         markets: file.markets,
@@ -834,7 +842,6 @@ async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
     current &&
     current.version === VERSION &&
     current.token === file.token &&
-    current.vendors.length === file.vendors.length &&
     current.markets.length === file.markets.length
   ) {
     manifestMemory = current;
@@ -842,18 +849,11 @@ async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
   }
   const applyHrefs = await applyHrefsByMarket();
   for (const [id, href] of applyHrefs) applyMemory.set(id, href);
+  // Stall pages render on first request. Writing one JSON file per stall
+  // only existed so the build could prerender them.
   await rm(sliceRoot, { recursive: true, force: true });
-  await mkdir(path.join(sliceRoot, "vendor"), { recursive: true });
   await mkdir(path.join(sliceRoot, "market"), { recursive: true });
   const jobs: { file: string; body: string }[] = [];
-  const vendorSlugs: string[] = [];
-  for (const vendor of file.vendors) {
-    if (!SLUG.test(vendor.slug)) throw new Error(`Listing slug is not a safe file name: ${vendor.slug}`);
-    const slice = vendorSlice(snap, vendor.slug, file.token);
-    if (!slice) continue;
-    vendorSlugs.push(vendor.slug);
-    jobs.push({ file: slicePath("vendor", vendor.slug), body: JSON.stringify(slice) });
-  }
   const marketSlugs: string[] = [];
   for (const market of file.markets) {
     if (!SLUG.test(market.slug)) throw new Error(`Listing slug is not a safe file name: ${market.slug}`);
@@ -868,40 +868,11 @@ async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
   const manifest: SliceManifest = {
     version: VERSION,
     token: file.token,
-    vendors: vendorSlugs,
+    vendors: [],
     markets: marketSlugs,
   };
   await writeFile(path.join(sliceRoot, "manifest.json"), JSON.stringify(manifest));
   manifestMemory = manifest;
-}
-
-function vendorSlice(snap: BuildSnapshot, slug: string, token: string): VendorBuildSlice | null {
-  const vendor = snap.vendorBySlug(slug);
-  if (!vendor) return null;
-  const links = snap.linksForVendor(vendor.id);
-  const marketIds = [...new Set(links.map((link) => link.market_id))];
-  const markets = marketIds.flatMap((id) => {
-    const market = snap.marketById(id);
-    return market && market.status === "published" ? [market] : [];
-  });
-  return {
-    version: VERSION,
-    token,
-    id: vendor.id,
-    slug,
-    claimed: snap.isClaimed("vendor", vendor.id),
-    contact: snap.contact("vendor", slug),
-    vendor,
-    menus: snap.menusForVendor(vendor.id),
-    links,
-    markets,
-    posts: snap.postsForMarkets(marketIds, VENDOR_POST_CAP).map((post) => ({
-      ...post,
-      profiles: post.profiles ? { display_name: post.profiles.display_name, avatar_url: null } : null,
-    })),
-    schedules: markets.flatMap((market) => snap.schedulesFor(market.id)),
-    reviews: snap.reviewsForVendor(vendor.id),
-  };
 }
 
 function marketSlice(
@@ -1002,7 +973,7 @@ async function applyHrefsByMarket() {
   return hrefs;
 }
 
-/** Slug list for prerender. The snapshot and its per-listing files are written once here. */
+/** Slug list for prerender. Market slices are written once, before this returns. */
 export async function listingBuildSlugs(kind: "vendor" | "market"): Promise<string[]> {
   if (!isProductionBuild()) return [];
   await ensureBuildSnapshot();

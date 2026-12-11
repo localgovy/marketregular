@@ -104,8 +104,13 @@ test("the newest posts across halls survive the per-hall cap", () => {
 test("the production build still refuses a query per listing page", () => {
   assert.deepEqual(findBuildSnapshotProblems(), []);
   const broken = buildSnapshotProblemsIn((file) => {
-    if (file === "src/lib/data/catalog.ts") return "export const getMarketBySlug = cache(async function getMarketBySlug() {\n  return null;\n})\n";
-    return "staticGenerationMaxConcurrency: 1\nawait requireBuildSnapshot()\nexport const dynamic = \"force-dynamic\"\nrequireBuildSnapshot()";
+    if (file === "src/lib/data/catalog.ts") {
+      return "export const getMarketBySlug = cache(async function getMarketBySlug() {\n  return null;\n})\n";
+    }
+    if (file === "src/app/vendors/[slug]/page.tsx") {
+      return "if (isProductionBuild()) return [];\n";
+    }
+    return "staticGenerationMaxConcurrency: 4\nlistingBuildSlugs(\nexport const dynamic = \"force-dynamic\"\nreadListingBuildClaim(\nrequireBuildSnapshot()\nsnap.menus()\n";
   });
   assert.ok(broken.some((problem) => problem.includes("getMarketBySlug")));
 });

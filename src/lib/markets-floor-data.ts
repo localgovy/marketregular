@@ -11,6 +11,7 @@ import { saleOffer, VENDOR_SALES_OPEN } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { vendorProductTags } from "@/lib/vendor-tags";
+import { isProductionBuild, requireBuildSnapshot } from "@/lib/data/build-snapshot";
 import { listMarkets, listSchedules, listStalls, listVendors } from "@/lib/data/catalog";
 import { isSupabaseConfigured } from "@/lib/constants";
 import type {
@@ -31,8 +32,8 @@ type MenuTaxRow = {
   vendor_id: string;
   name: string;
   price_cents: number | null;
-  product_category: string | null;
-  product_slug: string | null;
+  product_category?: string | null;
+  product_slug?: string | null;
   can_buy?: boolean | null;
   contains_alcohol?: boolean | null;
 };
@@ -80,7 +81,7 @@ function rememberSample(
   if (samples.some((sample) => sample.name === name)) return;
   const next: FloorTaxonomySample = {
     name,
-    href: sampleHref(row.product_slug, category),
+    href: sampleHref(row.product_slug ?? null, category),
     priceCents: visiblePriceCents(category, row.price_cents, row.contains_alcohol === true),
     category,
     saleOffer: saleOffer({
@@ -152,50 +153,12 @@ async function readPages<T extends { id?: string; menu_id?: string }>(
   return rows;
 }
 
-async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
-  const supabase = createServiceClient();
-  if (!supabase) return {};
-  const cardSalesOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
-  const menuColumns = {
-    current:
-      "id, vendor_id, name, price_cents, product_category, product_slug, can_buy, contains_alcohol",
-  };
-  const [menus, assignments, vendors] = await Promise.all([
-    readPages<MenuTaxRow>("menus", FLOOR_TAXONOMY_PAGE_CAP, async (from) => {
-      const read = (columns: string) =>
-        supabase
-          .from("published_menus")
-          .select(columns)
-          .order("id")
-          .range(from, from + FLOOR_TAXONOMY_PAGE - 1);
-      let columns = menuColumns.current;
-      let result = await read(columns);
-      const message = (result.error?.message ?? "").toLowerCase();
-      if (
-        result.error &&
-        columns.includes("can_buy") &&
-        (message.includes("can_buy") || message.includes("contains_alcohol"))
-      ) {
-        columns = "id, vendor_id, name, price_cents, product_category, product_slug";
-        menuColumns.current = columns;
-        result = await read(columns);
-      }
-      return { data: (result.data ?? null) as MenuTaxRow[] | null, error: result.error };
-    }),
-    readPages<AssignRow>("facets", FLOOR_TAXONOMY_PAGE_CAP, async (from) => {
-      const { data, error } = await supabase
-        .from("vendor_menu_classifier_assignments")
-        .select("menu_id, classifier_slug")
-        .or("classifier_slug.like.origin.*,classifier_slug.like.diet.*,classifier_slug.like.production.*")
-        .order("menu_id")
-        .order("classifier_slug")
-        .range(from, from + FLOOR_TAXONOMY_PAGE - 1);
-      return { data: (data ?? null) as AssignRow[] | null, error };
-    }),
-    listVendors(),
-  ]);
-
-  const slugById = new Map(vendors.map((vendor) => [vendor.id, vendor.slug]));
+function packFloorTaxonomy(
+  menus: readonly MenuTaxRow[],
+  assignments: readonly AssignRow[],
+  slugById: ReadonlyMap<string, string>,
+  cardSalesOpen: boolean,
+): Record<string, FloorTaxonomy> {
   const buckets = new Map<string, Bucket>();
   function bucketFor(slug: string) {
     const existing = buckets.get(slug);
@@ -247,6 +210,68 @@ async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
     taxonomy[slug] = pack(bucket);
   }
   return fitFloorTaxonomy(taxonomy);
+}
+
+async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
+  const cardSalesOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
+  if (isProductionBuild()) {
+    const snap = await requireBuildSnapshot();
+    if (snap) {
+      const vendors = await listVendors();
+      return packFloorTaxonomy(
+        snap.menus(),
+        snap.assignments(),
+        new Map(vendors.map((vendor) => [vendor.id, vendor.slug])),
+        cardSalesOpen,
+      );
+    }
+  }
+  const supabase = createServiceClient();
+  if (!supabase) return {};
+  const menuColumns = {
+    current:
+      "id, vendor_id, name, price_cents, product_category, product_slug, can_buy, contains_alcohol",
+  };
+  const [menus, assignments, vendors] = await Promise.all([
+    readPages<MenuTaxRow>("menus", FLOOR_TAXONOMY_PAGE_CAP, async (from) => {
+      const read = (columns: string) =>
+        supabase
+          .from("published_menus")
+          .select(columns)
+          .order("id")
+          .range(from, from + FLOOR_TAXONOMY_PAGE - 1);
+      let columns = menuColumns.current;
+      let result = await read(columns);
+      const message = (result.error?.message ?? "").toLowerCase();
+      if (
+        result.error &&
+        columns.includes("can_buy") &&
+        (message.includes("can_buy") || message.includes("contains_alcohol"))
+      ) {
+        columns = "id, vendor_id, name, price_cents, product_category, product_slug";
+        menuColumns.current = columns;
+        result = await read(columns);
+      }
+      return { data: (result.data ?? null) as MenuTaxRow[] | null, error: result.error };
+    }),
+    readPages<AssignRow>("facets", FLOOR_TAXONOMY_PAGE_CAP, async (from) => {
+      const { data, error } = await supabase
+        .from("vendor_menu_classifier_assignments")
+        .select("menu_id, classifier_slug")
+        .or("classifier_slug.like.origin.*,classifier_slug.like.diet.*,classifier_slug.like.production.*")
+        .order("menu_id")
+        .order("classifier_slug")
+        .range(from, from + FLOOR_TAXONOMY_PAGE - 1);
+      return { data: (data ?? null) as AssignRow[] | null, error };
+    }),
+    listVendors(),
+  ]);
+  return packFloorTaxonomy(
+    menus,
+    assignments,
+    new Map(vendors.map((vendor) => [vendor.id, vendor.slug])),
+    cardSalesOpen,
+  );
 }
 
 const loadCachedFloorTaxonomy = unstable_cache(scanFloorTaxonomy, ["markets-floor-taxonomy-v3"], {

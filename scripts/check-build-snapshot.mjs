@@ -6,13 +6,19 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Files that must keep the one-read prerender. Deleting one of these sends the build back to a query per listing. */
 const FILE_MARKS = [
-  ["next.config.ts", /staticGenerationMaxConcurrency:\s*1/],
+  ["next.config.ts", /staticGenerationMaxConcurrency:\s*4/],
   ["src/app/markets/[slug]/page.tsx", /listingBuildSlugs\(/],
-  ["src/app/vendors/[slug]/page.tsx", /listingBuildSlugs\(/],
-  ["src/app/vendors/[slug]/page.tsx", /bakeVendorAtlasSlices\(/],
+  ["src/app/vendors/[slug]/page.tsx", /if \(isProductionBuild\(\)\) return \[\];/],
   ["src/app/preview/home-1/page.tsx", /export const dynamic = "force-dynamic"/],
   ["src/lib/listing-claimed.ts", /readListingBuildClaim\(/],
   ["src/lib/data/product-search.ts", /requireBuildSnapshot\(\)/],
+  ["src/lib/markets-floor-data.ts", /snap\.menus\(\)/],
+];
+
+/** Stall pages render on demand. These calls would prerender one page per stall again. */
+const FILE_ABSENT = [
+  ["src/app/vendors/[slug]/page.tsx", /listingBuildSlugs\(/],
+  ["src/app/vendors/[slug]/page.tsx", /bakeVendorAtlasSlices\(/],
 ];
 
 const CATALOG_MARKS = [
@@ -41,6 +47,16 @@ export function buildSnapshotProblemsIn(read) {
     }
     if (!pattern.test(source)) {
       problems.push(`${file} no longer keeps the one-read prerender`);
+    }
+  }
+  for (const [file, pattern] of FILE_ABSENT) {
+    const source = read(file);
+    if (typeof source !== "string") {
+      problems.push(`${file} is missing`);
+      continue;
+    }
+    if (pattern.test(source)) {
+      problems.push(`${file} prerenders one page per stall`);
     }
   }
   const catalog = read("src/lib/data/catalog.ts");

@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { notFound, permanentRedirect } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
 import { VendorAtlas } from "@/components/vendor-atlas";
-import { isProductionBuild, listingBuildSlugs } from "@/lib/data/build-snapshot";
+import { isProductionBuild } from "@/lib/data/build-snapshot";
 import { getListingContact, getVendorBySlug, listVendors } from "@/lib/data/catalog";
 import { listingIsClaimed } from "@/lib/listing-claimed";
 import { retiredVendorTarget } from "@/lib/data/retired-listings";
@@ -12,7 +12,7 @@ import { vendorPageDescription, vendorPageTitle } from "@/lib/listing-copy";
 import { vendorHasSubstance } from "@/lib/listing-substance";
 import { sessionOnWeekday } from "@/lib/schedule";
 import { rankVendorMarkets } from "@/lib/vendor-markets";
-import { bakeVendorAtlasSlices, buildVendorAtlasData } from "@/lib/vendor-atlas-data";
+import { buildVendorAtlasData } from "@/lib/vendor-atlas-data";
 import { breadcrumbJsonLd, MARKETS_CRUMB, pageMeta, vendorJsonLd } from "@/lib/seo";
 
 // Hours and badges run on the browser clock, and edits made in the site revalidate
@@ -42,11 +42,9 @@ async function loadPublishedVendor(slug: string) {
 }
 
 export async function generateStaticParams() {
-  if (isProductionBuild()) {
-    const slugs = await listingBuildSlugs("vendor");
-    await bakeVendorAtlasSlices();
-    return slugs.map((slug) => ({ slug }));
-  }
+  // First request after a deploy renders the stall, then it caches for the day.
+  // Prerendering every stall is what held the deploy in static generation.
+  if (isProductionBuild()) return [];
   const vendors = await listVendors();
   return vendors.map((vendor) => ({ slug: vendor.slug }));
 }
