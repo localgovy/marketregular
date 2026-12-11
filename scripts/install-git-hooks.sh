@@ -9,12 +9,22 @@ cd "$root" || exit 0
 hooks="$git_dir/hooks"
 mkdir -p "$hooks"
 
-src="scripts/git-hooks/pre-commit"
-dest="$hooks/pre-commit"
-if [ -f "$dest" ] && ! grep -q "check-conflict-markers.sh" "$dest" 2>/dev/null; then
-  echo "Left existing $dest in place."
-  exit 0
-fi
+install_hook() {
+  name="$1"
+  marker="$2"
+  src="scripts/git-hooks/$name"
+  dest="$hooks/$name"
+  if [ ! -f "$src" ]; then
+    echo "Missing $src" >&2
+    exit 1
+  fi
+  if [ -f "$dest" ] && ! grep -q "$marker" "$dest" 2>/dev/null; then
+    echo "Left existing $dest in place."
+    return 0
+  fi
+  cp "$src" "$dest"
+  chmod +x "$dest"
+}
 
-cp "$src" "$dest"
-chmod +x "$dest"
+install_hook pre-commit "check-conflict-markers.sh"
+install_hook pre-push "npm run typecheck"

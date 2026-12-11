@@ -1,0 +1,22 @@
+#!/bin/sh
+# Installed into .git/hooks by scripts/install-git-hooks.sh.
+# Typecheck before a push can start a Vercel build. next build is the first
+# place this used to run, so a type error only showed up as a failed deploy.
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+check=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  case "$local_sha" in
+    0000000000000000000000000000000000000000) ;;
+    *) check=1 ;;
+  esac
+done
+
+if [ "$check" -eq 0 ]; then
+  exit 0
+fi
+
+echo "Checking types before push..."
+npm run typecheck

@@ -1532,9 +1532,11 @@ async function ownerEmail(userId: unknown) {
 async function orderMailContext(order: OrderRow, purchaseCopy = false) {
   const db = service();
   if (!db) return null;
+  // One column list. A conditional list is a string union, and the query
+  // parser types that union as an error, which fails the production build.
   const { data: vendor } = await db
     .from("vendors")
-    .select(purchaseCopy ? "name, slug, email, phone, claimed_by" : "name, slug, email, claimed_by")
+    .select("name, slug, email, phone, claimed_by")
     .eq("id", order.vendor_id)
     .maybeSingle();
   if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return null;
