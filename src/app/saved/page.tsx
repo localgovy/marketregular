@@ -26,15 +26,13 @@ export default async function SavedPage() {
   const notes = listBlogPosts();
   const jar = await cookies();
   const authed = jar.getAll().some((cookie) => cookieLooksLikeSupabaseAuth(cookie.name));
-  const profile = authed ? await getCurrentProfile() : null;
-  const [markets, vendors] = await Promise.all([
+  const [markets, profile, vendors, aliases] = await Promise.all([
     listMarkets(),
-    profile ? listVendors() : Promise.resolve([]),
-  ]);
-  const [loaded, aliases] = await Promise.all([
-    profile ? readMySaves() : Promise.resolve({ saves: EMPTY_SAVES, failed: false }),
+    authed ? getCurrentProfile() : Promise.resolve(null),
+    authed ? listVendors() : Promise.resolve([]),
     loadSaveAliases(),
   ]);
+  const loaded = profile ? await readMySaves() : { saves: EMPTY_SAVES, failed: false };
   const saves = loaded.saves;
   const suggested = [...markets]
     .filter((market) => market.city.trim().toLowerCase() === LAUNCH_CITY.toLowerCase())
