@@ -183,23 +183,28 @@ export function HeaderSearch({
   useEffect(() => {
     if (!showPanel || settled === query) return;
     let cancelled = false;
-    void suggestHeaderSearch(query)
-      .then((next) => {
-        if (cancelled) return;
-        setSuggestions(next);
-        setFailedQuery("");
-        setSettled(query);
-        setActiveIndex(-1);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setSuggestions(EMPTY_SUGGESTIONS);
-        setFailedQuery(query);
-        setSettled(query);
-        setActiveIndex(-1);
-      });
+    // A burst of letters is one search. Each letter used to start its own read,
+    // and the last letter waited behind the ones still running.
+    const id = window.setTimeout(() => {
+      void suggestHeaderSearch(query)
+        .then((next) => {
+          if (cancelled) return;
+          setSuggestions(next);
+          setFailedQuery("");
+          setSettled(query);
+          setActiveIndex(-1);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSuggestions(EMPTY_SUGGESTIONS);
+          setFailedQuery(query);
+          setSettled(query);
+          setActiveIndex(-1);
+        });
+    }, 40);
     return () => {
       cancelled = true;
+      window.clearTimeout(id);
     };
   }, [query, settled, showPanel]);
 
