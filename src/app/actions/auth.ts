@@ -17,8 +17,10 @@ import {
   dbPublicError,
   isAuthRateLimited,
   passwordUpdatePublicError,
+  SIGNUP_CONFIRM_MESSAGE,
   signInPublicError,
   signUpPublicError,
+  signupShouldTryExistingPassword,
 } from "@/lib/public-error";
 import { filePortalApplication, finishPortalAuth } from "@/lib/file-portal-application";
 import {
@@ -164,6 +166,28 @@ async function clearAuthNext() {
   jar.set(AUTH_NEXT_COOKIE, "", { path: "/", maxAge: 0 });
 }
 
+type AuthClient = NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>;
+
+async function signInExistingAccount(
+  supabase: AuthClient,
+  email: string,
+  password: string,
+): Promise<{ user: User } | { error: string } | { confirm: true }> {
+  if (!(await takeSignInSlot(email))) return { error: "Wait a bit, then try again." };
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error || !data.user) return { confirm: true };
+  return { user: data.user };
+}
+
+async function finishConsumerSession(supabase: AuthClient, user: User | null, next: string) {
+  const jar = await cookies();
+  await clearAuthNext();
+  jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
+  await clearPortalOrg();
+  revalidateSignedInPages();
+  redirect(user ? await signedInDestination(supabase, user, next) : next);
+}
+
 export async function signInWithPassword(formData: FormData) {
   if (await isBlockedBot()) return { error: "Could not sign in." };
   const supabase = await createServerSupabaseClient();
@@ -194,6 +218,7 @@ export async function signUpWithPassword(formData: FormData) {
   if (!credentialSizeOk(email, password) || !credentialSizeOk(email, confirm)) {
     return { error: "Could not create that account." };
   }
+  if (displayName.length < 2) return { error: "Add your name." };
   if (password.length < 8) return { error: "Use at least 8 characters." };
   if (password !== confirm) return { error: "Those passwords do not match." };
   await rememberAuthNext(next);
@@ -205,15 +230,18 @@ export async function signUpWithPassword(formData: FormData) {
       data: { display_name: displayName },
     },
   });
-  if (error) return signUpPublicError(error);
   if (data.session) {
-    const jar = await cookies();
-    await clearAuthNext();
-    jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
-    revalidateSignedInPages();
-    redirect(data.user ? await signedInDestination(supabase, data.user, next) : next);
+    await finishConsumerSession(supabase, data.user, next);
   }
-  return { error: null, message: "Check your email to confirm your account." };
+  const identityCount = data.user ? (data.user.identities?.length ?? 0) : null;
+  if (signupShouldTryExistingPassword({ error, hasSession: Boolean(data.session), identityCount })) {
+    const existing = await signInExistingAccount(supabase, email, password);
+    if ("user" in existing) await finishConsumerSession(supabase, existing.user, next);
+    if ("error" in existing) return { error: existing.error };
+    return { error: null, message: SIGNUP_CONFIRM_MESSAGE };
+  }
+  if (error) return signUpPublicError(error);
+  return { error: null, message: SIGNUP_CONFIRM_MESSAGE };
 }
 
 export async function signUpForPortal(formData: FormData) {

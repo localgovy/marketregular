@@ -48,7 +48,7 @@ export function SignupForm({ next = "/account" }: { next?: string }) {
       <form action={submit} className="grid gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="display_name">{siteCopy["/signup"].nameOnPosts}</Label>
-          <Input id="display_name" name="display_name" required autoComplete="nickname" />
+            <Input id="display_name" name="display_name" required minLength={2} maxLength={60} autoComplete="nickname" />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="email">{siteCopy["/signup"].email}</Label>

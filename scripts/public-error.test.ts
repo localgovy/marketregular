@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dbPublicError, signUpPublicError } from "../src/lib/public-error.ts";
+import { dbPublicError, signUpPublicError, signupShouldTryExistingPassword } from "../src/lib/public-error.ts";
 
 test("market roster errors use vendor wording", () => {
   assert.equal(
@@ -42,4 +42,67 @@ test("an existing email gets the same reply as a new signup", () => {
     error: null,
     message,
   });
+});
+
+test("only an existing account without a session continues as a sign-in", () => {
+  assert.equal(
+    signupShouldTryExistingPassword({
+      error: { code: "user_already_exists" },
+      hasSession: false,
+      identityCount: null,
+    }),
+    true,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({
+      error: { code: "email_exists" },
+      hasSession: false,
+      identityCount: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({
+      error: { message: "User already registered" },
+      hasSession: false,
+      identityCount: null,
+    }),
+    true,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({ error: null, hasSession: false, identityCount: 0 }),
+    true,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({ error: null, hasSession: false, identityCount: 1 }),
+    false,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({ error: null, hasSession: true, identityCount: 1 }),
+    false,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({
+      error: { code: "user_already_exists" },
+      hasSession: true,
+      identityCount: 1,
+    }),
+    false,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({
+      error: { code: "weak_password" },
+      hasSession: false,
+      identityCount: null,
+    }),
+    false,
+  );
+  assert.equal(
+    signupShouldTryExistingPassword({
+      error: { status: 429, code: "over_request_rate_limit" },
+      hasSession: false,
+      identityCount: null,
+    }),
+    false,
+  );
 });

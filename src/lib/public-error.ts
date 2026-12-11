@@ -47,17 +47,43 @@ function leakedPassword(error: AuthLike) {
 
 const LEAKED_PASSWORD = "That password has appeared in a data breach. Pick a different one.";
 
+export const SIGNUP_CONFIRM_MESSAGE = "Check your email to confirm your account.";
+
+function isExistingAccountError(error: AuthLike) {
+  const code = authCode(error);
+  const message = authMessage(error);
+  return (
+    code === "email_exists" ||
+    code === "user_already_exists" ||
+    message.includes("already registered")
+  );
+}
+
+/**
+ * Confirmations are off, so an existing email gets no mail.
+ * A matching password can finish the signup. A wrong one keeps the same reply.
+ * A new account that still needs a confirmation link is not this case.
+ */
+export function signupShouldTryExistingPassword(input: {
+  error?: AuthLike | null;
+  hasSession: boolean;
+  identityCount: number | null;
+}) {
+  if (input.hasSession) return false;
+  if (input.error) {
+    if (isAuthRateLimited(input.error)) return false;
+    return isExistingAccountError(input.error);
+  }
+  return input.identityCount === 0;
+}
+
 export function signUpPublicError(error: AuthLike): { error: string | null; message?: string } {
   if (isAuthRateLimited(error)) return { error: "Wait a bit, then try again." };
   const code = authCode(error);
   const message = authMessage(error);
   if (code === "weak_password" && leakedPassword(error)) return { error: LEAKED_PASSWORD };
-  if (
-    code === "email_exists" ||
-    code === "user_already_exists" ||
-    message.includes("already registered")
-  ) {
-    return { error: null, message: "Check your email to confirm your account." };
+  if (isExistingAccountError(error)) {
+    return { error: null, message: SIGNUP_CONFIRM_MESSAGE };
   }
   if (code === "weak_password") return { error: "Use at least 8 characters." };
   if (code === "validation_failed" && message.includes("email")) {
