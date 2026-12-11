@@ -31,6 +31,7 @@ import {
 import { MenuSectionFields } from "@/components/menu-section-fields";
 import { MenuSectionsBoard } from "@/components/menu-sections-board";
 import { ListingAudiencePanel } from "@/components/listing-audience-panel";
+import { ProductSearchPanel } from "@/components/product-search-panel";
 import { ListingMark } from "@/components/listing-mark";
 import { StallEmblem } from "@/components/stall-emblem";
 import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
@@ -38,6 +39,7 @@ import {
   AccountMark,
   BasketMark,
   BookmarkMark,
+  ChalkTallyMark,
   CrateMark,
   KeyMark,
   SignMark,
@@ -75,6 +77,7 @@ import {
   vendorRosterOpensDirections,
   type ListingAudienceReport,
 } from "@/lib/listing-audience";
+import type { ProductSearchReport } from "@/lib/product-search-analytics";
 import type { MarketOpportunity } from "@/lib/market-opportunities";
 import { MarketOpportunitiesPanel } from "@/components/market-opportunities-panel";
 import {
@@ -92,10 +95,11 @@ import { formatPrice } from "@/lib/format";
 const stallEditor = siteCopy["/vendor/[id]"];
 const actionButton = "h-11 px-4";
 
-type WorkspaceView = "today" | "orders" | "products" | "markets" | "opportunities" | "inbox" | "profile" | "payments";
+type WorkspaceView = "today" | "analytics" | "orders" | "products" | "markets" | "opportunities" | "inbox" | "profile" | "payments";
 
 const WORKSPACE_NAV: { view: WorkspaceView; label: string; icon: ComponentType<MarkProps> }[] = [
   { view: "today", label: "Today", icon: StallMark },
+  { view: "analytics", label: "Analytics", icon: ChalkTallyMark },
   { view: "orders", label: "Orders", icon: BasketMark },
   { view: "products", label: "Menu", icon: CrateMark },
   { view: "markets", label: "Markets", icon: WeekMark },
@@ -1070,6 +1074,7 @@ export function VendorPortalEditor({
   now,
   termsAccepted = false,
   audience,
+  search,
 }: {
   listing: PortalListing;
   staysWithoutHall: boolean;
@@ -1087,6 +1092,8 @@ export function VendorPortalEditor({
   termsAccepted?: boolean;
   /** Omitted on previews. Null means the totals could not be loaded. */
   audience?: ListingAudienceReport | null;
+  /** Omitted when this desk is not showing search totals. Null means they could not be loaded. */
+  search?: ProductSearchReport | null;
 }) {
   const menuSections = menuSectionsFromItems(listing.menus);
   const full = listing.stalls.length >= 40;
@@ -1325,7 +1332,7 @@ export function VendorPortalEditor({
           </div>
         </div>
         <nav aria-label="Vendor workspace" className="flex gap-1 overflow-x-auto px-3 pb-3 md:grid md:overflow-visible md:px-3 md:pb-6">
-          {WORKSPACE_NAV.map((item) => {
+          {(search === undefined ? WORKSPACE_NAV.filter((item) => item.view !== "analytics") : WORKSPACE_NAV).map((item) => {
             const Icon = item.icon;
             const current = view === item.view;
             return (
@@ -1371,6 +1378,21 @@ export function VendorPortalEditor({
             {agreeState?.error ? <p role="alert" className="text-sm text-destructive">{agreeState.error}</p> : null}
           </form>
         )}
+        {view === "analytics" && search !== undefined ? (
+          <>
+            <header className="mb-6 border-b border-border pb-4">
+              <h1>Analytics</h1>
+              <p className="type-lede mt-2 text-muted-foreground">
+                Product searches where something on your menu was on the first page.
+              </p>
+            </header>
+            <ProductSearchPanel
+              report={search}
+              kind="vendor"
+              published={listing.status === "published"}
+            />
+          </>
+        ) : null}
         {view === "today" ? (
           showSetup ? (
             <>

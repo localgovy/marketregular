@@ -3,7 +3,7 @@ import type { MarketPortalSchedule, MarketRosterStall } from "@/lib/market-porta
 import { parseHm } from "@/lib/schedule";
 import { torontoDate, torontoWeekday } from "@/lib/selling";
 
-export type DeskView = "week" | "hours" | "vendors" | "find" | "listing";
+export type DeskView = "week" | "hours" | "vendors" | "find" | "listing" | "analytics";
 
 export type DayPoint = {
   year: number;
@@ -24,7 +24,7 @@ export type DeskAttention = {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export function parseDeskView(value: string | null): DeskView {
-  if (value === "hours" || value === "vendors" || value === "find" || value === "listing") return value;
+  if (value === "hours" || value === "vendors" || value === "find" || value === "listing" || value === "analytics") return value;
   return "week";
 }
 

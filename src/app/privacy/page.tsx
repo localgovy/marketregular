@@ -129,6 +129,13 @@ export default function PrivacyPage() {
           a repeat visit or click from being counted again for 30 minutes.
         </p>
         <p className={body}>
+          A product search is counted the same way. The total is for a market when the search was
+          limited to that market, and for a vendor when one of their items was on the first page.
+          The phrase is kept as a daily total. We do not store an IP address or a name with it.
+          The same random cookie keeps a repeat of that phrase from being counted again for 30
+          minutes.
+        </p>
+        <p className={body}>
           Signup, posts, and portal forms are checked so an automated script cannot create an
           account or a post. That check looks at the request. It is not a profile we keep.
         </p>

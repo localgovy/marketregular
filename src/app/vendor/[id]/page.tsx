@@ -13,7 +13,7 @@ import { pageMeta } from "@/lib/seo";
 import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
 import { isUuid } from "@/lib/vendor-portal";
 import { SITE_NAME } from "@/lib/constants";
-import { loadListingAudience } from "@/lib/load-listing-audience";
+import { loadListingAudience, loadProductSearchReport } from "@/lib/load-listing-audience";
 import { vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import type { Metadata } from "next";
@@ -87,6 +87,7 @@ export default async function VendorEditorPage({
         ? `The ${SITE_NAME} fee comes out of each paid order.`
         : null;
   const view =
+    query.view === "analytics" ||
     query.view === "orders" ||
     query.view === "products" ||
     query.view === "markets" ||
@@ -102,10 +103,11 @@ export default async function VendorEditorPage({
           listing.menus.flatMap((item) => (item.product_category ? [item.product_category] : [])),
         )
       : [];
-  const [inbox, session, audience] = await Promise.all([
+  const [inbox, session, audience, search] = await Promise.all([
     loadVendorInviteInbox(id),
     createAuthedServerClient(),
     loadListingAudience("vendor", id),
+    loadProductSearchReport("vendor", id),
   ]);
   const termsAccepted = session.user ? await vendorTermsCurrent(session.user.id) : false;
 
@@ -126,6 +128,7 @@ export default async function VendorEditorPage({
       now={new Date().toISOString()}
       termsAccepted={termsAccepted}
       audience={audience}
+      search={search}
     />
   );
 }

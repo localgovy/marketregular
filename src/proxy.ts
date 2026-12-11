@@ -5,7 +5,7 @@ import {
   isAbusiveCrawler,
   isSpoofedBrowserSearch,
 } from "@/lib/abusive-crawler";
-import { isObviousCrawler, isPrefetchRequest } from "@/lib/listing-audience";
+import { isAudienceVisitorId, isObviousCrawler, isPrefetchRequest, LISTING_AUDIENCE_COOKIE } from "@/lib/listing-audience";
 import { isInjectionProbe } from "@/lib/injection-probe";
 import { parseListingPath } from "@/lib/listing-alias-lookup";
 import { parseCatalogueSort } from "@/lib/product-browse-href";
@@ -42,6 +42,25 @@ function dayParam(value: string) {
  * redirect to the canonical URL or a rewrite onto the search or browse route.
  * Unknown markets are resolved on the search route, before it loads results.
  */
+function audienceVisitor(request: NextRequest) {
+  const existing = request.cookies.get(LISTING_AUDIENCE_COOKIE)?.value ?? "";
+  if (isAudienceVisitorId(existing)) return { id: existing, fresh: false };
+  return { id: crypto.randomUUID(), fresh: true };
+}
+
+function setAudienceCookie(response: NextResponse, id: string) {
+  response.cookies.set({
+    name: LISTING_AUDIENCE_COOKIE,
+    value: id,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 400,
+  });
+  return response;
+}
+
 function productHop(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   if (pathname !== "/products") return null;
@@ -188,8 +207,13 @@ export async function proxy(request: NextRequest) {
       return NextResponse.rewrite(url);
     }
   }
+  const countingSearch =
+    isProductSearchRequest(request) &&
+    Boolean(searchParams.get("q")?.trim()) &&
+    !isObviousCrawler(userAgent);
+  const audience = countingSearch ? audienceVisitor(request) : null;
   const product = productHop(request);
-  if (product?.status === 308) return product;
+  if (product?.status === 308) return audience?.fresh ? setAudienceCookie(product, audience.id) : product;
   if (isAgentCatalogPath(pathname)) return NextResponse.next();
   if (pathname === "/api/audience") {
     if (
@@ -222,9 +246,11 @@ export async function proxy(request: NextRequest) {
     }
   }
   const session = await updateSession(request);
-  if (!product || session.headers.get("location")) return session;
+  if (!product || session.headers.get("location")) {
+    return audience?.fresh ? setAudienceCookie(session, audience.id) : session;
+  }
   for (const cookie of session.headers.getSetCookie()) product.headers.append("set-cookie", cookie);
-  return product;
+  return audience?.fresh ? setAudienceCookie(product, audience.id) : product;
 }
 
 export const config = {

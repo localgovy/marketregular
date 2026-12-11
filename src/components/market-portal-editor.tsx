@@ -21,9 +21,10 @@ import {
 import { ListingMark } from "@/components/listing-mark";
 import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
 import { MarketVendorSearch } from "@/components/market-vendor-search";
-import { AccountMark, BangMark, CaretRightMark, SearchMark, SignMark, StallMark, WeekMark, type MarkProps } from "@/components/marks";
+import { AccountMark, BangMark, CaretRightMark, ChalkTallyMark, SearchMark, SignMark, StallMark, WeekMark, type MarkProps } from "@/components/marks";
 import { SearchField } from "@/components/search-field";
 import { ListingAudiencePanel } from "@/components/listing-audience-panel";
+import { ProductSearchPanel } from "@/components/product-search-panel";
 import { StallEmblem } from "@/components/stall-emblem";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -46,6 +47,7 @@ import {
   marketOpensDirections,
   type ListingAudienceReport,
 } from "@/lib/listing-audience";
+import type { ProductSearchReport } from "@/lib/product-search-analytics";
 import {
   blockedHoursMessage,
   daysLabel,
@@ -1063,6 +1065,7 @@ export function MarketPortalEditor({
   now,
   preview = false,
   audience,
+  search,
   applyOpen = false,
 }: {
   listing: MarketPortalListing;
@@ -1074,12 +1077,16 @@ export function MarketPortalEditor({
   preview?: boolean;
   /** Omitted on previews. Null means the totals could not be loaded. */
   audience?: ListingAudienceReport | null;
+  /** Omitted when this desk is not showing search totals. Null means they could not be loaded. */
+  search?: ProductSearchReport | null;
   /** The public page has an open https apply link. */
   applyOpen?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const view = parseDeskView(searchParams.get("view"));
+  const requested = parseDeskView(searchParams.get("view"));
+  const showAnalytics = search !== undefined;
+  const view = requested === "analytics" && !showAnalytics ? "week" : requested;
   const clock = new Date(now);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1113,6 +1120,14 @@ export function MarketPortalEditor({
     document.getElementById("market-portal-heading")?.focus();
   }, [view]);
 
+  const nav = showAnalytics
+    ? [
+        { view: "week" as const, label: "This week", icon: WeekMark },
+        { view: "analytics" as const, label: "Analytics", icon: ChalkTallyMark },
+        ...NAV.filter((item) => item.view !== "week"),
+      ]
+    : NAV;
+
   function go(next: DeskView) {
     const params = new URLSearchParams(searchParams.toString());
     if (next === "week") params.delete("view");
@@ -1142,7 +1157,7 @@ export function MarketPortalEditor({
           </div>
         </div>
         <nav aria-label="Market workspace" className="flex gap-1 overflow-x-auto px-3 pb-3 md:grid md:overflow-visible md:px-3 md:pb-6">
-          {NAV.map((item) => {
+          {nav.map((item) => {
             const Icon = item.icon;
             const current = view === item.view;
             return (
@@ -1169,6 +1184,12 @@ export function MarketPortalEditor({
       <main id="market-portal-main" className="min-w-0 px-4 py-6 sm:px-6">
         {view === "week" ? (
           <WeekScreen listing={listing} now={clock} notice={notice} attention={attention} audience={audience} applyOpen={applyOpen} onFix={fix} onEditHours={(id) => setDialog({ kind: "hours", id })} onAddVendor={() => setDialog({ kind: "add", mode: "choose" })} onHours={() => go("hours")} onVendors={() => go("vendors")} onListing={() => go("listing")} />
+        ) : null}
+        {view === "analytics" ? (
+          <>
+            <PageHead title="Analytics" lede="Product searches limited to your market." notice={notice} />
+            <MarketSearch listing={listing} report={search} />
+          </>
         ) : null}
         {view === "hours" ? (
           <HoursScreen listing={listing} notice={notice} onAdd={() => setDialog({ kind: "hours", id: null })} onEdit={(id) => setDialog({ kind: "hours", id })} />
@@ -1233,6 +1254,19 @@ function MarketAudience({
         apply: applyOpen,
       })}
     />
+  );
+}
+
+function MarketSearch({
+  listing,
+  report,
+}: {
+  listing: MarketPortalListing;
+  report?: ProductSearchReport | null;
+}) {
+  if (report === undefined) return null;
+  return (
+    <ProductSearchPanel report={report} kind="market" published={listing.status === "published"} />
   );
 }
 

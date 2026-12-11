@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { BackButton } from "@/components/back-button";
 import { MarketPortalEditor } from "@/components/market-portal-editor";
 import { loadMarketPortal } from "@/app/actions/market-portal";
-import { loadListingAudience } from "@/lib/load-listing-audience";
+import { loadListingAudience, loadProductSearchReport } from "@/lib/load-listing-audience";
 import { openMarketApplyHref } from "@/lib/open-market-apply";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { pageMeta } from "@/lib/seo";
@@ -44,8 +44,9 @@ export default async function MarketEditorPage({
 
   const listing = portal.listings.find((row) => row.id === id);
   if (!listing) redirect("/market?error=access");
-  const [audience, applyHref] = await Promise.all([
+  const [audience, search, applyHref] = await Promise.all([
     loadListingAudience("market", id),
+    loadProductSearchReport("market", id),
     openMarketApplyHref(id),
   ]);
 
@@ -59,6 +60,7 @@ export default async function MarketEditorPage({
           listing={listing}
           now={new Date().toISOString()}
           audience={audience}
+          search={search}
           applyOpen={applyHref != null}
         />
       </Suspense>

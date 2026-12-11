@@ -1,4 +1,6 @@
+import { cookies, headers } from "next/headers";
 import { permanentRedirect } from "next/navigation";
+import { after } from "next/server";
 import type { Metadata } from "next";
 import { ProductsAtlas } from "@/components/products-atlas";
 import { productPhoto } from "@/lib/data/product-photos";
@@ -10,6 +12,8 @@ import {
   searchVendorsByName,
 } from "@/lib/data/product-search";
 import { copyText, siteCopy } from "@/content/site-copy";
+import { isPrefetchRequest, LISTING_AUDIENCE_COOKIE } from "@/lib/listing-audience";
+import { recordProductSearch } from "@/lib/record-product-search";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import { parseCatalogueSort, type CatalogueSort } from "@/lib/product-browse-href";
 import {
@@ -125,25 +129,49 @@ export async function ProductsScreen({
   const canSearch = foldSearchText(normalizeSearchQuery(q)).length >= MIN_PRODUCT_SEARCH_CHARS;
   const releaseConcurrency = canSearch ? tryAcquireSearchSlot() : null;
   let rateLimited = false;
+  let searchAllowed = false;
+  const searchOutcome = { timedOut: false };
   let products: Awaited<ReturnType<typeof searchProducts>> = [];
   let vendors: Awaited<ReturnType<typeof searchVendorsByName>> = [];
   let hubContext: Awaited<ReturnType<typeof loadProductsHubContext>>;
 
   try {
-    const searchAllowed = canSearch
+    searchAllowed = canSearch
       ? releaseConcurrency !== null && (await takeCatalogSlot())
       : true;
     rateLimited = canSearch && !searchAllowed;
 
     [products, vendors, hubContext] = await Promise.all([
       canSearch && searchAllowed
-        ? searchProducts({ q, openToday, marketSlug, day })
+        ? searchProducts({ q, openToday, marketSlug, day, outcome: searchOutcome })
         : Promise.resolve([]),
       canSearch && searchAllowed ? searchVendorsByName(q) : Promise.resolve([]),
       loadProductsHubContext(aisleId),
     ]);
   } finally {
     releaseConcurrency?.();
+  }
+
+  if (canSearch && searchAllowed && !searchOutcome.timedOut) {
+    const headerList = await headers();
+    const visitorId = (await cookies()).get(LISTING_AUDIENCE_COOKIE)?.value ?? "";
+    const phrase = q;
+    const marketRecorded = marketSlug;
+    const vendorSlugs = [...new Set(products.map((hit) => hit.vendorSlug))];
+    const empty = products.length === 0;
+    const userAgent = headerList.get("user-agent");
+    const prefetch = isPrefetchRequest(headerList);
+    after(() =>
+      recordProductSearch({
+        phrase,
+        marketSlug: marketRecorded,
+        vendorSlugs,
+        empty,
+        visitorId,
+        userAgent,
+        prefetch,
+      }),
+    );
   }
 
   const {

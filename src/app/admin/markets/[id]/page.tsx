@@ -9,7 +9,8 @@ import { readOptOuts } from "@/lib/maintenance-sections";
 import { MarketOwnerForm } from "@/components/admin/market-owner-form";
 import { fetchAllRows, requireAdmin } from "@/lib/admin";
 import { listingAudienceChannels, marketOpensDirections } from "@/lib/listing-audience";
-import { loadListingAudience } from "@/lib/load-listing-audience";
+import { loadListingAudience, loadProductSearchReport } from "@/lib/load-listing-audience";
+import { ProductSearchPanel } from "@/components/product-search-panel";
 import { openMarketApplyHref } from "@/lib/open-market-apply";
 import { isSupabaseConfigured, WEEKDAYS } from "@/lib/constants";
 import { formatSchedule, sortScheduleRows } from "@/lib/schedule";
@@ -57,7 +58,7 @@ export default async function EditMarketPage({
   if (!supabase) return null;
   const { data: market } = await supabase.from("markets").select("*").eq("id", id).maybeSingle();
   if (!market) notFound();
-  const [schedulesRes, rosterRes, vendors, owner, secret, audience, applyHref] = await Promise.all([
+  const [schedulesRes, rosterRes, vendors, owner, secret, audience, search, applyHref] = await Promise.all([
     supabase.from("market_schedules").select("*").eq("market_id", id),
     supabase
       .from("market_vendors")
@@ -77,6 +78,7 @@ export default async function EditMarketPage({
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     loadListingAudience("market", id, "admin"),
+    loadProductSearchReport("market", id, "admin"),
     openMarketApplyHref(id),
   ]);
   const schedules = (schedulesRes.data ?? []) as MarketSchedule[];
@@ -122,6 +124,13 @@ export default async function EditMarketPage({
           }),
           apply: applyHref != null,
         })}
+      />
+      <ProductSearchPanel
+        report={search}
+        kind="market"
+        voice="this"
+        name={market.name}
+        published={market.status === "published"}
       />
       <MarketForm market={market as Market} />
       <section>

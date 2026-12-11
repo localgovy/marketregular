@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type SVGProps } from "react";
-import { cham } from "@/components/mark-geometry";
+import { cham, poly } from "@/components/mark-geometry";
 import {
   STENCIL_GLYPHS,
   isGlyphName,
@@ -252,6 +252,20 @@ export function SproutMark(props: MarkProps) {
 
 export function SearchMark(props: MarkProps) {
   return <GlyphMark glyph="search" {...props} />;
+}
+
+/** Four chalk strokes and the fifth across them. Product search counts. */
+export function ChalkTallyMark(props: MarkProps) {
+  const { svg } = sized(props);
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden focusable="false" fill="currentColor" {...svg}>
+      <path d={cham(3.4, 3.6, 2.4, 16.8, 0.45)} />
+      <path d={cham(7.6, 3.6, 2.4, 16.8, 0.45)} />
+      <path d={cham(11.8, 3.6, 2.4, 16.8, 0.45)} />
+      <path d={cham(16, 3.6, 2.4, 16.8, 0.45)} />
+      <path d={poly(2.5, 17.5, 4.1, 19.4, 21.5, 6.5, 19.9, 4.6)} />
+    </svg>
+  );
 }
 
 export function InfoMark(props: MarkProps) {

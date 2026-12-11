@@ -39,8 +39,14 @@ function noContent(visitorId?: string, failed = false) {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
-      path: "/api/audience",
+      path: "/",
       maxAge: 60 * 60 * 24 * 400,
+    });
+    response.cookies.set({
+      name: LISTING_AUDIENCE_COOKIE,
+      value: "",
+      path: "/api/audience",
+      maxAge: 0,
     });
   }
   return response;

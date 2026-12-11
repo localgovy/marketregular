@@ -473,6 +473,11 @@ async function readSearchRows(
   return rows;
 }
 
+/** Set when the lookup did not finish. The returned list is still empty. */
+export type ProductSearchOutcome = {
+  timedOut: boolean;
+};
+
 export async function searchProducts(args: {
   q: string;
   openToday?: boolean;
@@ -480,6 +485,7 @@ export async function searchProducts(args: {
   day?: number | null;
   offset?: number;
   now?: Date;
+  outcome?: ProductSearchOutcome;
 }): Promise<ProductHit[]> {
   const q = normalizeSearchQuery(args.q);
   const marketSlug = args.marketSlug?.trim().slice(0, 160) ?? "";
@@ -515,6 +521,7 @@ export async function searchProducts(args: {
       error instanceof Error &&
       (error.name === "SearchTimeout" || error.name === "AbortError" || /timed out|abort/i.test(error.message));
     if (!timedOut) throw error;
+    if (args.outcome) args.outcome.timedOut = true;
     return [];
   }
   const marketBySlug = new Map(markets.map((market) => [market.slug, market]));
