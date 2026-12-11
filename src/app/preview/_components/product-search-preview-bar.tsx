@@ -15,13 +15,14 @@ const STATES: { id: ProductSearchPreviewState; label: string; marketOnly?: boole
 export function productSearchPreviewHref(
   desk: "market" | "vendor",
   state: ProductSearchPreviewState,
-  view?: "analytics",
+  view?: "analytics" | "find",
 ) {
   const path = `/preview/product-search/${desk}`;
   const kept = desk === "vendor" && state === "staff" ? "sample" : state;
   const params = new URLSearchParams();
   if (kept !== "sample") params.set("state", kept);
   if (view === "analytics" && kept !== "staff") params.set("view", "analytics");
+  if (view === "find" && desk === "market" && kept !== "staff") params.set("view", "find");
   const query = params.toString();
   return query ? `${path}?${query}` : path;
 }
@@ -33,8 +34,8 @@ export function ProductSearchPreviewBar({
 }: {
   desk: "market" | "vendor";
   state: ProductSearchPreviewState;
-  /** Keeps the Analytics tab selected while the sample switches. */
-  view?: "analytics";
+  /** Keeps Analytics or Find vendors selected while the sample switches. */
+  view?: "analytics" | "find";
 }) {
   const states = STATES.filter((item) => desk === "market" || !item.marketOnly);
   return (

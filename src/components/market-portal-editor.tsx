@@ -1198,7 +1198,14 @@ export function MarketPortalEditor({
           <VendorsScreen listing={listing} openDays={openDays} notice={notice} onAdd={() => setDialog({ kind: "add", mode: "choose" })} onEdit={(id) => setDialog({ kind: "vendor", id })} />
         ) : null}
         {view === "find" ? (
-          <MarketVendorSearch marketId={listing.id} marketName={listing.name} openDays={openDays} preview={preview} />
+          <MarketVendorSearch
+            marketId={listing.id}
+            marketName={listing.name}
+            openDays={openDays}
+            preview={preview}
+            search={search}
+            published={listing.status === "published"}
+          />
         ) : null}
         {view === "listing" ? <ListingScreen listing={listing} notice={notice} /> : null}
       </main>

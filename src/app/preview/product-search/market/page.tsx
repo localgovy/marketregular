@@ -25,7 +25,14 @@ export default async function ProductSearchMarketPreviewPage({
 }) {
   const params = await searchParams;
   const state = productSearchPreviewState(params.state, "market");
-  const view = params.view === "analytics" && state !== "staff" ? "analytics" : undefined;
+  const view =
+    state === "staff"
+      ? undefined
+      : params.view === "find"
+        ? "find"
+        : params.view === "analytics"
+          ? "analytics"
+          : undefined;
   const listing = deskPreviewListing(state === "draft" ? "draft" : "week");
   return (
     <>

@@ -1,4 +1,4 @@
-import { listingAudienceStartedLabel } from "@/lib/listing-audience";
+import { formatAudienceCount, listingAudienceStartedLabel } from "@/lib/listing-audience";
 
 /** Owner and staff shape for product search counts. */
 
@@ -60,6 +60,46 @@ export const PRODUCT_SEARCH_UNLISTED =
   "Other phrases stay in the total. A phrase is listed after two browsers search it.";
 
 export const PRODUCT_SEARCH_UNMATCHED = "Nothing matched";
+
+export const UNMET_DEMAND_TITLE = "Unmet shopper demand";
+
+export const UNMET_DEMAND_MATCHES = 8;
+
+export function unmetDemandLede() {
+  return "Searches at your market that found nothing, in the last 30 days. A phrase is listed after two browsers.";
+}
+
+export function unmetDemandCount(last30: number) {
+  const count = formatAudienceCount(last30);
+  return last30 === 1 ? `${count} unmatched search` : `${count} unmatched searches`;
+}
+
+/** Stored phrases are lowercase. The card reads as a sentence. */
+export function unmetDemandLabel(phrase: string) {
+  const trimmed = phrase.trim();
+  if (!trimmed) return "";
+  return trimmed.charAt(0).toLocaleUpperCase("en-CA") + trimmed.slice(1);
+}
+
+export function unmetDemandNoMatchCopy() {
+  return "No nearby vendor lists this.";
+}
+
+export function unmetDemandNoneCopy() {
+  return "No unmatched searches in the last 30 days.";
+}
+
+/** Highest last-30-day count first. Phrases with nothing in that window stay off the cards. */
+export function unmetDemandPhrases(phrases: readonly ProductSearchPhrase[]) {
+  return [...phrases]
+    .filter((row) => row.last30 > 0 && row.phrase.trim())
+    .sort((left, right) => {
+      if (right.last30 !== left.last30) return right.last30 - left.last30;
+      if (right.last7 !== left.last7) return right.last7 - left.last7;
+      return left.phrase.localeCompare(right.phrase, "en");
+    })
+    .slice(0, PRODUCT_SEARCH_PHRASE_CAP);
+}
 
 export function visibleProductSearchPhrases(phrases: readonly ProductSearchPhrase[]) {
   return phrases.slice(0, PRODUCT_SEARCH_PHRASE_CAP);

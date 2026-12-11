@@ -15,6 +15,7 @@ const VENDOR = "44444444-4444-4444-8444-444444444444";
 const VENDOR2 = "77777777-7777-4777-8777-777777777777";
 const invites = "supabase/migrations/20261207200000_vendor_invites.sql";
 const fix = "supabase/migrations/20261207213000_vendor_invite_search_fix.sql";
+const matchingProducts = "supabase/migrations/20261211201000_invite_search_matching_products.sql";
 
 function extractCreate(relativePath: string, name: string) {
   const sql = readFileSync(join(root, relativePath), "utf8");
@@ -171,6 +172,7 @@ async function database() {
     ${extractCreate(fix, "vendor_invite_word_hit")}
     ${extractCreate(fix, "market_invite_desk")}
     ${extractCreate(fix, "search_vendors_for_market")}
+    ${extractCreate(matchingProducts, "search_vendors_for_market")}
   `);
   return db;
 }
@@ -416,4 +418,23 @@ test("best fit keeps a scarce category ahead of a same-city vendor the roster al
   );
   const alpha = (byName.rows[0]?.result.vendors ?? []).map((row) => row.name);
   assert.ok(alpha.indexOf("Crowded Bread") < alpha.indexOf("Only Eggs"));
+});
+
+test("a search word on a menu line comes back ahead of an unrelated item", async () => {
+  const db = await database();
+  await seed(db);
+  await db.query(
+    `insert into public.vendor_menus (vendor_id, name, price_cents)
+     values ($1, 'Apples', 300), ($1, 'Beets', 250), ($1, 'Wildflower honey', 1400)`,
+    [VENDOR],
+  );
+  await setAuth(db, "authenticated", OWNER);
+  const found = await db.query<{ result: { vendors: { name: string; products: { name: string }[] }[] } }>(
+    `select public.search_vendors_for_market(
+      $1, $2::text[], null, true, true, false, false, false, '{}'::text[], 'nearest'
+    ) as result`,
+    [MARKET, ["honey"]],
+  );
+  const vendor = found.rows[0]?.result.vendors.find((row) => row.name === "Harbour Bakehouse");
+  assert.equal(vendor?.products[0]?.name, "Wildflower honey");
 });

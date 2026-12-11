@@ -17,6 +17,12 @@ import {
   productSearchTitle,
   productSearchUnavailableCopy,
   storedSearchPhrase,
+  unmetDemandCount,
+  unmetDemandLabel,
+  unmetDemandLede,
+  unmetDemandNoMatchCopy,
+  unmetDemandNoneCopy,
+  unmetDemandPhrases,
   visibleProductSearchPhrases,
   type ProductSearchPhrase,
 } from "../src/lib/product-search-analytics.ts";
@@ -100,6 +106,34 @@ test("the proxy sets the visitor cookie and does not override request headers", 
   assert.match(proxy, /setAudienceCookie/);
   assert.doesNotMatch(proxy, /x-middleware-override-headers/);
   assert.doesNotMatch(proxy, /x-middleware-request-cookie/);
+});
+
+test("unmet demand keeps the busiest last-30-day misses", () => {
+  assert.match(unmetDemandLede(), /last 30 days/);
+  assert.match(unmetDemandLede(), /two browsers/);
+  assert.equal(unmetDemandCount(42), "42 unmatched searches");
+  assert.equal(unmetDemandCount(1), "1 unmatched search");
+  assert.equal(unmetDemandLabel("sourdough bread"), "Sourdough bread");
+  assert.equal(unmetDemandNoMatchCopy(), "No nearby vendor lists this.");
+  assert.match(unmetDemandNoneCopy(), /last 30 days/);
+  const rows = unmetDemandPhrases([
+    { phrase: "honey", last7: 9, prev7: 1, last30: 10 },
+    { phrase: "  ", last7: 4, prev7: 0, last30: 40 },
+    { phrase: "oysters", last7: 1, prev7: 0, last30: 0 },
+    { phrase: "mushrooms", last7: 2, prev7: 2, last30: 31 },
+    { phrase: "sourdough bread", last7: 3, prev7: 1, last30: 42 },
+  ]);
+  assert.deepEqual(rows.map((row) => row.phrase), ["sourdough bread", "mushrooms", "honey"]);
+  const capped = unmetDemandPhrases(
+    Array.from({ length: 9 }, (_, index) => ({
+      phrase: `phrase ${index}`,
+      last7: 1,
+      prev7: 0,
+      last30: index + 1,
+    })),
+  );
+  assert.equal(capped.length, 8);
+  assert.equal(capped[0]?.phrase, "phrase 8");
 });
 
 test("sample totals sit above the listed phrases", () => {
