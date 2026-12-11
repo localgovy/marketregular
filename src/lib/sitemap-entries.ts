@@ -41,7 +41,8 @@ function listingStamp(row: SitemapListing) {
  * URL that Googlebot is forbidden to fetch.
  *
  * `/terms` and `/privacy` stay live and crawlable, with noindex. Listing them
- * here would ask Google to index those pages.
+ * here would ask Google to index those pages. `/login` is the bare sign-in
+ * URL. Its query variants are noindex and are not listed.
  */
 export function publicSitemapEntries({
   markets,
@@ -65,6 +66,7 @@ export function publicSitemapEntries({
     { path: "/", changeFrequency: "daily", priority: 1 },
     { path: "/markets", lastModified: newestMarket, changeFrequency: "daily", priority: 0.9 },
     { path: "/products", changeFrequency: "weekly", priority: 0.8 },
+    { path: "/login", changeFrequency: "monthly", priority: 0.5 },
     { path: "/markets/day", changeFrequency: "weekly", priority: 0.8 },
     { path: "/markets/open-today", changeFrequency: "daily", priority: 0.8 },
     ...DAY_SLUGS.map((day) => ({

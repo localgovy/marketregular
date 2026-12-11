@@ -98,14 +98,15 @@ Status words used below: **live**, **paused** (built, switched off), **redirect*
 | `/feed` | live | Read: everyone. Write: signed-in | Posts and older reviews. Query `q`, `market`, `vendor`, `tag`, `sort`. Footer only, not header | `getFloorTape` |
 | `/blog`, `/blog/[slug]` | live | Everyone | Nine markdown files in `content/blog/`. Stale weekend guides stay generated and are noindex | `src/lib/blog.ts` |
 | `/about` | live | Everyone | Static | Constants |
-| `/privacy`, `/terms` | live | Everyone | Legal. Effective 7 October 2026 | Constants |
+| `/privacy`, `/terms` | live | Everyone | Legal. noindex, follow. Effective 7 October 2026 | Constants |
 | `/saved` | live | Guests see a sign-in prompt. Signed-in see their list | noindex, robots-disallowed | `readMySaves` |
 
 ### Auth and account
 
 | Path | Status | Who | What |
 | --- | --- | --- | --- |
-| `/signup`, `/login` | live | Guests. Signed-in people are redirected | Password and Google. Crawlable, noindex |
+| `/signup` | live | Guests. Signed-in people are redirected | Password and Google. Crawlable, noindex |
+| `/login` | live | Guests. Signed-in people are redirected | Password and Google. Bare URL is indexable. `?next=`, `?error=`, and `?reset=` are noindex |
 | `/onboarding` | live | New shoppers | Handle plus three published markets |
 | `/account` | live | Signed-in, onboarded (or a portal skip) | Profile, saves, week, orders, posts, portal links, delete account |
 | `/account/password` | live | Signed-in | Set or change password. Forced when `must_set_password` |
@@ -541,11 +542,11 @@ Tag vocabulary for filters (not all of these have a landing page): `PRODUCT_TAGS
 
 ### SEO
 
-Sitemap (`src/app/sitemap.ts`, `publicSitemapEntries`, revalidate 1h): `/`, `/markets`, `/products`, day hub, open today, 7 days, every category, every find page that does not 308 to `/products`, `/events`, `/feed`, `/about`, `/blog` and public posts, privacy, terms, each published market, each vendor that `vendorHasSubstance` would index (about, menu, feed, review count, phone, email, or a social/website link). Drops robots-disallowed paths and redirect sources.
+Sitemap (`src/app/sitemap.ts`, `publicSitemapEntries`, revalidate 1h): `/`, `/markets`, `/products`, `/login`, day hub, open today, 7 days, every category, every find page that does not 308 to `/products`, `/events`, `/feed`, `/about`, `/blog` and public posts, each published market, each vendor that `vendorHasSubstance` would index (about, menu, feed, review count, phone, email, or a social/website link). Privacy and terms stay off it. Drops robots-disallowed paths and redirect sources.
 
-Robots (`src/lib/robots-policy.ts`): allow `/`, `/markets`, `/vendors`. Disallow exact `/admin`, `/account`, `/vendor`, `/market`, `/auth`, `/onboarding`, `/saved`, `/kept` using `$` plus a trailing slash and `?`, so `/vendors` and `/markets` stay open. Login and signup stay crawlable and noindex.
+Robots (`src/lib/robots-policy.ts`): allow `/`, `/markets`, `/vendors`. Disallow exact `/admin`, `/account`, `/vendor`, `/market`, `/auth`, `/onboarding`, `/saved`, `/kept` using `$` plus a trailing slash and `?`, so `/vendors` and `/markets` stay open. Signup, privacy, and terms stay crawlable and noindex. The bare `/login` URL is indexable. `?next=`, `?error=`, and `?reset=` are noindex.
 
-`X-Robots-Tag: noindex` from `next.config.ts` on `/admin`, `/account`, `/vendor`, `/login`, `/signup`, `/onboarding`, `/auth`, `/saved`, `/kept`. `/market` is noindex via page metadata and robots.txt, not that header list.
+`X-Robots-Tag: noindex` from `next.config.ts` on `/admin`, `/account`, `/vendor`, `/signup`, `/onboarding`, `/auth`, `/saved`, `/kept`. `/login` is not in that list. `/market` is noindex via page metadata and robots.txt, not that header list. Privacy and terms use `noindex, follow` from the same header list.
 
 JSON-LD: Organization, WebSite, SearchAction, breadcrumbs, ItemList, market LocalBusiness, vendor, BlogPosting. Google site verification when `GOOGLE_SITE_VERIFICATION` is set.
 

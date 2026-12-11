@@ -91,6 +91,9 @@ export const siteCopy = {
   "/": {
     heading: "{brand}: Toronto farmers’ market vendors",
     description: "Find vendors and products at Toronto farmers’ markets with {brand}. See what vendors sell, where to find them and when markets are open.",
+    /** First paragraph on the homepage. This is the sentence search should quote for the brand. */
+    heroLede:
+      "{brand} is the directory for Toronto farmers’ markets: the vendors, what they sell, and when to go.",
     ledeBefore:
       "Find everything from the products you enjoy every weekend to the markets and vendors that sell them,",
     ledeEmphasis: "all in one place",
@@ -334,9 +337,6 @@ export const siteCopy = {
     stallLine: "Toronto market vendor",
     marketLocation: "Market location",
     marketLocations: "Market locations",
-    productsAndMarkets: "Products & markets",
-    publishedMenu: "Published menu",
-    selectedMarket: "Selected market",
     menuKicker: "Menu & products",
     sells: "What {stall} sells",
     resetFilters: "Reset filters",
@@ -655,7 +655,7 @@ export const siteCopy = {
     title: "Privacy",
     description: "How {brand} collects, uses, and deletes personal information.",
     h1: "Privacy",
-    lede: "{entity} operates {brand}. This policy is current as of {effective}.",
+    lede: "This policy explains how {entity} handles personal information on {brand}. Current as of {effective}.",
     who: "Who we are",
     why: "Why we use it",
     collect: "What we collect",

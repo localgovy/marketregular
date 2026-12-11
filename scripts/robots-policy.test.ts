@@ -12,8 +12,9 @@ import {
   ROBOTS_DISALLOW,
   robotsRuleMatches,
 } from "../src/lib/robots-policy.ts";
+import { SITE_NAV } from "../src/lib/nav.ts";
 import { publicSitemapEntries } from "../src/lib/sitemap-entries.ts";
-import { pageMeta, SITE_DESCRIPTION, websiteJsonLd } from "../src/lib/seo.ts";
+import { loginPageIndexable, loginReturnPath, pageMeta, SITE_DESCRIPTION, websiteJsonLd } from "../src/lib/seo.ts";
 
 const publicPaths = [
   "/",
@@ -109,6 +110,8 @@ test("sitemap listings are public paths robots allows", () => {
   const paths = entries.map((entry) => entry.path);
   assert.ok(paths.includes("/"));
   assert.ok(paths.includes("/markets"));
+  assert.ok(paths.includes("/products"));
+  assert.ok(paths.includes("/login"));
   assert.ok(paths.includes("/markets/wychwood-barns"));
   assert.ok(paths.includes("/vendors/hooked"));
   assert.ok(paths.includes("/blog/in-season"));
@@ -176,6 +179,70 @@ test("sitemap recognizes the same contact-only and empty vendor listings as vend
   }
   assert.equal(vendorHasSubstance(vendor, { phone: "416-555-0110", email: null }), true);
   assert.equal(vendorHasSubstance(vendor), false);
+});
+
+test("primary nav leads with markets and products", () => {
+  assert.deepEqual(
+    SITE_NAV.map((item) => item.href),
+    ["/", "/markets", "/products", "/events", "/blog", "/saved"],
+  );
+});
+
+test("the bare sign-in url is indexable and query variants are not", () => {
+  assert.equal(loginPageIndexable({}), true);
+  assert.equal(loginPageIndexable({ next: "/" }), false);
+  assert.equal(loginPageIndexable({ next: "" }), false);
+  assert.equal(loginPageIndexable({ error: "session" }), false);
+  assert.equal(loginPageIndexable({ reset: "1" }), false);
+  const bare = pageMeta({
+    title: siteCopy["/login"].title,
+    description: siteCopy["/login"].description,
+    path: "/login",
+    index: loginPageIndexable({}),
+    follow: true,
+  });
+  assert.deepEqual(bare.robots, { index: true, follow: true });
+  assert.deepEqual(bare.alternates, { canonical: "/login" });
+  const variant = pageMeta({
+    title: siteCopy["/login"].title,
+    description: siteCopy["/login"].description,
+    path: "/login",
+    index: loginPageIndexable({ next: "/" }),
+    follow: true,
+  });
+  assert.deepEqual(variant.robots, {
+    index: false,
+    follow: true,
+    googleBot: { index: false, follow: true },
+  });
+});
+
+test("sign-in returns to the account, the cookie page, or an explicit next", () => {
+  assert.equal(loginReturnPath({ reset: "1", cookie: "/markets/example" }), "/account");
+  assert.equal(loginReturnPath({ cookie: "/markets/example" }), "/markets/example");
+  assert.equal(
+    loginReturnPath({ next: "/vendors/river", cookie: "/markets/example" }),
+    "/vendors/river",
+  );
+  assert.equal(loginReturnPath({}), "/account");
+});
+
+test("the homepage states the brand and the privacy lede does not", () => {
+  const hero = copyText(siteCopy["/"].heroLede);
+  assert.match(
+    hero,
+    /^MarketRegular is the directory for Toronto farmers. markets: the vendors, what they sell, and when to go\.$/,
+  );
+  assert.equal(hero.includes("www.marketregular.com"), false);
+  const privacy = copyText(siteCopy["/privacy"].lede, {
+    entity: "LocalGovy Inc.",
+    effective: "7 December 2026",
+  });
+  assert.equal(
+    privacy,
+    "This policy explains how LocalGovy Inc. handles personal information on MarketRegular. Current as of 7 December 2026.",
+  );
+  assert.equal(privacy.includes("www.marketregular.com"), false);
 });
 
 test("legal pages stay crawlable and ask for noindex, follow", () => {

@@ -3,6 +3,7 @@ import { copyText, siteCopy } from "@/content/site-copy";
 import { CLAIM_INBOX, LEGAL_ENTITY, SITE_NAME, SITE_URL, SITE_LOGO, SITE_OG, WEEKDAYS } from "@/lib/constants";
 import { LAUNCH_CITY, LAUNCH_REGION_NAME, LAUNCH_TZ } from "@/lib/launch";
 import { listingScore } from "@/lib/listing-score";
+import { safePath } from "@/lib/auth-redirect";
 import { externalHref, listingEmail, socialProfileHref } from "@/lib/format";
 import type { Market, MarketSchedule, MenuItem, Vendor } from "@/types/database";
 
@@ -70,6 +71,50 @@ export function pageMeta({
     alternates: { canonical: path },
     robots: index ? { index: true, follow: true } : follow ? noIndexFollow : noIndex,
   };
+}
+
+/**
+ * The bare `/login` URL is the sign-in sitelink. A return path, an error, or a
+ * password reset is the same screen with a query, and that URL stays out of the index.
+ */
+export function loginPageIndexable(query: {
+  next?: string;
+  error?: string;
+  reset?: string;
+}) {
+  return query.next == null && query.error == null && query.reset == null;
+}
+
+function storedReturn(cookie: string | null | undefined) {
+  if (!cookie) return undefined;
+  if (cookie.startsWith("/")) return cookie;
+  try {
+    const decoded = decodeURIComponent(cookie);
+    return decoded.startsWith("/") ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Where `/login` sends someone. A query `next` wins. A password reset with no
+ * `next` is the account page, and that visit ignores the header return cookie.
+ * The cookie is the page the header Sign in link was clicked from.
+ */
+export function loginReturnPath({
+  next,
+  reset,
+  cookie,
+}: {
+  next?: string;
+  reset?: string;
+  cookie?: string | null;
+}) {
+  if (typeof next === "string") return safePath(next);
+  if (reset === "1") return safePath(undefined);
+  const stored = storedReturn(cookie);
+  if (stored) return safePath(stored);
+  return safePath(undefined);
 }
 
 export function websiteJsonLd() {

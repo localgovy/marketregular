@@ -4,9 +4,9 @@ const labels = siteCopy["every page"];
 
 export const SITE_NAV = [
   { href: "/", label: labels.nav.home },
-  { href: "/events", label: labels.nav.calendar },
   { href: "/markets", label: labels.nav.markets },
   { href: "/products", label: labels.nav.products },
+  { href: "/events", label: labels.nav.calendar },
   { href: "/blog", label: labels.nav.blog },
   { href: "/saved", label: labels.nav.saved },
 ] as const;

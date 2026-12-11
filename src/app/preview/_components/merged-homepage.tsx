@@ -13,6 +13,7 @@ import { useNow } from "@/lib/use-now";
 import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/components/marks";
 import { SaleOfferLink } from "@/components/sale-offer-link";
 import { HomeSignupCard } from "@/components/home-signup-card";
+import { copyText, siteCopy } from "@/content/site-copy";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
@@ -286,8 +287,8 @@ export function MergedHomepage({
                 </p>
               ) : null}
               <h1 id="home-title">Find your next market.</h1>
-              <p className="mt-3 max-w-[34ch] text-lg leading-snug text-[#38342f]">
-                Buy products from vendors at Ontario farmers&apos; markets and holiday markets, then see when and where to go.
+              <p className="mt-3 max-w-[46ch] text-lg leading-snug text-[#38342f]">
+                {copyText(siteCopy["/"].heroLede)}
               </p>
               <form action="/products" method="get" role="search" className="mt-4 grid gap-1.5">
                 <label htmlFor={searchId} className="text-sm font-semibold">

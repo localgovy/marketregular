@@ -156,7 +156,7 @@ function PortalNav() {
   );
 }
 
-function HeaderBody({ q, search }: { q: string; search: string }) {
+function HeaderBody({ q }: { q: string }) {
   return (
     <div className="grid items-start gap-y-3 px-4 pt-4 pb-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:gap-x-8 lg:gap-y-3 lg:px-5 lg:py-4">
       <Wordmark className="order-1 min-w-0 lg:order-none lg:col-start-1 lg:row-start-1" />
@@ -173,7 +173,7 @@ function HeaderBody({ q, search }: { q: string; search: string }) {
         <SavedLink />
         <span className="flex min-w-0 flex-wrap items-center justify-end">
           <PortalNav />
-          <HeaderAccount tone="chalk" search={search} />
+          <HeaderAccount tone="chalk" />
         </span>
       </div>
     </div>
@@ -183,7 +183,7 @@ function HeaderBody({ q, search }: { q: string; search: string }) {
 function HeaderQuery({ pathname }: { pathname: string }) {
   const params = useSearchParams();
   const q = pathname === "/markets" ? (params.get("q") ?? "") : "";
-  return <HeaderBody q={q} search={params.toString()} />;
+  return <HeaderBody q={q} />;
 }
 
 export function SiteHeaderFrame() {
@@ -195,7 +195,7 @@ export function SiteHeaderFrame() {
   return (
     <header ref={headerRef} className="sticky top-0 z-40 bg-board text-chalk">
       <SavesHydrator />
-      <Suspense fallback={<HeaderBody q="" search="" />}>
+      <Suspense fallback={<HeaderBody q="" />}>
         <HeaderQuery pathname={pathname} />
       </Suspense>
     </header>

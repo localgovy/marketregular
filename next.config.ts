@@ -177,7 +177,8 @@ const nextConfig: NextConfig = {
       { source: "/account/:path*", headers: noindex },
       { source: "/vendor", headers: noindex },
       { source: "/vendor/:path*", headers: noindex },
-      { source: "/login", headers: noindex },
+      // `/login` is not in this list. A header here would noindex the bare
+      // sign-in URL along with `?next=`. The page sets robots itself.
       { source: "/signup", headers: noindex },
       { source: "/onboarding", headers: noindex },
       { source: "/auth/:path*", headers: noindex },

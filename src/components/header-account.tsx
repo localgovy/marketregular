@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { siteCopy } from "@/content/site-copy";
+import { authNextCookie } from "@/lib/auth-redirect";
 import { buttonVariants } from "@/components/ui/button";
-import { isSignInSlipAuthPath } from "@/lib/signin-slip";
 import { useAuthCookie } from "@/lib/supabase/use-auth-cookie";
 import { useMounted } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
@@ -17,24 +17,14 @@ const CHIP_CLASS = cn(
   "max-w-[7.5rem] min-w-0 shrink-0 truncate",
 );
 
-function loginHref(pathname: string, search: string) {
-  if (isSignInSlipAuthPath(pathname)) return "/login";
-  const next = `${pathname || "/"}${search}`;
-  return `/login?next=${encodeURIComponent(next)}`;
-}
-
 export function HeaderAccount({
   tone = "paper",
-  search = "",
 }: {
   tone?: "paper" | "chalk";
-  /** Current query string without "?". Passed from the header so client navigations stay in the return path. */
-  search?: string;
 }) {
   const pathname = usePathname() || "/";
   const hasCookie = useAuthCookie(false);
   const ready = useMounted();
-  const query = search ? `?${search}` : "";
   const [profile, setProfile] = useState<{
     display_name: string | null;
     role: UserRole;
@@ -123,7 +113,13 @@ export function HeaderAccount({
   }
 
   return (
-    <Link href={loginHref(pathname, query)} rel="nofollow" className={textLink}>
+    <Link
+      href="/login"
+      className={textLink}
+      onClick={() => {
+        document.cookie = authNextCookie(`${pathname || "/"}${window.location.search}`);
+      }}
+    >
       {siteCopy["every page"].signIn}
     </Link>
   );

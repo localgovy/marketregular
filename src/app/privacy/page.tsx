@@ -7,7 +7,6 @@ import {
   LEGAL_ENTITY,
   LEGAL_JURISDICTION,
   SITE_NAME,
-  SITE_URL,
 } from "@/lib/constants";
 import { pageMeta } from "@/lib/seo";
 
@@ -32,9 +31,8 @@ export default function PrivacyPage() {
       <section>
         <h2>{siteCopy["/privacy"].who}</h2>
         <p className={body}>
-          {LEGAL_ENTITY} is a corporation in {LEGAL_JURISDICTION}. We run {SITE_NAME} at{" "}
-          {SITE_URL.replace(/^https:\/\//, "")}. There is no public street address. Privacy
-          questions, access, correction, and deletion go to{" "}
+          {LEGAL_ENTITY} is a corporation in {LEGAL_JURISDICTION}. There is no public street
+          address. Privacy questions, access, correction, and deletion go to{" "}
           <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium text-foreground hover:underline">
             {CONTACT_EMAIL}
           </a>

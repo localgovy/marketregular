@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { BackButton } from "@/components/back-button";
 import { LoginForm } from "@/components/login-form";
-import { safePath } from "@/lib/auth-redirect";
+import { AUTH_NEXT_COOKIE } from "@/lib/auth-redirect";
 import { getCurrentProfile } from "@/lib/data/catalog";
 import { loginQueryError } from "@/lib/public-error";
 import {
@@ -13,18 +13,26 @@ import {
 import { cookieLooksLikeSupabaseAuth } from "@/lib/supabase/auth-cookie";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import { siteCopy } from "@/content/site-copy";
-import { pageMeta } from "@/lib/seo";
+import { loginPageIndexable, loginReturnPath, pageMeta } from "@/lib/seo";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 
 export const maxDuration = 30;
 
-export const metadata: Metadata = pageMeta({
-  title: siteCopy["/login"].title,
-  path: "/login",
-  description: siteCopy["/login"].description,
-  index: false,
-});
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; error?: string; reset?: string }>;
+}): Promise<Metadata> {
+  const query = await searchParams;
+  return pageMeta({
+    title: siteCopy["/login"].title,
+    path: "/login",
+    description: siteCopy["/login"].description,
+    index: loginPageIndexable(query),
+    follow: true,
+  });
+}
 
 export default async function LoginPage({
   searchParams,
@@ -32,9 +40,13 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; error?: string; reset?: string }>;
 }) {
   const { next: raw, error: oauthError, reset } = await searchParams;
-  const next = safePath(raw);
-  const resetting = reset === "1";
   const jar = await cookies();
+  const next = loginReturnPath({
+    next: raw,
+    reset,
+    cookie: jar.get(AUTH_NEXT_COOKIE)?.value,
+  });
+  const resetting = reset === "1";
   const authed = jar.getAll().some((cookie) => cookieLooksLikeSupabaseAuth(cookie.name));
   if (authed && !resetting) {
     const [profile, session] = await Promise.all([
