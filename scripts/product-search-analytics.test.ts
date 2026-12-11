@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   marketSearchSample,
@@ -81,6 +82,16 @@ test("a report keeps the desk shape", () => {
   assert.equal(vendor?.empty, true);
   assert.equal(vendor?.unmatched, undefined);
   assert.equal(parseProductSearchReport({ asOf: "soon", searches: {}, phrases: [] }), null);
+});
+
+test("paging and the app catalogue do not record searches", () => {
+  const screen = readFileSync(new URL("../src/app/products/screen.tsx", import.meta.url), "utf8");
+  const paging = readFileSync(new URL("../src/app/actions/products.ts", import.meta.url), "utf8");
+  const catalog = readFileSync(new URL("../src/lib/app-catalog.ts", import.meta.url), "utf8");
+  assert.match(screen, /!searchOutcome\.timedOut/);
+  assert.match(screen, /recordProductSearch/);
+  assert.doesNotMatch(paging, /recordProductSearch/);
+  assert.doesNotMatch(catalog, /recordProductSearch/);
 });
 
 test("sample totals sit above the listed phrases", () => {
