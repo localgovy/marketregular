@@ -1,6 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { cache } from "react";
 import {
   getDirectoryCensus,
   listMarkets,
@@ -22,10 +23,10 @@ import {
 } from "@/lib/data/product-search";
 import { FIND_CATEGORIES, type FindPage } from "@/data/find-pages";
 import {
-  DIRECTORY_CACHE_BUDGET,
   DIRECTORY_DATA_REVALIDATE_SECONDS,
   DIRECTORY_TAG,
-  serializedBytes,
+  joinCacheJson,
+  splitCacheJson,
 } from "@/lib/directory-cache";
 import { weekdayInToronto } from "@/lib/find-paths";
 import { listingMarkSrc } from "@/lib/format";
@@ -393,16 +394,30 @@ async function buildProductsHubBase() {
 
 type ProductsHubBase = Awaited<ReturnType<typeof buildProductsHubBase>>;
 
-type ProductsHubCacheEntry = { ok: true; base: ProductsHubBase } | { ok: false };
+const buildProductsHub = cache(buildProductsHubBase);
 
-const loadCachedProductsHub = unstable_cache(
-  async (): Promise<ProductsHubCacheEntry> => {
-    const base = await buildProductsHubBase();
-    if (serializedBytes(base) > DIRECTORY_CACHE_BUDGET) return { ok: false };
-    return { ok: true, base };
+const HUB_CACHE = { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] };
+
+async function hubJsonChunks(): Promise<string[]> {
+  const chunks = splitCacheJson(await buildProductsHub());
+  if (!chunks) throw new Error("products hub cannot be split under the cache budget");
+  return chunks;
+}
+
+const loadHubChunkCount = unstable_cache(
+  async () => (await hubJsonChunks()).length,
+  ["products-hub-count-v5"],
+  HUB_CACHE,
+);
+
+const loadHubChunk = unstable_cache(
+  async (part: number) => {
+    const piece = (await hubJsonChunks())[part];
+    if (piece === undefined) throw new Error("products hub chunk missing");
+    return piece;
   },
-  ["products-hub-v4"],
-  { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] },
+  ["products-hub-chunk-v5"],
+  HUB_CACHE,
 );
 
 function spotlightForHub(base: ProductsHubBase, activeAisle: string | null): ProductsAtlasSpotlight {
@@ -439,8 +454,18 @@ function spotlightForHub(base: ProductsHubBase, activeAisle: string | null): Pro
 
 /** One shared hub. The aisle only changes the spotlight, after the cache read. */
 export async function loadProductsHubContext(activeAisle: string | null) {
-  const entry = await loadCachedProductsHub();
-  const base = entry.ok ? entry.base : await buildProductsHubBase();
+  let base: ProductsHubBase;
+  try {
+    const count = await loadHubChunkCount();
+    if (count < 1) throw new Error("products hub was empty");
+    const parts = await Promise.all(
+      Array.from({ length: count }, (_, part) => loadHubChunk(part)),
+    );
+    base = joinCacheJson<ProductsHubBase>(parts);
+  } catch (error) {
+    console.error("products hub", error instanceof Error ? error.message : "failed");
+    base = await buildProductsHubBase();
+  }
   return { ...base, spotlight: spotlightForHub(base, activeAisle) };
 }
 
