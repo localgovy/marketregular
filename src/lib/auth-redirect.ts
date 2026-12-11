@@ -4,6 +4,8 @@ import { isTrustedSiteHost } from "@/lib/site-host";
 const SAFE_PATH = /^\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%_\-]*$/;
 
 export const AUTH_NEXT_COOKIE = "mr-auth-next";
+/** Long enough for a Google account picker. The header cookie uses the same window. */
+export const AUTH_NEXT_MAX_AGE = 60 * 60;
 export const PASSWORD_RECOVERY_COOKIE = "mr-password-recovery";
 
 export function passwordRecoveryCookie(maxAge: number) {
@@ -65,7 +67,7 @@ export function passwordChangeHref(next: unknown) {
 
 export function authNextCookie(next: string) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${AUTH_NEXT_COOKIE}=${encodeURIComponent(safePath(next))}; Path=/; Max-Age=600; SameSite=Lax${secure}`;
+  return `${AUTH_NEXT_COOKIE}=${encodeURIComponent(safePath(next))}; Path=/; Max-Age=${AUTH_NEXT_MAX_AGE}; SameSite=Lax${secure}`;
 }
 
 export function readAuthNextCookie() {

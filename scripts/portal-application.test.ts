@@ -6,6 +6,7 @@ import {
   clipOrganizationName,
   decodePortalOrgCookie,
   portalApplicationNext,
+  portalAuthFinishPlan,
   portalHomePath,
   portalRequestAwaitingAssignment,
   portalRequestId,
@@ -25,6 +26,40 @@ test("an owned listing is no longer waiting on assignment", () => {
   assert.equal(portalRequestAwaitingAssignment(market, []), true);
   assert.equal(portalRequestAwaitingAssignment(market, [market]), false);
   assert.equal(portalRequestAwaitingAssignment("55555555-5555-4555-8555-555555555555", [market]), true);
+});
+
+test("a portal callback files an organization only when no listing was chosen", () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  assert.deepEqual(portalAuthFinishPlan("/vendor", null, "River Fruit"), {
+    markPassword: true,
+    listing: null,
+    signup: null,
+    organization: { kind: "vendor", organizationName: "River Fruit" },
+  });
+  assert.deepEqual(portalAuthFinishPlan("/market/", null, "  Withrow  "), {
+    markPassword: true,
+    listing: null,
+    signup: null,
+    organization: { kind: "market", organizationName: "Withrow" },
+  });
+  const listing = portalAuthFinishPlan(`/market?request=${id}`, null, "River Fruit");
+  assert.equal(listing.markPassword, true);
+  assert.equal(listing.organization, null);
+  assert.deepEqual(listing.listing, { kind: "market", requestId: id });
+  const editor = portalAuthFinishPlan(`/vendor/${id}`, null, "River Fruit");
+  assert.equal(editor.markPassword, true);
+  assert.equal(editor.organization, null);
+  assert.equal(editor.listing, null);
+  const shopper = portalAuthFinishPlan("/account", null, "River Fruit");
+  assert.equal(shopper.markPassword, false);
+  assert.equal(shopper.organization, null);
+  const stored = portalAuthFinishPlan(
+    "/vendor",
+    { portal_signup: portalSignupRecord("vendor", null, "Withrow") },
+    "River Fruit",
+  );
+  assert.equal(stored.signup?.organizationName, "Withrow");
+  assert.deepEqual(stored.organization, { kind: "vendor", organizationName: "River Fruit" });
 });
 
 test("portal paths keep a listing request and drop a bad id", () => {

@@ -2,6 +2,7 @@
 
 import {
   AUTH_NEXT_COOKIE,
+  AUTH_NEXT_MAX_AGE,
   PASSWORD_RECOVERY_COOKIE,
   authEmailCallbackUrl,
   authOrigin,
@@ -36,6 +37,7 @@ import {
   portalHomePath,
   portalKind,
   portalOrgCookieOptions,
+  portalRequestFromPath,
   portalRequestId,
   portalSignupRecord,
   portalSignupDestination,
@@ -154,7 +156,7 @@ async function rememberAuthNext(next: unknown) {
   const jar = await cookies();
   jar.set(AUTH_NEXT_COOKIE, path, {
     path: "/",
-    maxAge: 600,
+    maxAge: AUTH_NEXT_MAX_AGE,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
   });
@@ -164,6 +166,11 @@ async function rememberAuthNext(next: unknown) {
 async function clearAuthNext() {
   const jar = await cookies();
   jar.set(AUTH_NEXT_COOKIE, "", { path: "/", maxAge: 0 });
+}
+
+async function clearPortalOrg() {
+  const jar = await cookies();
+  jar.set(PORTAL_ORG_COOKIE, "", { ...portalOrgCookieOptions(), maxAge: 0 });
 }
 
 type AuthClient = NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>;
@@ -188,6 +195,52 @@ async function finishConsumerSession(supabase: AuthClient, user: User | null, ne
   redirect(user ? await signedInDestination(supabase, user, next) : next);
 }
 
+async function finishPortalSession(
+  supabase: AuthClient,
+  user: User,
+  kind: ClaimTarget,
+  requestId: string | null,
+  organization: string | null,
+  next: string,
+) {
+  const admin = createServiceClient();
+  if (admin) {
+    const marked = await markChosenVendorPassword(admin, user);
+    if (marked.error) console.error("auth.portalPassword", marked.error);
+  }
+  const filed = await filePortalApplication({
+    supabase,
+    kind,
+    requestId,
+    organizationName: organization,
+  }, "signup");
+  const jar = await cookies();
+  await clearAuthNext();
+  jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
+  revalidateSignedInPages();
+  if (filed.error) redirect(portalSignupDestination({ kind, requestId }, true));
+  redirect(next);
+}
+
+/** Sets the return path before Google, and the organization only for a portal signup. */
+export async function stageGoogleSignIn(input: {
+  next: string;
+  portal: "signup" | "signin" | null;
+  organization: string;
+}) {
+  const path = await rememberAuthNext(input.next);
+  if (!input.portal) return { error: null as string | null };
+  const jar = await cookies();
+  const listing = portalRequestFromPath(path);
+  const organization = input.portal === "signup" && !listing ? clipOrganizationName(input.organization) : null;
+  if (organization) {
+    jar.set(PORTAL_ORG_COOKIE, encodePortalOrgCookie(organization), portalOrgCookieOptions());
+  } else {
+    await clearPortalOrg();
+  }
+  return { error: null as string | null };
+}
+
 export async function signInWithPassword(formData: FormData) {
   if (await isBlockedBot()) return { error: "Could not sign in." };
   const supabase = await createServerSupabaseClient();
@@ -202,6 +255,7 @@ export async function signInWithPassword(formData: FormData) {
   const jar = await cookies();
   await clearAuthNext();
   jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
+  await clearPortalOrg();
   revalidateSignedInPages();
   redirect(data.user ? await signedInDestination(supabase, data.user, next) : next);
 }
@@ -273,34 +327,27 @@ export async function signUpForPortal(formData: FormData) {
       data: { display_name: displayName },
     },
   });
-  if (error) return signUpPublicError(error);
   if (organization) {
     const jar = await cookies();
     jar.set(PORTAL_ORG_COOKIE, encodePortalOrgCookie(organization), portalOrgCookieOptions());
   }
   if (data.session && data.user) {
-    const admin = createServiceClient();
-    if (admin) {
-      const marked = await markChosenVendorPassword(admin, data.user);
-      if (marked.error) console.error("auth.portalPassword", marked.error);
-    }
-    const filed = await filePortalApplication({
-      supabase,
-      kind,
-      requestId,
-      organizationName: organization,
-    }, "signup");
-    const jar = await cookies();
-    await clearAuthNext();
-    jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
-    revalidateSignedInPages();
-    if (filed.error) redirect(portalSignupDestination({ kind, requestId }, true));
-    redirect(next);
+    await finishPortalSession(supabase, data.user, kind, requestId, organization, next);
   }
-  if (data.user && data.user.identities?.length !== 0) {
+  const identityCount = data.user ? (data.user.identities?.length ?? 0) : null;
+  if (signupShouldTryExistingPassword({ error, hasSession: Boolean(data.session), identityCount })) {
+    const existing = await signInExistingAccount(supabase, email, password);
+    if ("user" in existing) {
+      await finishPortalSession(supabase, existing.user, kind, requestId, organization, next);
+    }
+    if ("error" in existing) return { error: existing.error };
+    return { error: null, message: SIGNUP_CONFIRM_MESSAGE };
+  }
+  if (error) return signUpPublicError(error);
+  if (data.user && identityCount !== 0) {
     await rememberPortalIntent(data.user, kind, requestId, organization);
   }
-  return { error: null, message: "Check your email to confirm your account." };
+  return { error: null, message: SIGNUP_CONFIRM_MESSAGE };
 }
 
 export async function requestPasswordReset(formData: FormData) {
@@ -439,7 +486,7 @@ export async function signOut(destination?: "password" | "delete" | "reset") {
   if (supabase) await supabase.auth.signOut(destination ? { scope: "local" } : undefined);
   const jar = await cookies();
   await clearAuthNext();
-  jar.set(PORTAL_ORG_COOKIE, "", { ...portalOrgCookieOptions(), maxAge: 0 });
+  await clearPortalOrg();
   jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
   if (destination === "password") redirect("/login?next=%2Faccount%2Fpassword");
   if (destination === "delete") redirect("/login?next=%2Faccount%23delete");

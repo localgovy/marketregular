@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { stageGoogleSignIn } from "@/app/actions/auth";
 import { guardGoogleAuthorize } from "@/app/actions/google-oauth";
-import { authNextCookie } from "@/lib/auth-redirect";
 import { supabaseApiKeyHeaders } from "@/lib/supabase/api-key-headers";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
@@ -14,11 +14,15 @@ export function GoogleSignIn({
   error: initialError,
   label = "Continue with Google",
   buttonClassName,
+  portal = null,
+  organizationFieldId,
 }: {
   next?: string;
   error?: string;
   label?: string;
   buttonClassName?: string;
+  portal?: "signup" | "signin" | null;
+  organizationFieldId?: string;
 }) {
   const [error, setError] = useState(initialError ?? null);
   const [pending, setPending] = useState(false);
@@ -49,7 +53,11 @@ export function GoogleSignIn({
       }
 
       const origin = window.location.origin;
-      document.cookie = authNextCookie(next);
+      const organization =
+        portal === "signup" && organizationFieldId
+          ? (document.getElementById(organizationFieldId) as HTMLInputElement | null)?.value ?? ""
+          : "";
+      await stageGoogleSignIn({ next, portal, organization });
       const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

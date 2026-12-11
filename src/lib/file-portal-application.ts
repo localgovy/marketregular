@@ -9,11 +9,14 @@ import {
   takeMailSlot,
   takeSiteMailSlot,
 } from "@/lib/mail-limit";
+import { markChosenVendorPassword } from "@/lib/issue-vendor-password";
+import { mustSetPassword } from "@/lib/password-gate";
 import {
   PORTAL_ORG_COOKIE,
   PORTAL_SIGNUP_META,
+  decodePortalOrgCookie,
+  portalAuthFinishPlan,
   portalOrgCookieOptions,
-  portalRequestFromPath,
   portalSignupDestination,
   readPortalSignupIntent,
   type PortalSignupIntent,
@@ -208,6 +211,25 @@ export async function completePortalSignup(supabase: SupabaseClient, user: User)
   return { intent, failed: true };
 }
 
+async function markPortalPassword(user: User) {
+  // An owed one-time password must stay owed. Clearing it here would skip the change.
+  if (mustSetPassword(user.app_metadata)) return;
+  const admin = createServiceClient();
+  if (!admin) return;
+  const { data, error } = await admin
+    .from("vendor_sign_in_secrets")
+    .select("chosen")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (error) {
+    console.error("auth.portalPassword", error.message);
+    return;
+  }
+  if (data?.chosen === true) return;
+  const marked = await markChosenVendorPassword(admin, user);
+  if (marked.error) console.error("auth.portalPassword", marked.error);
+}
+
 /** Files a listing request carried on the sign-in next path. */
 export async function fileRequestedListing(
   supabase: SupabaseClient,
@@ -223,6 +245,23 @@ export async function fileRequestedListing(
   return Boolean(filed.error);
 }
 
+async function fileStagedOrganization(
+  supabase: SupabaseClient,
+  user: User,
+  kind: "vendor" | "market",
+  organizationName: string,
+) {
+  const fresh = await portalUser(supabase, user.id);
+  if (!fresh) return true;
+  const filed = await fileForUser(
+    { supabase, kind, requestId: null, organizationName },
+    fresh,
+    true,
+  );
+  if (filed.error) console.error("auth.portalSignup", filed.error);
+  return Boolean(filed.error);
+}
+
 /** Both verified email and Google sign-in can finish a signup without granting ownership. */
 export async function finishPortalAuth(
   supabase: SupabaseClient,
@@ -230,23 +269,38 @@ export async function finishPortalAuth(
   next: string,
   preferSignupDestination = false,
 ) {
-  const listing = portalRequestFromPath(next);
-  const signup = readPortalSignupIntent(user.app_metadata);
-  if (!listing && !signup) return next;
+  const jar = await cookies();
+  const plan = portalAuthFinishPlan(
+    next,
+    user.app_metadata,
+    decodePortalOrgCookie(jar.get(PORTAL_ORG_COOKIE)?.value),
+  );
+  if (plan.markPassword) await markPortalPassword(user);
+  if (!plan.listing && !plan.signup && !plan.organization) return next;
   try {
     const completed = await completePortalSignup(supabase, user);
     if (completed && (completed.failed || preferSignupDestination)) {
       return portalSignupDestination(completed.intent, completed.failed);
     }
-    if (listing && !(completed?.intent.kind === listing.kind && completed.intent.requestId === listing.requestId)) {
-      if (await fileRequestedListing(supabase, user, listing.kind, listing.requestId)) {
-        return portalSignupDestination(listing, true);
+    if (plan.listing && !(completed?.intent.kind === plan.listing.kind && completed.intent.requestId === plan.listing.requestId)) {
+      if (await fileRequestedListing(supabase, user, plan.listing.kind, plan.listing.requestId)) {
+        return portalSignupDestination(plan.listing, true);
+      }
+    }
+    if (
+      plan.organization &&
+      !(completed?.intent.kind === plan.organization.kind && completed.intent.organizationName === plan.organization.organizationName)
+    ) {
+      if (await fileStagedOrganization(supabase, user, plan.organization.kind, plan.organization.organizationName)) {
+        return portalSignupDestination({ kind: plan.organization.kind, requestId: null }, true);
       }
     }
     return next;
   } catch (error) {
     console.error("auth.portalSignup", error instanceof Error ? error.message : "file");
-    const intent = signup ?? listing;
+    const intent = plan.signup ?? plan.listing ?? (plan.organization
+      ? { kind: plan.organization.kind, requestId: null }
+      : null);
     return intent ? portalSignupDestination(intent, true) : next;
   }
 }

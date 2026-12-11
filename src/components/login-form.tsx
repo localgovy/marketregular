@@ -91,7 +91,7 @@ export function LoginForm({
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
-        <GoogleSignIn next={next} />
+        <GoogleSignIn next={next} portal="signin" />
         <AuthLegalNote mode="signin" />
       </div>
 

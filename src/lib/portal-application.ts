@@ -1,3 +1,4 @@
+import { isMarketPortalPath, isVendorPortalPath } from "@/lib/onboarding";
 import type { ClaimTarget, PortalApplication } from "@/types/database";
 
 export const PORTAL_ORG_COOKIE = "mr-portal-org";
@@ -49,6 +50,46 @@ export function portalRequestFromPath(next: string) {
   const kind = portalKind(url.pathname.slice(1).replace(/\/$/, ""));
   const requestId = portalRequestId(url.searchParams.get("request"));
   return kind && requestId ? { kind, requestId } : null;
+}
+
+/** Portal index only. An editor path is not a place to file an organization. */
+export function portalHomeKind(next: string): ClaimTarget | null {
+  try {
+    const url = new URL(next, "https://return.invalid");
+    if (url.origin !== "https://return.invalid") return null;
+    const bare = url.pathname.replace(/\/+$/, "") || "/";
+    if (bare === "/vendor") return "vendor";
+    if (bare === "/market") return "market";
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export type PortalAuthFinishPlan = {
+  markPassword: boolean;
+  listing: { kind: ClaimTarget; requestId: string } | null;
+  signup: PortalSignupIntent | null;
+  organization: { kind: ClaimTarget; organizationName: string } | null;
+};
+
+/** What a Google or email callback should file. A listing wins over a staged organization. */
+export function portalAuthFinishPlan(
+  next: string,
+  appMetadata: unknown,
+  stagedOrganization: string | null,
+): PortalAuthFinishPlan {
+  const listing = portalRequestFromPath(next);
+  const signup = readPortalSignupIntent(appMetadata);
+  const home = portalHomeKind(next);
+  const bare = next.split(/[?#]/, 1)[0] ?? next;
+  const organizationName = listing || !home ? null : clipOrganizationName(stagedOrganization);
+  return {
+    markPassword: isVendorPortalPath(bare) || isMarketPortalPath(bare),
+    listing,
+    signup,
+    organization: organizationName && home ? { kind: home, organizationName } : null,
+  };
 }
 
 export function portalSignupDestination(

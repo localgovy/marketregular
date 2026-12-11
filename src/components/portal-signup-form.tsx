@@ -46,7 +46,11 @@ export function PortalSignupForm({
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
-        <GoogleSignIn next={next} />
+        <GoogleSignIn
+          next={next}
+          portal="signup"
+          organizationFieldId={requestId ? undefined : `${kind}-org`}
+        />
         <AuthLegalNote mode="signup" />
       </div>
 
