@@ -450,3 +450,21 @@ test("the agent catalog cannot read, write, or refresh the directory", () => {
   assert.match(llms, /\/agents\/catalog/);
   assert.match(llms, /Do not fetch \/products\/search/);
 });
+
+test("the newest password lock reads the account row, and handles use that check", () => {
+  const dir = fileURLToPath(new URL("../supabase/migrations", import.meta.url));
+  const hits = readdirSync(dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort()
+    .filter((name) =>
+      readFileSync(join(dir, name), "utf8").toLowerCase().includes("function public.password_change_pending"),
+    );
+  const newest = hits.at(-1);
+  assert.equal(newest, "20261211230000_live_password_and_handle.sql");
+  const sql = readFileSync(join(dir, newest ?? ""), "utf8");
+  const start = sql.toLowerCase().indexOf("function public.password_change_pending");
+  const next = sql.toLowerCase().indexOf("create or replace function", start + 10);
+  const statement = sql.slice(start, next > start ? next : undefined);
+  assert.match(statement, /raw_app_meta_data/);
+  assert.equal(/auth\.jwt\s*\(/i.test(statement), false);
+  assert.match(statement.toLowerCase(), /security definer/);

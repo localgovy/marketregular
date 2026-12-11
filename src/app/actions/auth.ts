@@ -466,7 +466,12 @@ export async function updatePassword(formData: FormData) {
   }
   jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
   if (forced) {
-    await supabase.auth.refreshSession();
+    let refreshed = await supabase.auth.refreshSession();
+    if (refreshed.error) {
+      console.error("auth.refreshSession", refreshed.error.code ?? "unknown");
+      refreshed = await supabase.auth.refreshSession();
+      if (refreshed.error) console.error("auth.refreshSession", refreshed.error.code ?? "unknown");
+    }
     await supabase.auth.signOut({ scope: "others" });
     if (returnTo !== "/account") redirect(returnTo);
     const [{ data: ownsMarket }, { data: ownsVendor }] = await Promise.all([
