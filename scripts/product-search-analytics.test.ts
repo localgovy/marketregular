@@ -94,6 +94,14 @@ test("paging and the app catalogue do not record searches", () => {
   assert.doesNotMatch(catalog, /recordProductSearch/);
 });
 
+test("the proxy sets the visitor cookie and does not override request headers", () => {
+  const proxy = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
+  assert.match(proxy, /LISTING_AUDIENCE_COOKIE/);
+  assert.match(proxy, /setAudienceCookie/);
+  assert.doesNotMatch(proxy, /x-middleware-override-headers/);
+  assert.doesNotMatch(proxy, /x-middleware-request-cookie/);
+});
+
 test("sample totals sit above the listed phrases", () => {
   const marketListed = [...marketSearchSample.phrases, ...(marketSearchSample.unmatched ?? [])];
   assert.equal(productSearchHasUnlisted(marketSearchSample.searches, marketListed), true);
