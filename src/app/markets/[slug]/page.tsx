@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { notFound, permanentRedirect } from "next/navigation";
 import { MarketProfileMock } from "@/components/market-profile";
+import { loadMarketFloorSwitch } from "@/lib/market-floors";
 import { loadMarketProfilePreview } from "@/lib/market-profile";
 import { JsonLd } from "@/components/json-ld";
 import { isProductionBuild, listingBuildSlugs } from "@/lib/data/build-snapshot";
@@ -79,6 +80,10 @@ export default async function MarketPage({
 
   const data = await loadMarketProfilePreview(market.slug);
   if (!data) notFound();
+  const floorSwitch = await loadMarketFloorSwitch(
+    market.slug,
+    (floorSlug) => `/markets/${floorSlug}`,
+  );
 
   const openSchedules = data.showSeasons
     ? data.seasonPlaces.flatMap((place) => place.schedules)
@@ -93,7 +98,7 @@ export default async function MarketPage({
           { name: market.name, path: `/markets/${market.slug}` },
         ])}
       />
-      <MarketProfileMock key={market.slug} data={data} audience />
+      <MarketProfileMock key={market.slug} data={data} floorSwitch={floorSwitch} audience />
     </>
   );
 }

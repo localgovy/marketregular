@@ -9,6 +9,7 @@ import {
   type MarketProfilePreview,
 } from "@/lib/market-profile";
 import { seasonAliasTarget } from "@/lib/listing-siblings";
+import { loadMarketFloorSwitch } from "@/lib/market-floors";
 
 const SOUTH_SLUG = "st-lawrence-market";
 const SATURDAY_SLUG = "st-lawrence-farmers-market";
@@ -18,9 +19,9 @@ type ProfileView = {
   floorSwitch?: MarketProfileFloorSwitch;
 };
 
-function floorHref(view: "saturday" | null) {
+function previewFloorHref(slug: string) {
   const base = `/preview/market-profile?market=${SOUTH_SLUG}`;
-  return view ? `${base}&view=${view}` : base;
+  return slug === SATURDAY_SLUG ? `${base}&view=saturday` : base;
 }
 
 /** South Market and Saturday farmers, on one preview. Null when South is missing. */
@@ -30,28 +31,9 @@ async function stLawrenceFloors(view: string | undefined): Promise<ProfileView |
     loadMarketProfilePreview(SATURDAY_SLUG),
   ]);
   if (!south) return null;
-  if (!saturday) return { data: south };
-  const data = view === "saturday" ? saturday : south;
-  return {
-    data,
-    floorSwitch: {
-      activeSlug: data.market.slug,
-      floors: [
-        {
-          slug: south.market.slug,
-          label: "South Market",
-          vendorCount: south.vendorCount,
-          href: floorHref(null),
-        },
-        {
-          slug: saturday.market.slug,
-          label: "Saturday farmers",
-          vendorCount: saturday.vendorCount,
-          href: floorHref("saturday"),
-        },
-      ],
-    },
-  };
+  const data = view === "saturday" && saturday ? saturday : south;
+  const floorSwitch = await loadMarketFloorSwitch(data.market.slug, previewFloorHref);
+  return { data, floorSwitch };
 }
 
 async function profileView(

@@ -567,28 +567,29 @@ function FloorChips({ floorSwitch }: { floorSwitch: MarketProfileFloorSwitch }) 
         Switch market
       </p>
       <div
-        className="mt-2 grid grid-cols-2 ring-1 ring-board"
+        className="mt-2 grid grid-cols-1 ring-1 ring-board sm:grid-cols-2"
         role="group"
         aria-labelledby="market-floor-switch"
       >
         {floorSwitch.floors.map((floor, index) => {
           const selected = floor.slug === floorSwitch.activeSlug;
+          const vendorLabel = floor.vendorCount === 1 ? "vendor" : "vendors";
           return (
             <Link
               key={floor.slug}
               href={floor.href}
               aria-current={selected ? "page" : undefined}
               className={cn(
-                "flex min-w-0 flex-col gap-0.5 px-3 py-2.5",
-                index > 0 && "border-l border-board",
+                "flex min-h-11 min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-3 sm:flex-col sm:items-start sm:justify-start sm:py-2.5",
+                index > 0 && "border-t border-board sm:border-t-0 sm:border-l",
                 selected
                   ? "bg-primary text-primary-foreground"
                   : "bg-secondary text-foreground hover:bg-card",
               )}
             >
-              <span className="text-sm font-medium">{floor.label}</span>
-              <span className={cn("type-nums text-sm", !selected && "text-muted-foreground")}>
-                {formatCensus(floor.vendorCount)} vendors
+              <span className="min-w-0 text-sm font-medium">{floor.label}</span>
+              <span className={cn("type-nums text-sm whitespace-nowrap", !selected && "text-muted-foreground")}>
+                {formatCensus(floor.vendorCount)} {vendorLabel}
               </span>
             </Link>
           );
