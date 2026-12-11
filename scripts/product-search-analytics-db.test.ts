@@ -192,3 +192,209 @@ test("repeats inside 30 minutes do not count, a draft does not count, and a phra
     await db.close();
   }
 });
+
+test("dedupe, caps, drafts, windows, and cleanup follow the recording rules", async () => {
+  const db = new PGlite();
+  try {
+    const extraVendors = Array.from({ length: 41 }, (_, index) => {
+      const n = String(index + 1).padStart(2, "0");
+      return {
+        id: `77777777-7777-4777-8777-${n.padStart(12, "0")}`,
+        slug: `vendor-${n}`,
+      };
+    });
+    const vendorSql = extraVendors
+      .map((vendor) => `('${vendor.id}', '${vendor.slug}', 'published', '${OTHER}')`)
+      .join(",\n");
+    await db.exec(`
+      create schema if not exists auth;
+      create table auth.session (role text, uid uuid);
+      insert into auth.session (role, uid) values ('anon', null);
+      create function auth.role() returns text language sql stable as $$ select role from auth.session $$;
+      create function auth.uid() returns uuid language sql stable as $$ select uid from auth.session $$;
+      create role anon;
+      create role authenticated;
+      create role service_role;
+      create table public.profiles (id uuid primary key, role text not null default 'user');
+      create table public.markets (
+        id uuid primary key,
+        slug text not null unique,
+        status text not null,
+        claimed_by uuid
+      );
+      create table public.vendors (
+        id uuid primary key,
+        slug text not null unique,
+        status text not null,
+        claimed_by uuid
+      );
+      create function public.is_admin() returns boolean language sql stable security definer
+        set search_path to 'public' as $$
+        select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin')
+      $$;
+      create function public.owns_market(p_id uuid) returns boolean language sql stable security definer
+        set search_path to 'public' as $$
+        select exists (select 1 from public.markets where id = p_id and claimed_by = auth.uid())
+      $$;
+      create function public.owns_vendor(p_id uuid) returns boolean language sql stable security definer
+        set search_path to 'public' as $$
+        select exists (select 1 from public.vendors where id = p_id and claimed_by = auth.uid())
+      $$;
+      insert into public.profiles (id, role) values ('${OWNER}', 'user'), ('${OTHER}', 'user'), ('${ADMIN}', 'admin');
+      insert into public.markets (id, slug, status, claimed_by) values
+        ('${MARKET}', 'st-lawrence-market', 'published', '${OWNER}'),
+        ('${DRAFT}', 'draft-market', 'draft', '${OWNER}');
+      insert into public.vendors (id, slug, status, claimed_by) values
+        ('${VENDOR}', 'carousel-bakery', 'published', '${OTHER}'),
+        ${vendorSql};
+      ${sql}
+    `);
+
+    async function session(role: string, uid: string | null) {
+      await db.query("update auth.session set role = $1, uid = $2", [role, uid]);
+    }
+
+    async function record(input: {
+      hash: string;
+      at: string;
+      phrase: string;
+      empty?: boolean;
+      market?: string | null;
+      vendors?: string[];
+    }) {
+      await db.query("select public.record_product_search($1, $2, $3, $4, $5, $6)", [
+        input.phrase,
+        input.hash,
+        input.market === undefined ? "st-lawrence-market" : input.market,
+        input.vendors ?? [],
+        input.empty ?? false,
+        input.at,
+      ]);
+    }
+
+    async function marketCount(phrase?: string) {
+      const rows = await db.query<{ count: number }>(
+        phrase
+          ? "select coalesce(sum(count), 0)::int as count from public.product_search_daily where listing_id = $1 and phrase = $2"
+          : "select coalesce(sum(count), 0)::int as count from public.product_search_daily where listing_id = $1",
+        phrase ? [MARKET, phrase] : [MARKET],
+      );
+      return rows.rows[0]?.count ?? 0;
+    }
+
+    await session("authenticated", OWNER);
+    await record({ hash: HASH, at: "2026-12-11T15:00:00Z", phrase: "rye" });
+    await session("service_role", null);
+    assert.equal(await marketCount("rye"), 0);
+
+    await record({ hash: HASH, at: "2026-12-11T15:00:00Z", phrase: "rye" });
+    await record({ hash: HASH, at: "2026-12-11T15:20:00Z", phrase: "rye" });
+    assert.equal(await marketCount("rye"), 1);
+    await record({ hash: HASH, at: "2026-12-11T15:30:00Z", phrase: "rye" });
+    assert.equal(await marketCount("rye"), 2);
+
+    await record({ hash: HASH, at: "2026-12-11T16:00:00Z", phrase: "  Sweet   Corn  " });
+    const stored = await db.query<{ phrase: string }>(
+      "select phrase from public.product_search_daily where listing_id = $1 and phrase like '%corn%'",
+      [MARKET],
+    );
+    assert.deepEqual(stored.rows.map((row) => row.phrase), ["sweet corn"]);
+
+    await record({ hash: HASH, at: "2026-12-11T16:10:00Z", phrase: "sweet\u0001corn" });
+    assert.equal(await marketCount("sweet\u0001corn"), 0);
+
+    await record({
+      hash: HASH,
+      at: "2026-12-11T16:20:00Z",
+      phrase: "ignored",
+      market: "draft-market",
+      vendors: ["", "   "],
+    });
+    const draftMarket = await db.query<{ count: number }>(
+      "select count(*)::int as count from public.product_search_daily where listing_id = $1",
+      [DRAFT],
+    );
+    assert.equal(draftMarket.rows[0]?.count, 0);
+    assert.equal(await marketCount("ignored"), 0);
+
+    const slugs = extraVendors.map((vendor) => vendor.slug);
+    await record({
+      hash: SAME,
+      at: "2026-12-11T17:00:00Z",
+      phrase: "bulk",
+      market: null,
+      vendors: slugs,
+    });
+    const bulk = await db.query<{ slug: string }>(
+      `select v.slug
+       from public.product_search_daily d
+       join public.vendors v on v.id = d.listing_id
+       where d.phrase = 'bulk'
+       order by v.slug`,
+    );
+    assert.equal(bulk.rows.length, 40);
+    assert.equal(bulk.rows.some((row) => row.slug === "vendor-41"), false);
+    assert.equal(bulk.rows[0]?.slug, "vendor-01");
+    assert.equal(bulk.rows[39]?.slug, "vendor-40");
+
+    await record({ hash: HASH, at: "2026-12-01T15:00:00Z", phrase: "honey" });
+    await record({ hash: SAME, at: "2026-12-01T15:05:00Z", phrase: "honey" });
+    const phrases = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "solo"];
+    for (const phrase of phrases) {
+      await record({ hash: HASH, at: "2026-12-11T18:00:00Z", phrase });
+      if (phrase !== "solo") await record({ hash: SAME, at: "2026-12-11T18:05:00Z", phrase });
+    }
+
+    await session("authenticated", OTHER);
+    await assert.rejects(
+      () => db.query("select public.product_search_report('market', $1, '2026-12-11')", [MARKET]),
+      { code: "42501" },
+    );
+
+    await session("authenticated", OWNER);
+    const listed = await db.query<{ product_search_report: Report }>(
+      "select public.product_search_report('market', $1, '2026-12-11') as product_search_report",
+      [MARKET],
+    );
+    const report = listed.rows[0]?.product_search_report;
+    assert.ok(report);
+    assert.equal(report.phrases.some((row) => row.phrase === "solo"), false);
+    assert.equal(report.searches.last7 > report.phrases.reduce((sum, row) => sum + row.last7, 0), true);
+    assert.equal(report.phrases.length, 8);
+    assert.equal(report.phrases.some((row) => row.phrase === "i"), false);
+    const honey = await db.query<{ last7: number; prev7: number; last30: number }>(
+      `select
+         coalesce(sum(count) filter (where day between date '2026-12-11' - 6 and date '2026-12-11'), 0)::int as last7,
+         coalesce(sum(count) filter (where day between date '2026-12-11' - 13 and date '2026-12-11' - 7), 0)::int as prev7,
+         coalesce(sum(count) filter (where day between date '2026-12-11' - 29 and date '2026-12-11'), 0)::int as last30
+       from public.product_search_daily
+       where listing_id = $1 and phrase = 'honey'`,
+      [MARKET],
+    );
+    assert.equal(honey.rows[0]?.last7, 0);
+    assert.equal(honey.rows[0]?.prev7, 2);
+    assert.equal(honey.rows[0]?.last30, 2);
+    const honeyListed = await db.query<{ product_search_report: Report }>(
+      "select public.product_search_report('market', $1, '2026-12-01') as product_search_report",
+      [MARKET],
+    );
+    const early = honeyListed.rows[0]?.product_search_report.phrases.find((row) => row.phrase === "honey");
+    assert.equal(early?.last7, 2);
+    assert.equal(early?.prev7, 0);
+
+    const oldHash = `0${"a".repeat(63)}`;
+    await session("service_role", null);
+    await record({ hash: oldHash, at: "2026-11-01T15:00:00Z", phrase: "stale" });
+    await record({ hash: oldHash, at: "2026-12-11T19:00:00Z", phrase: "fresh" });
+    const stale = await db.query<{ count: number }>(
+      "select count(*)::int as count from public.product_search_seen where phrase = 'stale'",
+    );
+    const fresh = await db.query<{ count: number }>(
+      "select count(*)::int as count from public.product_search_seen where phrase = 'fresh'",
+    );
+    assert.equal(stale.rows[0]?.count, 0);
+    assert.equal(fresh.rows[0]?.count, 1);
+  } finally {
+    await db.close();
+  }
+});

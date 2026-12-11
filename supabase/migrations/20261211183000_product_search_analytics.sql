@@ -91,9 +91,16 @@ begin
   end if;
 
   with slugs as (
-    select distinct lower(btrim(slug)) as slug
-    from unnest(coalesce(p_vendor_slugs, array[]::text[])) as slug
-    where char_length(btrim(slug)) between 1 and 160
+    select slug
+    from (
+      select distinct on (lower(btrim(item.slug)))
+        lower(btrim(item.slug)) as slug,
+        item.ord
+      from unnest(coalesce(p_vendor_slugs, array[]::text[])) with ordinality as item(slug, ord)
+      where char_length(btrim(item.slug)) between 1 and 160
+      order by lower(btrim(item.slug)), item.ord
+    ) deduped
+    order by ord
     limit 40
   ),
   targets as (
