@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   exceedsSpoofedSearchBurst,
   hasEmptyUserAgent,
@@ -19,7 +20,7 @@ import {
   DIRECTORY_REVALIDATE_SECONDS,
   PUBLISHED_ROWS_REVALIDATE_SECONDS,
 } from "../src/lib/directory-cache.ts";
-import { isInjectionProbe } from "../src/lib/injection-probe.ts";
+import { isInjectionProbe, isRequestProbe } from "../src/lib/injection-probe.ts";
 import {
   currentSearchInFlight,
   resetSearchConcurrency,
@@ -338,7 +339,7 @@ test("bulk extraction surfaces stay closed and bounded", () => {
   assert.match(proxySource, /isProductSearchRequest\(request\)/);
   assert.match(searchLib, /isInjectionProbe\(/);
   assert.match(productsAction, /isInjectionProbe\(/);
-  assert.match(proxySource, /isInjectionProbe\(/);
+  assert.match(proxySource, /isRequestProbe\(/);
   assert.match(proxySource, /token_hash/);
   assert.match(proxySource, /error_description/);
 });
@@ -377,6 +378,17 @@ test("sql-shaped searches are probes and ordinary product text is not", () => {
   ]) {
     assert.equal(isInjectionProbe(ordinary), false, ordinary);
   }
+  assert.equal(isRequestProbe("/login", [["next", "/products?q=honey--"]]), false);
+  assert.equal(
+    isRequestProbe("/auth/confirm", [[
+      "redirect_to",
+      "https://www.marketregular.com/auth/callback?next=/products?q=honey--",
+    ]]),
+    false,
+  );
+  assert.equal(isRequestProbe("/auth/pkce", [["code", "abc--def"], ["token_hash", "union select"]]), false);
+  assert.equal(isRequestProbe("/products", [["q", "honey--"]]), true);
+  assert.equal(isRequestProbe("/login", [["email", "union select"]]), true);
 
   resetSearchConcurrency();
   const releases = Array.from({ length: 4 }, () => tryAcquireSearchSlot(4));

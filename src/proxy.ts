@@ -6,7 +6,7 @@ import {
   isSpoofedBrowserSearch,
 } from "@/lib/abusive-crawler";
 import { isAudienceVisitorId, isObviousCrawler, isPrefetchRequest, LISTING_AUDIENCE_COOKIE } from "@/lib/listing-audience";
-import { isInjectionProbe } from "@/lib/injection-probe";
+import { isRequestProbe } from "@/lib/injection-probe";
 import { parseListingPath } from "@/lib/listing-alias-lookup";
 import { parseCatalogueSort } from "@/lib/product-browse-href";
 import { canonicalProductPath, parseAisle } from "@/lib/product-catalogue";
@@ -123,16 +123,8 @@ function isProductSearchRequest(request: NextRequest) {
   );
 }
 
-const AUTH_CALLBACK_PARAMS = new Set(["code", "token_hash", "error_description"]);
-
 function hasRequestProbe(request: NextRequest) {
-  const { pathname, searchParams } = request.nextUrl;
-  if (isInjectionProbe(pathname)) return true;
-  for (const [key, value] of searchParams) {
-    if (AUTH_CALLBACK_PARAMS.has(key)) continue;
-    if (isInjectionProbe(key) || isInjectionProbe(value)) return true;
-  }
-  return false;
+  return isRequestProbe(request.nextUrl.pathname, request.nextUrl.searchParams);
 }
 
 function requestIp(request: NextRequest) {
