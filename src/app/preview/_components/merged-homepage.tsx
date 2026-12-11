@@ -15,6 +15,7 @@ import { SaleOfferLink } from "@/components/sale-offer-link";
 import { HomeSignupCard } from "@/components/home-signup-card";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
+import { marketsHref } from "@/lib/find-paths";
 import { cn } from "@/lib/utils";
 
 const marketFilterChip =
@@ -426,7 +427,7 @@ export function MergedHomepage({
                   Near me
                 </button>
               </div>
-              <Link href="/events" className={marketFilterChip}>
+              <Link href={marketsHref({ tags: ["holiday"] })} prefetch={false} className={marketFilterChip}>
                 Holiday events
               </Link>
             </div>

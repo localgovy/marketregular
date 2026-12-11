@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { DIRECTORY_CACHE_BUDGET, DIRECTORY_REVALIDATE_SECONDS, serializedBytes } from "../src/lib/directory-cache.ts";
 import { FLOOR_TAXONOMY_PAGE_CAP, fitFloorTaxonomy } from "../src/lib/markets-floor-budget.ts";
+import { marketsSearchFromSearchParams } from "../src/lib/find-paths.ts";
 import { floorQueryFromSearch } from "../src/lib/markets-floor-query.ts";
 import type { FloorTaxonomy } from "../src/lib/markets-floor-types.ts";
 
@@ -27,6 +28,25 @@ test("an oversized taxonomy is shrunk under the data-cache budget", () => {
   assert.ok(serializedBytes(taxonomy) > DIRECTORY_CACHE_BUDGET);
   const fitted = fitFloorTaxonomy(taxonomy);
   assert.ok(serializedBytes(fitted) <= DIRECTORY_CACHE_BUDGET);
+});
+
+test("the holiday tag selects the holiday market filter", () => {
+  const search = marketsSearchFromSearchParams(new URLSearchParams("tag=holiday"));
+  const query = floorQueryFromSearch(search, []);
+  assert.equal(query.setup, "holiday");
+  assert.deepEqual(query.categoryTags, []);
+  assert.equal(query.q, "");
+});
+
+test("the homepage holiday chip opens that tag", () => {
+  const home = readFileSync(
+    new URL("../src/app/preview/_components/merged-homepage.tsx", import.meta.url),
+    "utf8",
+  );
+  const chip = home.slice(home.indexOf("Holiday events") - 220, home.indexOf("Holiday events"));
+  assert.match(chip, /marketsHref\(\{\s*tags:\s*\["holiday"\]\s*\}\)/);
+  assert.match(chip, /prefetch=\{false\}/);
+  assert.equal(chip.includes('href="/events"'), false);
 });
 
 test("a hostile markets query cannot widen the directory read", () => {

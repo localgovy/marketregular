@@ -66,6 +66,7 @@ test("holiday is an amenity chip and can combine with seasonal", async () => {
   assert.notEqual(boundedDirectoryKey({ tags: ["holiday"] }), null);
   assert.notEqual(boundedDirectoryKey({ setup: "seasonal" }), null);
   assert.equal(boundedDirectoryKey({ setup: "holiday" }), null);
+  assert.equal(marketsHref({ tags: ["holiday"] }), "/markets?tag=holiday");
   assert.equal(
     marketsHref({ setup: "seasonal", tags: ["holiday"] }),
     "/markets?setup=seasonal&tag=holiday",
