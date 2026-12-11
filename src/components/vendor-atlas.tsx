@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { AddressLink } from "@/components/address-link";
 import { BackButton } from "@/components/back-button";
@@ -16,6 +16,7 @@ import {
 import { ListingPortalCta } from "@/components/listing-portal-cta";
 import { ListingReviewGate } from "@/components/listing-review-gate";
 import { ListingScore } from "@/components/listing-score";
+import { HeroPlateRotator, type HeroPlate } from "@/components/hero-plate-rotator";
 import {
   CaretRightMark,
   CategoryMark,
@@ -24,7 +25,6 @@ import {
   SearchMark,
   SproutMark,
   StallMark,
-  TagMark,
   WeekMark,
 } from "@/components/marks";
 import { MenuItemPhoto } from "@/components/menu-item-photo";
@@ -37,6 +37,7 @@ import { TagList } from "@/components/tag-list";
 import { VerifiedName } from "@/components/verified-stamp";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { formatPrice } from "@/lib/format";
+import { menuItemPhotoUrl } from "@/lib/menu-item-photo-url";
 import { formatStallNote } from "@/lib/stall-note";
 import { tagLabel } from "@/lib/find-paths";
 import { formatRatingAvg, formatReviewCountShort, listingScore } from "@/lib/listing-score";
@@ -203,6 +204,46 @@ function buildSavedProduct(
   });
 }
 
+const MENU_PLATE_COUNT = 5;
+
+function menuItemElementId(id: string) {
+  return `menu-item-${id}`;
+}
+
+function vendorMenuPlates(
+  vendor: VendorAtlasData["vendor"],
+  menus: VendorAtlasMenuItem[],
+): HeroPlate[] {
+  const photographed: HeroPlate[] = [];
+  for (const item of menus) {
+    const imageUrl = menuItemPhotoUrl(item.imageUrl, item.id);
+    if (!imageUrl) continue;
+    photographed.push({
+      href: `#${menuItemElementId(item.id)}`,
+      imageUrl,
+      alt: item.name,
+      price: formatPrice(item.priceCents),
+      title: item.name,
+      caption: item.productCategoryLabel || item.section || stallCopy.menuKicker,
+      saleOffer: item.saleOffer,
+    });
+    if (photographed.length === MENU_PLATE_COUNT) break;
+  }
+  if (photographed.length > 0) return photographed;
+  const title = vendor.primaryCategoryLabel ?? vendor.name;
+  return [
+    {
+      href: "#menu",
+      imageUrl: vendor.bannerPhoto?.url ?? null,
+      alt: vendor.bannerPhoto?.alt ?? title,
+      price: null,
+      title,
+      caption: stallCopy.menuKicker,
+      saleOffer: null,
+    },
+  ];
+}
+
 export function VendorAtlas({
   data: source,
   audience = false,
@@ -237,6 +278,7 @@ export function VendorAtlas({
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMarketSlug, setActiveMarketSlug] = useState<string>(homeMarket?.slug ?? "");
+  const pendingMenuItem = useRef<string | null>(null);
 
   const hasDistinctSections = useMemo(() => {
     if (menuSections.length <= 1) return false;
@@ -313,6 +355,7 @@ export function VendorAtlas({
   }, [menus]);
 
   const activeMarket = markets.find((m) => m.slug === activeMarketSlug) ?? homeMarket;
+  const menuPlates = useMemo(() => vendorMenuPlates(vendor, menus), [vendor, menus]);
 
   function resetAllFilters() {
     setSelectedSection("all");
@@ -328,6 +371,32 @@ export function VendorAtlas({
     selectedDietary !== "all" ||
     fulfillmentFilter !== "all" ||
     searchQuery.trim().length > 0;
+
+  useEffect(() => {
+    const id = pendingMenuItem.current;
+    if (!id) return;
+    const node = document.getElementById(id);
+    if (!node) {
+      if (!hasActiveFilter) pendingMenuItem.current = null;
+      return;
+    }
+    pendingMenuItem.current = null;
+    node.scrollIntoView({ block: "start" });
+    const next = `#${id}`;
+    if (window.location.hash !== next) {
+      window.history.replaceState(null, "", next);
+    }
+  }, [filteredMenus, hasActiveFilter]);
+
+  function openPlate(event: MouseEvent<HTMLAnchorElement>) {
+    const href = event.currentTarget.getAttribute("href") ?? "";
+    if (!href.startsWith("#menu-item-")) return;
+    const id = href.slice(1);
+    if (document.getElementById(id)) return;
+    event.preventDefault();
+    pendingMenuItem.current = id;
+    resetAllFilters();
+  }
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6">
@@ -500,93 +569,12 @@ export function VendorAtlas({
           </div>
         </div>
 
-        {/* Right 5 Cols: Featured Products & Active Market Setup Plate */}
-        <div className="flex flex-col justify-between bg-card ring-1 ring-board lg:col-span-5">
-          <div>
-            {/* Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-receipt px-5 py-3">
-              <div className="flex items-center gap-2">
-                <TagMark size="row" className="text-primary" />
-                <p className="type-kicker font-medium text-foreground">
-                  {stallCopy.productsAndMarkets}
-                </p>
-              </div>
-              {menus.length > 0 ? (
-                <span className="stall-chip-sm bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">
-                  {stallCopy.publishedMenu}
-                </span>
-              ) : vendor.primaryCategoryLabel ? (
-                <span className="stall-chip-sm bg-stamp px-2.5 py-0.5 text-sm font-medium text-chalk">
-                  {vendor.primaryCategoryLabel}
-                </span>
-              ) : null}
-            </div>
-
-            <div className="p-5">
-              <ProductPhotoFrame
-                name={vendor.primaryCategoryLabel ?? vendor.name}
-                photo={vendor.bannerPhoto}
-                className="aspect-[16/9] w-full border border-border"
-              />
-
-              {activeMarket ? (
-                <div className="mt-4 bg-receipt p-3.5 ring-1 ring-border shadow-[inset_3px_0_0_var(--primary)]">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <StallEmblem
-                        src={activeMarket.logoUrl}
-                        name={activeMarket.name}
-                        kind="market"
-                        setup={activeMarket.setup}
-                        size="sm"
-                        tone="paper"
-                        className="mt-0.5"
-                      />
-                      <div className="min-w-0">
-                        <p className="type-kicker text-primary">{stallCopy.selectedMarket}</p>
-                        <Link
-                          href={`/markets/${activeMarket.slug}`}
-                          className="mt-0.5 block text-base font-medium text-foreground hover:text-primary hover:underline"
-                        >
-                          {activeMarket.name}
-                        </Link>
-                        <p className="mt-0.5 break-words text-sm text-muted-foreground">
-                          {activeMarket.neighbourhood}
-                          {formatStallNote(activeMarket.stall)
-                            ? ` · ${formatStallNote(activeMarket.stall)}`
-                            : ""}
-                        </p>
-                      </div>
-                    </div>
-                    <SessionLines hours={activeMarket.hours} fallback={activeMarket.nextOpen} />
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {categoryGuides.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-receipt px-5 py-3 text-sm">
-            <span className="font-medium text-muted-foreground">Product categories:</span>
-            <div className="flex flex-wrap gap-1.5">
-              {categoryGuides.slice(0, 3).map((guide) => (
-                <Link
-                  key={guide.id}
-                  href={guide.href}
-                  className="inline-flex items-center gap-1 rounded bg-card px-2.5 py-1 font-medium text-foreground ring-1 ring-border hover:bg-primary hover:text-primary-foreground"
-                >
-                  <span>{guide.label}</span>
-                  {guide.itemCountOnMenu > 0 ? (
-                    <span className="type-nums text-muted-foreground">
-                      ({guide.itemCountOnMenu})
-                    </span>
-                  ) : null}
-                </Link>
-              ))}
-            </div>
-          </div>
-          ) : null}
-        </div>
+        <HeroPlateRotator
+          advance={false}
+          className="lg:col-span-5 lg:min-h-[26rem] lg:self-start lg:sticky lg:top-[var(--header-offset)]"
+          plates={menuPlates}
+          onAnchorClick={openPlate}
+        />
       </section>
 
       {/* Synchronized 12-Column Menu (8 Cols) & Markets / Fellow Vendors Rail (4 Cols) */}
@@ -798,6 +786,7 @@ export function VendorAtlas({
                             return (
                               <li
                                 key={item.id}
+                                id={menuItemElementId(item.id)}
                                 className="border-b border-dashed border-border px-4 py-4 transition-colors last:border-b-0 hover:bg-card/60"
                               >
                                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">

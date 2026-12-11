@@ -5,10 +5,10 @@ import Link from "next/link";
 import { homeClockView } from "@/app/preview/_lib/merged-home-clock";
 import type {
   MergedChipKind,
-  MergedHeroPlate,
   MergedHomeData,
   MergedMarketCard,
 } from "@/app/preview/_lib/merged-home-data";
+import { HeroPlateRotator } from "@/components/hero-plate-rotator";
 import { useNow } from "@/lib/use-now";
 import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/components/marks";
 import { SaleOfferLink } from "@/components/sale-offer-link";
@@ -36,127 +36,6 @@ const FOOTER = [
 ] as const;
 
 type TabId = "open" | "later" | "weekend" | "near";
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const apply = () => setReduced(query.matches);
-    apply();
-    setReady(true);
-    query.addEventListener("change", apply);
-    return () => query.removeEventListener("change", apply);
-  }, []);
-  return { reduced, ready };
-}
-
-function HeroPlateRotator({
-  plates,
-  startDelay = 5000,
-  zoom = false,
-}: {
-  plates: MergedHeroPlate[];
-  startDelay?: number;
-  zoom?: boolean;
-}) {
-  const [index, setIndex] = useState(0);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const paused = hovered || focused;
-  const { reduced, ready } = useReducedMotion();
-  useEffect(() => {
-    if (reduced) setIndex(0);
-  }, [reduced]);
-  useEffect(() => {
-    if (!ready || reduced || paused || plates.length < 2) return;
-    let timer = 0;
-    const start = window.setTimeout(() => {
-      setIndex((current) => (current + 1) % plates.length);
-      timer = window.setInterval(() => {
-        setIndex((current) => (current + 1) % plates.length);
-      }, 5000);
-    }, startDelay);
-    return () => {
-      window.clearTimeout(start);
-      window.clearInterval(timer);
-    };
-  }, [paused, plates.length, ready, reduced, startDelay]);
-  const plate = plates[index] ?? plates[0];
-  if (!plate) return null;
-  const showPrice = plates.some((item) => item.price);
-  return (
-    <div
-      className="group relative isolate flex min-h-[230px] flex-col justify-end overflow-hidden rounded-sm bg-secondary text-white"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={(event) => {
-        const next = event.relatedTarget;
-        if (!(next instanceof Node) || !event.currentTarget.contains(next)) setFocused(false);
-      }}
-    >
-      <img
-        key={plate.imageUrl}
-        src={plate.imageUrl}
-        alt=""
-        className={cn(
-          "absolute inset-0 -z-20 size-full object-cover",
-          zoom && "transition-transform duration-500 group-hover:scale-[1.03]",
-        )}
-      />
-      <span className="absolute inset-x-0 bottom-0 -z-10 h-[62%] bg-gradient-to-t from-[rgba(18,22,16,0.88)] to-transparent" />
-      <Link
-        href={plate.href}
-        aria-label={plate.title}
-        className="absolute inset-0 z-0"
-      />
-      {plate.price ? (
-        <span className="type-nums pointer-events-none absolute top-2.5 left-2.5 z-10 rounded-sm bg-card px-2 py-1 text-sm text-foreground">
-          {plate.price}
-        </span>
-      ) : null}
-      <div className="pointer-events-none relative z-10 flex min-h-[230px] flex-col justify-end p-3 text-white">
-        <b className="block break-words font-heading text-xl leading-tight font-semibold tracking-[-0.03em]">
-          {plate.title}
-        </b>
-        <small className="mt-0.5 block break-words text-sm">{plate.caption}</small>
-        {plate.saleOffer ? (
-          <div className="pointer-events-auto mt-2">
-            <SaleOfferLink href={plate.saleOffer.href} label={plate.saleOffer.label} />
-          </div>
-        ) : null}
-      </div>
-      {plates.length > 1 ? (
-        <div
-          className={cn(
-            "absolute top-2.5 right-2.5 z-10 flex flex-nowrap justify-end gap-1",
-            showPrice ? "max-w-[calc(100%-4.25rem)]" : "max-w-[calc(100%-1.25rem)]",
-          )}
-          role="group"
-          aria-label="Choose a photo"
-        >
-          {plates.map((item, itemIndex) => {
-            const selected = itemIndex === index;
-            return (
-              <button
-                key={`${item.href}-${itemIndex}`}
-                type="button"
-                aria-label={item.title}
-                aria-current={selected ? "true" : undefined}
-                onClick={() => setIndex(itemIndex)}
-                className={cn(
-                  "size-6 shrink-0 rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(18,22,16,0.45)]",
-                  selected ? "bg-white" : "bg-white/40 hover:bg-white/70",
-                )}
-              />
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 function tally(count: number) {
   return count.toLocaleString("en-CA");
