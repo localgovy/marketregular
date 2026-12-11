@@ -219,8 +219,12 @@ async function loadSnapshot(): Promise<BuildSnapshot> {
   const token = snapshotToken();
   const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
+    // A finished manifest means another worker already wrote the market slices.
+    // Index that snapshot in memory. Do not delete the directory from this path:
+    // several workers read the snapshot JSON before the slices exist, and a
+    // second delete collides with the writer (ENOTEMPTY).
     const cached = await readSnapshot(token);
-    if (cached) return finishSnapshot(cached);
+    if (cached && (await listingSlicesReady(cached))) return indexSnapshot(cached);
     const lock = await acquireLock(token);
     if (!lock) {
       await sleep(POLL_MS);
@@ -228,10 +232,12 @@ async function loadSnapshot(): Promise<BuildSnapshot> {
     }
     try {
       const raced = await readSnapshot(token);
-      if (raced) return finishSnapshot(raced);
-      const file = await fetchSnapshot(token);
-      await writeSnapshot(file);
-      return finishSnapshot(file);
+      if (raced && (await listingSlicesReady(raced))) return indexSnapshot(raced);
+      const file = raced ?? (await fetchSnapshot(token));
+      if (!raced) await writeSnapshot(file);
+      // Await inside the lock. A bare return runs finally before the write
+      // finishes, and the next worker deletes the directory mid-write.
+      return await finishSnapshot(file);
     } finally {
       await lock.close().catch(() => undefined);
       await unlink(lockPath).catch(() => undefined);
@@ -836,14 +842,29 @@ function rememberMarketSlice(slice: MarketBuildSlice) {
   }
 }
 
+function manifestMatches(file: SnapshotFile, manifest: SliceManifest | null): manifest is SliceManifest {
+  return Boolean(
+    manifest &&
+      manifest.version === VERSION &&
+      manifest.token === file.token &&
+      Array.isArray(manifest.markets) &&
+      manifest.markets.length === file.markets.length,
+  );
+}
+
+/** True once this deployment's market slices are on disk. Does not create them. */
+async function listingSlicesReady(file: SnapshotFile): Promise<boolean> {
+  try {
+    const manifest = await readJsonFile<SliceManifest>(path.join(sliceRoot, "manifest.json"));
+    return manifestMatches(file, manifest);
+  } catch {
+    return false;
+  }
+}
+
 async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
   const current = manifestMemory ?? (await readJsonFile<SliceManifest>(path.join(sliceRoot, "manifest.json")));
-  if (
-    current &&
-    current.version === VERSION &&
-    current.token === file.token &&
-    current.markets.length === file.markets.length
-  ) {
+  if (manifestMatches(file, current)) {
     manifestMemory = current;
     return;
   }
@@ -851,7 +872,7 @@ async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
   for (const [id, href] of applyHrefs) applyMemory.set(id, href);
   // Stall pages render on first request. Writing one JSON file per stall
   // only existed so the build could prerender them.
-  await rm(sliceRoot, { recursive: true, force: true });
+  await rm(sliceRoot, { recursive: true, force: true, maxRetries: 3 });
   await mkdir(path.join(sliceRoot, "market"), { recursive: true });
   const jobs: { file: string; body: string }[] = [];
   const marketSlugs: string[] = [];
@@ -871,7 +892,11 @@ async function ensureListingSlices(file: SnapshotFile, snap: BuildSnapshot) {
     vendors: [],
     markets: marketSlugs,
   };
-  await writeFile(path.join(sliceRoot, "manifest.json"), JSON.stringify(manifest));
+  // Rename into place so a waiting worker never parses a half-written manifest.
+  const manifestPath = path.join(sliceRoot, "manifest.json");
+  const manifestTmp = `${manifestPath}.${process.pid}.tmp`;
+  await writeFile(manifestTmp, JSON.stringify(manifest));
+  await rename(manifestTmp, manifestPath);
   manifestMemory = manifest;
 }
 
