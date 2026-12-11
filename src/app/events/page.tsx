@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { EventsCalendar } from "@/components/events-calendar";
 import { EventsWeekList } from "@/components/events-week-list";
-import { listMarkets, listSchedules } from "@/lib/data/catalog";
+import { loadCalendarHours } from "@/lib/calendar-hours";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { pageMeta } from "@/lib/seo";
 import { serverNowMs } from "@/lib/clock";
 import { upcomingByDay } from "@/lib/upcoming";
-import type { MarketSchedule } from "@/types/database";
+import type { Market, MarketSchedule } from "@/types/database";
 
 export const metadata: Metadata = pageMeta({
   title: copyText(siteCopy["/events"].title),
@@ -19,11 +19,8 @@ export default async function EventsPage({
 }: {
   searchParams: Promise<{ m?: string; d?: string }>;
 }) {
-  const [{ m, d }, markets, schedules] = await Promise.all([
-    searchParams,
-    listMarkets(),
-    listSchedules(),
-  ]);
+  const [{ m, d }, hours] = await Promise.all([searchParams, loadCalendarHours()]);
+  const { markets, schedules } = hours;
 
   const scheduleMap = new Map<string, MarketSchedule[]>();
   for (const row of schedules) {
@@ -31,7 +28,7 @@ export default async function EventsPage({
     list.push(row);
     scheduleMap.set(row.market_id, list);
   }
-  const week = upcomingByDay(markets, scheduleMap);
+  const week = upcomingByDay(markets as Market[], scheduleMap);
   const nowMs = serverNowMs();
 
   return (
