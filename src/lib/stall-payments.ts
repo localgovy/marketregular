@@ -1529,40 +1529,45 @@ async function ownerEmail(userId: unknown) {
   }
 }
 
-async function orderMailContext(order: OrderRow) {
+async function orderMailContext(order: OrderRow, purchaseCopy = false) {
   const db = service();
   if (!db) return null;
   const { data: vendor } = await db
     .from("vendors")
-    .select("name, slug, email, phone, claimed_by")
+    .select(purchaseCopy ? "name, slug, email, phone, claimed_by" : "name, slug, email, claimed_by")
     .eq("id", order.vendor_id)
     .maybeSingle();
   if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return null;
   const listed = typeof vendor.email === "string" ? vendor.email : null;
-  const phone = typeof vendor.phone === "string" && vendor.phone.trim() ? vendor.phone.trim() : null;
-  let place = order.market_name?.trim() || null;
-  if (order.market_id) {
-    const { data: market } = await db
-      .from("markets")
-      .select("name, address, city")
-      .eq("id", order.market_id)
-      .maybeSingle();
-    const address = [market?.name, market?.address, market?.city]
-      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
-      .join(", ");
-    if (address) place = address;
+  const phone = purchaseCopy && typeof vendor.phone === "string" && vendor.phone.trim() ? vendor.phone.trim() : null;
+  let place: string | null = null;
+  if (purchaseCopy) {
+    place = order.market_name?.trim() || null;
+    if (order.market_id) {
+      const { data: market } = await db
+        .from("markets")
+        .select("name, address, city")
+        .eq("id", order.market_id)
+        .maybeSingle();
+      const address = [market?.name, market?.address, market?.city]
+        .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+        .join(", ");
+      if (address) place = address;
+    }
   }
   const confirmBy = order.confirmed_at ? null : confirmationDeadline(orderConfirmAnchor(order));
   return {
     vendorId: order.vendor_id,
     vendorName: vendor.name,
     vendorSlug: vendor.slug,
-    record: {
-      phone,
-      email: listed,
-      place,
-      enteredOn: order.paid_at ?? order.created_at ?? null,
-    },
+    ...(purchaseCopy ? {
+      record: {
+        phone,
+        email: listed,
+        place,
+        enteredOn: order.paid_at ?? order.created_at ?? null,
+      },
+    } : {}),
     stallEmails: stallMailTo(await ownerEmail(vendor.claimed_by), listed),
     confirmBy: confirmBy && order.web_checkout_request_hash &&
       order.pickup_ends_at && Date.parse(order.pickup_ends_at) < Date.parse(confirmBy)
@@ -1571,7 +1576,7 @@ async function orderMailContext(order: OrderRow) {
 }
 
 async function sendPaidOrderMail(order: OrderRow) {
-  const context = await orderMailContext(order);
+  const context = await orderMailContext(order, true);
   if (!context) return;
   await sendOrderMail({
     kind: "paid",
@@ -1581,7 +1586,7 @@ async function sendPaidOrderMail(order: OrderRow) {
 }
 
 async function sendReservedOrderMail(order: OrderRow) {
-  const context = await orderMailContext(order);
+  const context = await orderMailContext(order, true);
   if (!context) return;
   await sendOrderMail({
     kind: "reserved",
