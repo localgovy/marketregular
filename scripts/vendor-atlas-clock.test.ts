@@ -78,3 +78,68 @@ test("applying the render clock twice gives the page the server rendered", () =>
   assert.deepEqual(applyVendorClock(once, new Date(renderedAt)), once);
   assert.equal(once.markets[0].slug, "saturday-hall");
 });
+
+function sellingPage(): VendorAtlasData {
+  const page = stallPage();
+  return {
+    ...page,
+    vendor: { ...page.vendor, slug: "saturday-stall" },
+    menus: [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        name: "Peaches",
+        saleOffer: null,
+        saleInput: {
+          category: "fruit",
+          containsAlcohol: false,
+          priceCents: 500,
+          cardSalesOpen: true,
+          pickup: true,
+          preorder: false,
+        },
+      },
+      {
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Cider",
+        saleOffer: null,
+        saleInput: {
+          category: "alcohol",
+          containsAlcohol: true,
+          priceCents: 1800,
+          cardSalesOpen: true,
+          pickup: true,
+          preorder: false,
+        },
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333333",
+        name: "Jam",
+        saleOffer: null,
+        saleInput: {
+          category: "preserves",
+          containsAlcohol: false,
+          priceCents: 800,
+          cardSalesOpen: true,
+          pickup: false,
+          preorder: true,
+        },
+      },
+      { id: "bread", name: "Bread", saleOffer: null },
+    ],
+  } as unknown as VendorAtlasData;
+}
+
+test("the same cached stall shows Buy during the Saturday window and hides it when the window is too short to pay", () => {
+  const page = sellingPage();
+  const open = applyVendorClock(page, new Date("2026-11-14T15:00:00Z"));
+  assert.equal(open.menus[0]?.saleOffer?.label, "Buy");
+  assert.equal(open.menus[1]?.saleOffer?.label, "Reserve");
+  assert.equal(open.menus[2]?.saleOffer?.label, "Buy");
+  assert.equal(open.menus[3]?.saleOffer, null);
+
+  const closing = applyVendorClock(page, new Date("2026-11-14T17:30:00Z"));
+  assert.equal(closing.menus[0]?.saleOffer, null);
+  assert.equal(closing.menus[1]?.saleOffer?.label, "Reserve");
+  assert.equal(closing.menus[2]?.saleOffer?.label, "Buy");
+  assert.equal(closing.menus[3]?.saleOffer, null);
+});

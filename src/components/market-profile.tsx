@@ -6,6 +6,7 @@ import { textListsName } from "@/lib/header-match";
 import { noteListingAudience } from "@/lib/listing-audience-note";
 import type { AudienceEvent } from "@/lib/listing-audience";
 import type { MarketProfilePreview, MarketProfileVendor } from "@/lib/market-profile";
+import { saleOfferAt, saleWindows } from "@/lib/sale-windows";
 import { AddressLink } from "@/components/address-link";
 import { BackButton } from "@/components/back-button";
 import { Hours } from "@/components/hours";
@@ -639,15 +640,26 @@ export function MarketProfileMock({
   const [view, setView] = useState<"vendors" | "products">("vendors");
   const [limit, setLimit] = useState(PAGE_SIZE);
 
+  const vendors = useMemo(() => {
+    if (!data.vendors.some((vendor) => vendor.menu.some((item) => item.saleInput))) return data.vendors;
+    const at = new Date(now);
+    return data.vendors.map((vendor) => {
+      if (!vendor.menu.some((item) => item.saleInput)) return vendor;
+      const windows = saleWindows(at, [{ days: vendor.days, schedules: data.schedules }]);
+      const menu = vendor.menu.map((item) => saleOfferAt(item, vendor.slug, windows));
+      return { ...vendor, menu, items: menu.slice(0, vendor.items.length) };
+    });
+  }, [data.schedules, data.vendors, now]);
+
   const filtered = useMemo(() => {
     const needle = query.trim();
-    return data.vendors.filter((vendor) => {
+    return vendors.filter((vendor) => {
       if (category && !vendor.tags.includes(category)) return false;
       if (day !== "all" && !vendor.days.includes(Number(day))) return false;
       if (!needle) return true;
       return vendorMatchesQuery(vendor, needle);
     });
-  }, [category, data.vendors, day, query]);
+  }, [category, day, query, vendors]);
 
   const products = useMemo(() => {
     const needle = query.trim();

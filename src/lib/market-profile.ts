@@ -19,6 +19,7 @@ import type { MapMarket } from "@/lib/directory-page";
 import { menuItemPhotoUrl } from "@/lib/menu-item-photo-url";
 import { menuCategoryLabel } from "@/lib/product-categories";
 import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
+import { type SaleClockInput } from "@/lib/sale-windows";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { lineCanStart, saleWindows } from "@/lib/web-pickup";
 import { stripeChargesConfigured } from "@/lib/stripe";
@@ -51,6 +52,8 @@ export type MarketProfileMenuItem = {
   category: string | null;
   categoryLabel: string | null;
   saleOffer: SaleOffer | null;
+  /** Set only when this line can be bought, so the clock can refresh the button. */
+  saleInput?: SaleClockInput;
 };
 
 export type MarketProfileVendor = {
@@ -193,6 +196,18 @@ function menuLines(
               })
             : undefined,
         }),
+        ...(item.can_buy === true
+          ? {
+              saleInput: {
+                category,
+                containsAlcohol,
+                priceCents: item.price_cents,
+                cardSalesOpen,
+                pickup: item.offer_pickup === true,
+                preorder: item.offer_preorder === true,
+              },
+            }
+          : {}),
       };
     });
 }

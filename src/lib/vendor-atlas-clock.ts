@@ -1,4 +1,5 @@
 import { weekdayInToronto } from "@/lib/find-paths";
+import { saleOfferAt, saleWindows } from "@/lib/sale-windows";
 import {
   hallDayHours,
   isMarketOpen,
@@ -53,7 +54,7 @@ function peerBadge(
 }
 
 /**
- * Hours, open state, and badges for a stall page at `now`.
+ * Hours, open state, badges, and Buy or Reserve for a stall page at `now`.
  * The server calls this at render time and the browser keeps it current,
  * so the cached page can live for a day without showing yesterday's status.
  */
@@ -109,6 +110,17 @@ export function applyVendorClock(data: VendorAtlasData, now: Date): VendorAtlasD
       : `${firstActiveMarket.name} · ${firstActiveMarket.nextOpen}`
     : null;
 
+  const selling = data.menus?.some((item) => item.saleInput) ?? false;
+  const windows = selling
+    ? saleWindows(now, data.markets.map((market) => ({
+        days: market.days,
+        schedules: halls[market.id]?.schedules ?? [],
+      })))
+    : null;
+  const menus = windows && data.menus
+    ? data.menus.map((item) => saleOfferAt(item, data.vendor.slug, windows))
+    : null;
+
   const similarVendors = data.similarVendors.map((peer) => {
     const stalls = peerStalls[peer.id];
     if (!stalls) return peer;
@@ -129,6 +141,7 @@ export function applyVendorClock(data: VendorAtlasData, now: Date): VendorAtlasD
     nowMs: now.getTime(),
     todayWeekday,
     vendor: { ...data.vendor, badge, openNow, sellingToday, nextSessionSummary },
+    ...(menus ? { menus } : {}),
     markets,
     similarVendors,
   };

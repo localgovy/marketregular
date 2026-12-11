@@ -31,6 +31,7 @@ import { listingIsClaimed } from "@/lib/listing-claimed";
 import type { ListingContactFields } from "@/lib/listing-substance";
 import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import type { ScheduleRow } from "@/lib/schedule";
+import { type SaleClockInput } from "@/lib/sale-windows";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { lineCanStart, saleWindows } from "@/lib/web-pickup";
@@ -74,6 +75,8 @@ export type VendorAtlasMenuItem = {
   categoryHref: string;
   priceCents: number | null;
   saleOffer: SaleOffer | null;
+  /** Set only when this line can be bought, so the clock can refresh the button. */
+  saleInput?: SaleClockInput;
   pickup: boolean;
   preorder: boolean;
   delivery: boolean;
@@ -625,6 +628,18 @@ export async function buildVendorAtlasData({
         : compareHref,
       priceCents,
       saleOffer: offer,
+      ...(item.can_buy === true
+        ? {
+            saleInput: {
+              category: rawCategory,
+              containsAlcohol,
+              priceCents: item.price_cents,
+              cardSalesOpen: liveSalesEnabled,
+              pickup,
+              preorder,
+            },
+          }
+        : {}),
       pickup,
       preorder,
       delivery,
