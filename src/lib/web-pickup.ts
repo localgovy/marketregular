@@ -51,17 +51,14 @@ export type SaleRoster = {
   }>;
 };
 
-/** Preorder can start any day. Pickup can start only while a rostered window still has time to pay. A reservation needs the window, not the pay buffer. */
-export function saleCanStart(input: {
-  pickup: boolean;
-  preorder: boolean;
-  reserve: boolean;
-  now: Date;
-  markets: SaleRoster[];
-}) {
-  if (input.preorder) return true;
-  if (!input.pickup) return false;
-  return input.markets.some((market) => {
+export type SaleWindows = { pay: boolean; reserve: boolean };
+
+/** One pass over the roster. Pay needs time left to check out. A reservation only needs the window. */
+export function saleWindows(now: Date, markets: SaleRoster[]): SaleWindows {
+  let pay = false;
+  let reserve = false;
+  for (const market of markets) {
+    if (pay && reserve) break;
     const days = new Set(market.days.map(Number).filter((day) => day >= 0 && day <= 6));
     const sessions = market.schedules.flatMap((row): MarketPickupSession[] => {
       if (!days.has(row.weekday)) return [];
@@ -73,9 +70,41 @@ export function saleCanStart(input: {
         seasonEnd: row.season_end,
       }];
     });
-    const window = marketPickupWindow(input.now, sessions);
-    if (!window) return false;
-    return input.reserve || Boolean(checkoutExpiresAt(input.now, window));
+    const window = marketPickupWindow(now, sessions);
+    if (!window) continue;
+    reserve = true;
+    if (!pay && checkoutExpiresAt(now, window)) pay = true;
+  }
+  return { pay, reserve };
+}
+
+/** Preorder can start any day. Pickup uses the windows already computed for this vendor. */
+export function lineCanStart(input: {
+  pickup: boolean;
+  preorder: boolean;
+  reserve: boolean;
+  windows: SaleWindows;
+}) {
+  if (input.preorder) return true;
+  if (!input.pickup) return false;
+  return input.reserve ? input.windows.reserve : input.windows.pay;
+}
+
+/** Preorder can start any day. Pickup can start only while a rostered window still has time to pay. A reservation needs the window, not the pay buffer. */
+export function saleCanStart(input: {
+  pickup: boolean;
+  preorder: boolean;
+  reserve: boolean;
+  now: Date;
+  markets: SaleRoster[];
+}) {
+  if (input.preorder) return true;
+  if (!input.pickup) return false;
+  return lineCanStart({
+    pickup: input.pickup,
+    preorder: false,
+    reserve: input.reserve,
+    windows: saleWindows(input.now, input.markets),
   });
 }
 

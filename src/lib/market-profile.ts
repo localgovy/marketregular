@@ -20,7 +20,7 @@ import { menuItemPhotoUrl } from "@/lib/menu-item-photo-url";
 import { menuCategoryLabel } from "@/lib/product-categories";
 import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
-import { saleCanStart } from "@/lib/web-pickup";
+import { lineCanStart, saleWindows } from "@/lib/web-pickup";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { serverNowMs } from "@/lib/clock";
 import { formatSeasonRange, orderWeekdays } from "@/lib/schedule";
@@ -158,6 +158,7 @@ function menuLines(
   roster: { days: number[]; schedules: MarketSchedule[] },
   now: Date,
 ): MarketProfileMenuItem[] {
+  const windows = items.some((item) => item.can_buy === true) ? saleWindows(now, [roster]) : null;
   return [...items]
     .filter((item) => item.name?.trim())
     .sort((a, b) => {
@@ -183,13 +184,14 @@ function menuLines(
           containsAlcohol,
           priceCents: item.price_cents,
           cardSalesOpen,
-          canStart: saleCanStart({
-            pickup: item.offer_pickup === true,
-            preorder: item.offer_preorder === true,
-            reserve: reservesAtStall(category, containsAlcohol),
-            now,
-            markets: [roster],
-          }),
+          canStart: item.can_buy === true && windows
+            ? lineCanStart({
+                pickup: item.offer_pickup === true,
+                preorder: item.offer_preorder === true,
+                reserve: reservesAtStall(category, containsAlcohol),
+                windows,
+              })
+            : undefined,
         }),
       };
     });

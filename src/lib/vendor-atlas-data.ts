@@ -33,7 +33,7 @@ import { reservesAtStall, visiblePriceCents } from "@/lib/product-hits";
 import type { ScheduleRow } from "@/lib/schedule";
 import { saleOffer, VENDOR_SALES_OPEN, type SaleOffer } from "@/lib/selling";
 import { stripeChargesConfigured } from "@/lib/stripe";
-import { saleCanStart } from "@/lib/web-pickup";
+import { lineCanStart, saleWindows } from "@/lib/web-pickup";
 import { applyVendorClock, clockScheduleRow } from "@/lib/vendor-atlas-clock";
 import { rankVendorMarkets } from "@/lib/vendor-markets";
 import {
@@ -547,6 +547,9 @@ export async function buildVendorAtlasData({
   const tagCategories = categoryIdsForVendor(resolvedVendor.name, resolvedVendor.tags);
 
   const liveSalesEnabled = VENDOR_SALES_OPEN && stripeChargesConfigured();
+  const saleWindowsForVendor = resolvedVendor.menus.some((item) => item.can_buy === true)
+    ? saleWindows(now, resolvedVendor.markets)
+    : null;
 
   // Enrich menu items with category, find-page comparison links, and live selling state
   const menus: VendorAtlasMenuItem[] = resolvedVendor.menus.map((item) => {
@@ -583,13 +586,14 @@ export async function buildVendorAtlasData({
       containsAlcohol,
       priceCents: item.price_cents,
       cardSalesOpen: liveSalesEnabled,
-      canStart: saleCanStart({
-        pickup,
-        preorder,
-        reserve: reservesAtStall(rawCategory, containsAlcohol),
-        now,
-        markets: resolvedVendor.markets,
-      }),
+      canStart: item.can_buy === true && saleWindowsForVendor
+        ? lineCanStart({
+            pickup,
+            preorder,
+            reserve: reservesAtStall(rawCategory, containsAlcohol),
+            windows: saleWindowsForVendor,
+          })
+        : undefined,
     });
     const delivery = false;
 
