@@ -95,7 +95,7 @@ function Sections() {
           key={item.href}
           href={item.href}
           variant="slab"
-          prefetch={item.href === "/markets"}
+          prefetch={item.href === "/markets" || item.href === "/products" || item.href === "/blog"}
           className="max-sm:flex-1 max-sm:justify-center max-sm:px-0.5 max-sm:min-[360px]:px-1.5"
         >
           {item.label}
