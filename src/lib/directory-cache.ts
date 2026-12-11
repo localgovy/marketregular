@@ -145,6 +145,58 @@ export async function loadBudgetedRange<T>(
   return [...left, ...right];
 }
 
+/**
+ * Split a JSON value into strings that each fit in one data-cache entry.
+ * Joining the pieces is the original JSON. A piece that cannot fit, or a split
+ * that would cut a character in half, returns null so the caller can skip the cache.
+ */
+function codepointEnd(bytes: Uint8Array, start: number, end: number) {
+  if (end >= bytes.length) return bytes.length;
+  while (end > start && (bytes[end]! & 0xc0) === 0x80) end -= 1;
+  return end;
+}
+
+export function splitCacheJson(value: unknown, budget = DIRECTORY_CACHE_BUDGET): string[] | null {
+  const json = JSON.stringify(value);
+  if (json === undefined) return null;
+  const bytes = new TextEncoder().encode(json);
+  if (serializedBytes(json) <= budget) return [json];
+  const chunks: string[] = [];
+  const decoder = new TextDecoder();
+  let start = 0;
+  while (start < bytes.length) {
+    let low = start + 1;
+    let high = Math.min(start + budget, bytes.length);
+    let fitEnd = -1;
+    let fitPiece = "";
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const end = codepointEnd(bytes, start, mid);
+      if (end <= start) {
+        high = mid - 1;
+        continue;
+      }
+      const piece = decoder.decode(bytes.subarray(start, end));
+      if (serializedBytes(piece) <= budget) {
+        fitEnd = end;
+        fitPiece = piece;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    if (fitEnd <= start) return null;
+    chunks.push(fitPiece);
+    start = fitEnd;
+  }
+  if (chunks.join("") !== json) return null;
+  return chunks;
+}
+
+export function joinCacheJson<T>(chunks: readonly string[]): T {
+  return JSON.parse(chunks.join("")) as T;
+}
+
 /** Drop a repeated first row so a view that ignores offset cannot loop. */
 export function joinDirectoryPages<T>(pages: readonly T[][], idOf: (row: T) => string) {
   const rows: T[] = [];
