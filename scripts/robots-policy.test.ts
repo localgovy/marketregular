@@ -267,7 +267,7 @@ test("legal pages stay crawlable and ask for noindex, follow", () => {
 
 test("the homepage keeps the approved brand title and one consistent site name", () => {
   const metadata = pageMeta({ title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/" });
-  assert.deepEqual(metadata.title, { absolute: "MarketRegular — Find Toronto Farmers’ Market Vendors" });
+  assert.deepEqual(metadata.title, { absolute: "MarketRegular: Toronto farmers’ markets and vendors" });
   assert.equal(metadata.description, "Find vendors and products at Toronto farmers’ markets with MarketRegular. See what vendors sell, where to find them and when markets are open.");
   assert.equal(copyText(siteCopy["/"].heading), "MarketRegular: Toronto farmers’ market vendors");
   const graph = websiteJsonLd()["@graph"];
@@ -279,12 +279,11 @@ test("the homepage keeps the approved brand title and one consistent site name",
   const website = websites[0];
   assert.equal(website?.name, "MarketRegular");
   assert.equal(organization?.name, "MarketRegular");
-  assert.equal(website?.alternateName, "Market Regular");
-  assert.equal(organization?.alternateName, "Market Regular");
+  assert.equal("alternateName" in (website ?? {}), false);
+  assert.equal("alternateName" in (organization ?? {}), false);
   assert.equal(organization?.legalName, "LocalGovy Inc.");
   assert.equal("sameAs" in (organization ?? {}), false);
   assert.equal("legalName" in (website ?? {}), false);
-  assert.notEqual(website?.alternateName, SITE_TITLE);
 });
 
 test("vendor snippet overrides affect only the reviewed listings", () => {

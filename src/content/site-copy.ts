@@ -29,7 +29,7 @@ export const siteCopy = {
   "every page": {
     tagline: "Toronto farmers' markets, all in one place",
     /** Browser tab on the home page, and the default title for the site. */
-    documentTitle: "{brand} — Find Toronto Farmers’ Market Vendors",
+    documentTitle: "{brand}: Toronto farmers’ markets and vendors",
     searchPlaceholder: "Search anything {brand}",
     searchPlaceholderShort: "Search MR",
     searchLabel: "Search markets and vendors",
