@@ -720,8 +720,6 @@ export async function recordStallCheckout(
       }
       await syncCheckoutFee(paid, payment.fee);
       await stampIntroWindow(paid);
-      const slug = await vendorSlug(order.vendor_id);
-      refreshDirectoryLater([slug ? `/vendors/${slug}` : ""]);
       return;
     }
   }
@@ -730,8 +728,6 @@ export async function recordStallCheckout(
     await syncCheckoutFee(fresh, payment.fee);
     await stampIntroWindow(fresh);
   }
-  const slug = await vendorSlug(order.vendor_id);
-  refreshDirectoryLater([slug ? `/vendors/${slug}` : ""]);
 }
 
 async function syncCheckoutFee(order: OrderRow, fee: number | null) {
@@ -790,7 +786,6 @@ export async function recordPlatformFee(
     seller_user_id: sellerUserId,
   });
   if (error && error.code !== "23505") console.error("vendor fee payment", error.code);
-  refreshDirectoryLater([`/vendor/${expectedVendorId}`]);
 }
 
 export async function expireStallCheckout(session: Stripe.Checkout.Session) {
@@ -963,8 +958,6 @@ async function applyPlatformFeeReturn(charge: Stripe.Charge, returned: number) {
       .eq("stripe_checkout_session_id", session.id);
     if (error) throw new Error("vendor fee credit was not recorded");
   }
-  const vendorId = session.metadata.vendor_id;
-  if (typeof vendorId === "string") refreshDirectoryLater([`/vendor/${vendorId}`]);
 }
 
 function applicationFeeId(charge: Stripe.Charge) {

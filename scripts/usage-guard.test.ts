@@ -486,3 +486,24 @@ test("the newest password lock reads the account row, and handles use that check
   assert.match(onboarding, /username_is_taken/);
   assert.match(onboarding, /PGRST202/);
 });
+
+function functionBody(source: string, name: string) {
+  const start = source.search(new RegExp(`^(?:export )?(?:async )?function ${name}\\b`, "m"));
+  assert.ok(start >= 0, name);
+  const next = source.slice(start + 1).search(/^(?:export )?(?:async )?function /m);
+  return next < 0 ? source.slice(start) : source.slice(start, start + 1 + next);
+}
+
+test("orders and fees do not rebuild the public directory", () => {
+  const source = readFileSync(new URL("../src/lib/stall-payments.ts", import.meta.url), "utf8");
+  assert.equal(source.match(/refreshDirectoryLater\(/g)?.length, 2);
+  assert.match(functionBody(source, "refreshDirectoryLater"), /expirePublishedDirectory/);
+  assert.match(functionBody(source, "refreshStallCapabilities"), /refreshDirectoryLater\(/);
+  for (const name of ["recordStallCheckout", "recordPlatformFee", "applyPlatformFeeReturn"]) {
+    const body = functionBody(source, name);
+    assert.equal(body.includes("refreshDirectoryLater"), false, name);
+    assert.equal(body.includes("expirePublishedDirectory"), false, name);
+    assert.equal(body.includes("revalidatePublishedDirectory"), false, name);
+    assert.equal(body.includes("revalidatePath"), false, name);
+  }
+});
