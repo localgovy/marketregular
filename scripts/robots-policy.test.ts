@@ -235,12 +235,11 @@ test("the homepage states the brand and the privacy lede does not", () => {
   );
   assert.equal(hero.includes("www.marketregular.com"), false);
   const privacy = copyText(siteCopy["/privacy"].lede, {
-    entity: "LocalGovy Inc.",
     effective: "7 December 2026",
   });
   assert.equal(
     privacy,
-    "This policy explains how LocalGovy Inc. handles personal information on MarketRegular. Current as of 7 December 2026.",
+    "This policy explains how MarketRegular handles personal information. Current as of 7 December 2026.",
   );
   assert.equal(privacy.includes("www.marketregular.com"), false);
 });
@@ -281,7 +280,7 @@ test("the homepage keeps the approved brand title and one consistent site name",
   assert.equal(organization?.name, "MarketRegular");
   assert.equal("alternateName" in (website ?? {}), false);
   assert.equal("alternateName" in (organization ?? {}), false);
-  assert.equal(organization?.legalName, "LocalGovy Inc.");
+  assert.equal(organization?.legalName, "MarketRegular");
   assert.equal("sameAs" in (organization ?? {}), false);
   assert.equal("legalName" in (website ?? {}), false);
 });

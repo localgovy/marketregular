@@ -44,13 +44,13 @@ export const SITE_LOGO = "/brand/marketregular-mr.png";
 export const SITE_OG = "/brand/marketregular-og.png";
 
 /** Inbox for vendor and market account requests. */
-export const CLAIM_INBOX = "noah@localgovy.com";
+export const CLAIM_INBOX = "noah@marketregular.com";
 
 export const CONTACT_NAME = "Noah Khan";
 export const CONTACT_EMAIL = CLAIM_INBOX;
 
-/** Corporation that operates MarketRegular. Ontario, no public street address. */
-export const LEGAL_ENTITY = "LocalGovy Inc.";
+/** Name shown where Privacy, Terms, and structured data name the operator. */
+export const LEGAL_ENTITY = SITE_NAME;
 export const LEGAL_JURISDICTION = "Ontario, Canada";
 export const LEGAL_EFFECTIVE = "7 December 2026";
 

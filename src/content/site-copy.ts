@@ -17,7 +17,6 @@
  * {count}     a number
  * {qualifier} a short place note on a market title
  * {effective} the date on Terms or Privacy
- * {entity}    the legal name on Privacy
  *
  * Market names, vendor names, product names, prices, and hours are not listed
  * here. A page that repeats is written once, as /markets/[slug].
@@ -655,7 +654,7 @@ export const siteCopy = {
     title: "Privacy",
     description: "How {brand} collects, uses, and deletes personal information.",
     h1: "Privacy",
-    lede: "This policy explains how {entity} handles personal information on {brand}. Current as of {effective}.",
+    lede: "This policy explains how {brand} handles personal information. Current as of {effective}.",
     who: "Who we are",
     why: "Why we use it",
     collect: "What we collect",

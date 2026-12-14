@@ -25,7 +25,7 @@ export default function PrivacyPage() {
     <div className="mx-auto w-full max-w-3xl px-4 py-10">
       <h1>{siteCopy["/privacy"].h1}</h1>
       <p className="type-lede mt-2 mb-8 text-muted-foreground">
-        {copyText(siteCopy["/privacy"].lede, { entity: LEGAL_ENTITY, effective: LEGAL_EFFECTIVE })}
+        {copyText(siteCopy["/privacy"].lede, { effective: LEGAL_EFFECTIVE })}
       </p>
 
       <section>

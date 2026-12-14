@@ -2,7 +2,7 @@
 
 Snapshot date: 7 October 2026. This file is a map for other models. When it disagrees with the code, the code wins. It describes the product as built. It is not a redesign brief.
 
-Brand string is `SITE_NAME` in `src/lib/constants.ts`: **MarketRegular** (one word). Operator is LocalGovy Inc., Ontario. Public site is `https://www.marketregular.com`. Inbox for account requests is `CLAIM_INBOX` (`noah@localgovy.com`).
+Brand string is `SITE_NAME` in `src/lib/constants.ts`: **MarketRegular** (one word). Operator name on Privacy, Terms, and structured data is `LEGAL_ENTITY` (`SITE_NAME`). Public site is `https://www.marketregular.com`. Inbox for account requests is `CLAIM_INBOX` (`noah@marketregular.com`).
 
 Launch copy uses Toronto / GTA and timezone `America/Toronto` (`src/lib/launch.ts`). The live directory is every `published` listing, not a city allowlist. The homepage census counts published markets, vendors, and menu rows. The bundled seed in `src/data/directory.ts` is only the fallback when Supabase is unset.
 
