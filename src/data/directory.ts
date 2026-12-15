@@ -58,7 +58,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 350,
     website: "https://www.stlawrencemarket.com/",
     phone: "416-392-7219",
-    email: "stlawrencemarket@toronto.ca",
     tags: ["bakery", "cheese", "meat", "seafood", "prepared-food", "crafts", "indoor", "year-round", "accessible"],
     featured: true,
     schedules: [
@@ -126,7 +125,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 350,
     website: "https://www.evergreen.ca/evergreen-brick-work/activities/saturday-farmers-market/",
     phone: "416-596-7670",
-    email: "info@evergreen.ca",
     tags: ["bakery", "meat", "prepared-food", "indoor", "outdoor", "year-round", "parking", "transit", "accessible"],
     featured: true,
     schedules: [
@@ -154,7 +152,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.thestop.org/farmersmarket/",
     phone: "416-652-7867",
-    email: "farmersmarket@thestop.org",
     tags: ["meat", "cheese", "preserves", "prepared-food", "crafts", "indoor", "outdoor", "year-round", "accessible", "card-accepted", "atm"],
     featured: true,
     schedules: [
@@ -182,7 +179,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.dufferingrovemarket.ca/",
     phone: "416-458-4747",
-    email: "info@dufferingrovemarket.ca",
     tags: ["organic", "bakery", "cheese", "meat", "seafood", "honey", "preserves", "prepared-food", "year-round", "accessible"],
     featured: false,
     schedules: [
@@ -237,7 +233,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.leslievillemarket.com/",
     phone: "647-381-4555",
-    email: "alexa@leslievillemarket.com",
     tags: ["bakery", "honey", "preserves", "prepared-food", "coffee", "crafts", "outdoor", "parking", "transit", "accessible", "card-accepted", "seasonal"],
     featured: false,
     schedules: [
@@ -265,7 +260,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://withrowmarket.ca/",
     phone: "647-852-9275",
-    email: "manager@withrowmarket.ca",
     tags: ["bakery", "meat", "flowers", "prepared-food", "outdoor", "seasonal", "accessible"],
     featured: false,
     schedules: [
@@ -293,7 +287,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.tbfm.ca/",
     phone: null,
-    email: "hello@tbfm.ca",
     status: "draft",
     tags: ["organic", "prepared-food", "outdoor", "seasonal", "transit", "accessible"],
     featured: false,
@@ -322,7 +315,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://junctionmarket.ca/",
     phone: "647-828-5570",
-    email: "info@junctionmarket.ca",
     tags: ["organic", "bakery", "cheese", "meat", "flowers", "honey", "prepared-food", "coffee", "crafts", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -350,7 +342,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 350,
     website: "https://www.stlawrencemarket.com/",
     phone: "416-392-7219",
-    email: "stlawrencemarket@toronto.ca",
     tags: ["organic", "bakery", "cheese", "meat", "seafood", "flowers", "honey", "preserves", "prepared-food", "coffee", "indoor", "year-round", "parking", "transit", "accessible"],
     featured: false,
     schedules: [
@@ -378,7 +369,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://underpassparkmarket.com/",
     phone: null,
-    email: "manager.upfm@gmail.com",
     tags: ["bakery", "prepared-food", "outdoor", "seasonal", "card-accepted"],
     featured: false,
     schedules: [
@@ -406,7 +396,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.eastlynnparkfarmersmarket.ca/",
     phone: "613-475-4769",
-    email: "teamfmo@farmersmarketsontario.com",
     tags: ["bakery", "cheese", "meat", "seafood", "honey", "prepared-food", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -434,7 +423,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.friendsofallangardens.ca/saturday-farmers-market",
     phone: "416-886-3334",
-    email: "info@friendsofallangardens.ca",
     tags: ["bakery", "meat", "seafood", "flowers", "honey", "prepared-food", "crafts", "indoor", "outdoor", "year-round"],
     featured: false,
     schedules: [
@@ -462,7 +450,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.cabbagetownmarket.ca/",
     phone: null,
-    email: "info@cabbagetownmarket.ca",
     tags: ["organic", "bakery", "cheese", "seafood", "honey", "prepared-food", "crafts", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -490,7 +477,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 250,
     website: "https://www.facebook.com/EastYorkFarmersMarket/",
     phone: "519-955-1434",
-    email: "eastyorkmarket26@gmail.com",
     tags: ["bakery", "cheese", "meat", "honey", "preserves", "prepared-food", "crafts", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -518,7 +504,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.theeglintonway.com/farmersmarket",
     phone: "647-376-3294",
-    email: "farmersmarket@theeglintonway.com",
     tags: ["prepared-food", "crafts", "outdoor", "seasonal", "parking"],
     featured: false,
     schedules: [
@@ -546,7 +531,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 250,
     website: "https://hbsca.ca/events/humber-bay-shores-farmers-market/",
     phone: "416-357-3899",
-    email: "zweingarten@gmail.com",
     tags: ["organic", "bakery", "cheese", "meat", "flowers", "honey", "preserves", "prepared-food", "coffee", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -574,7 +558,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.scarboroughfarmersmarket.ca/",
     phone: null,
-    email: "scarboroughfarmersmarket@gmail.com",
     tags: ["prepared-food", "crafts", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -602,7 +585,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 250,
     website: "https://northyorkfarmersmarket.ca/",
     phone: "905-260-1856",
-    email: "redonionevents1@gmail.com",
     tags: ["bakery", "cheese", "meat", "flowers", "honey", "preserves", "outdoor", "seasonal", "transit", "accessible"],
     featured: false,
     schedules: [
@@ -692,7 +674,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 180,
     website: "https://bloorborden.com/",
     phone: "613-475-4769",
-    email: "bloorbordenmarket@gmail.com",
     tags: ["organic", "bakery", "cheese", "meat", "seafood", "honey", "preserves", "prepared-food", "outdoor", "seasonal", "parking", "transit"],
     featured: false,
     schedules: [
@@ -720,7 +701,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 180,
     website: "https://www.annettevillagemarket.com/",
     phone: "416-458-9393",
-    email: "annettevillagefarmersmrkt@gmail.com",
     tags: ["organic", "bakery", "cheese", "meat", "flowers", "honey", "preserves", "prepared-food", "coffee", "crafts", "outdoor", "seasonal", "parking"],
     featured: false,
     schedules: [
@@ -748,7 +728,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.toronto.ca/explore-enjoy/history-art-culture/museums/montgomerys-inn/?accordion=farmers-market",
     phone: "416-394-8113",
-    email: "montinn@toronto.ca",
     tags: ["bakery", "prepared-food", "indoor", "outdoor", "parking", "transit", "seasonal"],
     featured: false,
     schedules: [
@@ -776,7 +755,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://westonvillagebia.com/",
     phone: "416-249-0691",
-    email: "admin@westonvillagebia.com",
     tags: ["prepared-food", "crafts", "outdoor", "seasonal", "transit", "accessible"],
     featured: false,
     schedules: [
@@ -804,7 +782,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://flemofarm.ca/",
     phone: "416-230-6984",
-    email: "flemofarm@gmail.com",
     tags: ["prepared-food", "crafts", "outdoor", "seasonal", "transit"],
     featured: false,
     schedules: [
@@ -832,7 +809,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 220,
     website: "https://www.mfrc.org/urban-agriculture-and-food-programs",
     phone: "416-284-4184 x221",
-    email: "cperttula@mfrc.org",
     tags: ["prepared-food", "crafts", "outdoor", "seasonal"],
     featured: false,
     schedules: [
@@ -860,7 +836,6 @@ export const seedMarkets: SeedMarket[] = [
     geofence_radius_m: 200,
     website: "https://www.courtyardfarmersmkt.ca/",
     phone: "647-835-4064",
-    email: "jmforde709@gmail.com",
     tags: ["bakery", "preserves", "prepared-food", "crafts", "outdoor", "seasonal"],
     featured: false,
     schedules: [

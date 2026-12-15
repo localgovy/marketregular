@@ -82,9 +82,10 @@ export default function PrivacyPage() {
           it is already waiting.
         </p>
         <p className={body}>
-          Phone, email, and the logo are shown on the public page. The logo file is stored with the
-          directory. Use a phone and email the vendor or market is willing to have on that page. A
-          market that types a vendor&apos;s phone or email is publishing it.
+          Phone and the logo are shown on the public page. An email is shown there when one is
+          saved. The logo file is stored with the directory. Use a phone and email the vendor or
+          market is willing to have on that page. A market that types a vendor&apos;s phone or
+          email is publishing it.
         </p>
         <p className={body}>
           If a vendor is approved to sell, we also store that selling is on, which menu items are

@@ -13,7 +13,7 @@
     "geofence_radius_m": 350,
     "website": "https://www.stlawrencemarket.com/",
     "phone": "416-392-7219",
-    "email": "stlawrencemarket@toronto.ca",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -100,7 +100,7 @@
     "geofence_radius_m": 350,
     "website": "https://www.evergreen.ca/evergreen-brick-work/activities/saturday-farmers-market/",
     "phone": "416-596-7670",
-    "email": "info@evergreen.ca",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -150,7 +150,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.thestop.org/farmersmarket/",
     "phone": "416-652-7867",
-    "email": "farmersmarket@thestop.org",
+    "email": null,
     "tags": [
       "produce",
       "meat",
@@ -199,7 +199,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.dufferingrovemarket.ca/",
     "phone": "416-458-4747",
-    "email": "info@dufferingrovemarket.ca",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -302,7 +302,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.leslievillemarket.com/",
     "phone": "647-381-4555",
-    "email": "alexa@leslievillemarket.com",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -356,7 +356,7 @@
     "geofence_radius_m": 220,
     "website": "https://withrowmarket.ca/",
     "phone": "647-852-9275",
-    "email": "manager@withrowmarket.ca",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -402,7 +402,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.tbfm.ca/",
     "phone": null,
-    "email": "hello@tbfm.ca",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -450,7 +450,7 @@
     "geofence_radius_m": 220,
     "website": "https://junctionmarket.ca/",
     "phone": "647-828-5570",
-    "email": "info@junctionmarket.ca",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -502,7 +502,7 @@
     "geofence_radius_m": 350,
     "website": "https://www.stlawrencemarket.com/",
     "phone": "416-392-7219",
-    "email": "stlawrencemarket@toronto.ca",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -556,7 +556,7 @@
     "geofence_radius_m": 220,
     "website": "https://underpassparkmarket.com/",
     "phone": null,
-    "email": "manager.upfm@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -601,7 +601,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.eastlynnparkfarmersmarket.ca/",
     "phone": "613-475-4769",
-    "email": "teamfmo@farmersmarketsontario.com",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -648,7 +648,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.friendsofallangardens.ca/saturday-farmers-market",
     "phone": "416-886-3334",
-    "email": "info@friendsofallangardens.ca",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -697,7 +697,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.cabbagetownmarket.ca/",
     "phone": null,
-    "email": "info@cabbagetownmarket.ca",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -748,7 +748,7 @@
     "geofence_radius_m": 250,
     "website": "https://www.facebook.com/EastYorkFarmersMarket/",
     "phone": "519-955-1434",
-    "email": "eastyorkmarket26@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -795,7 +795,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.theeglintonway.com/farmersmarket",
     "phone": "647-376-3294",
-    "email": "farmersmarket@theeglintonway.com",
+    "email": null,
     "tags": [
       "produce",
       "prepared-food",
@@ -839,7 +839,7 @@
     "geofence_radius_m": 250,
     "website": "https://hbsca.ca/events/humber-bay-shores-farmers-market/",
     "phone": "416-357-3899",
-    "email": "zweingarten@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -891,7 +891,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.scarboroughfarmersmarket.ca/",
     "phone": null,
-    "email": "scarboroughfarmersmarket@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "prepared-food",
@@ -938,7 +938,7 @@
     "geofence_radius_m": 250,
     "website": "https://northyorkfarmersmarket.ca/",
     "phone": "905-260-1856",
-    "email": "redonionevents1@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -1088,7 +1088,7 @@
     "geofence_radius_m": 180,
     "website": "https://bloorborden.com/",
     "phone": "613-475-4769",
-    "email": "bloorbordenmarket@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -1142,7 +1142,7 @@
     "geofence_radius_m": 180,
     "website": "https://www.annettevillagemarket.com/",
     "phone": "416-458-9393",
-    "email": "annettevillagefarmersmrkt@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "organic",
@@ -1195,7 +1195,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.toronto.ca/explore-enjoy/history-art-culture/museums/montgomerys-inn/?accordion=farmers-market",
     "phone": "416-394-8113",
-    "email": "montinn@toronto.ca",
+    "email": null,
     "tags": [
       "produce",
       "bakery",
@@ -1241,7 +1241,7 @@
     "geofence_radius_m": 220,
     "website": "https://westonvillagebia.com/",
     "phone": "416-249-0691",
-    "email": "admin@westonvillagebia.com",
+    "email": null,
     "tags": [
       "produce",
       "prepared-food",
@@ -1288,7 +1288,7 @@
     "geofence_radius_m": 220,
     "website": "https://flemofarm.ca/",
     "phone": "416-230-6984",
-    "email": "flemofarm@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "prepared-food",
@@ -1333,7 +1333,7 @@
     "geofence_radius_m": 220,
     "website": "https://www.mfrc.org/urban-agriculture-and-food-programs",
     "phone": "416-284-4184 x221",
-    "email": "cperttula@mfrc.org",
+    "email": null,
     "tags": [
       "produce",
       "prepared-food",
@@ -1375,7 +1375,7 @@
     "geofence_radius_m": 200,
     "website": "https://www.courtyardfarmersmkt.ca/",
     "phone": "647-835-4064",
-    "email": "jmforde709@gmail.com",
+    "email": null,
     "tags": [
       "produce",
       "bakery",

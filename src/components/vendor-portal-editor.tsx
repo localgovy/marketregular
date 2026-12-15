@@ -388,7 +388,7 @@ function ListingForm({ listing }: { listing: PortalListing }) {
         />
       </div>
       <p className="text-sm text-muted-foreground sm:col-span-2">
-        Phone and email show on the public page.
+        Phone shows on the public page. An email shows there after you save one.
       </p>
       <div className="grid gap-1.5">
         <Label htmlFor={`${id}-website`}>{stallEditor.website}</Label>

@@ -754,7 +754,7 @@ function ProfilePanel() {
         <Field id="listing-email" label={marketEditor.email}>
           <Input id="listing-email" name="email" type="email" autoComplete="email" maxLength={120} defaultValue={state.email} />
         </Field>
-        <p className="text-sm text-muted-foreground sm:col-span-2">Phone and email show on the public page.</p>
+        <p className="text-sm text-muted-foreground sm:col-span-2">Phone shows on the public page. An email shows there after you save one.</p>
         <Field id="listing-website" label={marketEditor.website}>
           <Input id="listing-website" name="website" defaultValue={state.website} maxLength={2048} />
         </Field>
