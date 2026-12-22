@@ -15,6 +15,7 @@ import {
   categoryName,
   dietTags,
   listingWhen,
+  marketWhen,
   priceSticker,
   savedProductFromShop,
   type ShopProduct,
@@ -123,6 +124,7 @@ export function ProductCard({
   saved,
   priority = false,
   resultIndex,
+  nowMs,
   onQuick,
   onSave,
 }: {
@@ -131,10 +133,11 @@ export function ProductCard({
   saved: boolean;
   priority?: boolean;
   resultIndex?: number;
+  nowMs?: number;
   onQuick: (item: ShopProduct) => void;
   onSave: (item: ShopProduct) => void;
 }) {
-  const when = listingWhen(item, query);
+  const when = listingWhen(item, query, nowMs ? new Date(nowMs) : new Date());
   const sticker = priceSticker(item);
   const marketLine = when.stall ? `${when.marketName} · Stall ${when.stall}` : when.marketName;
   return (
@@ -230,6 +233,7 @@ export function ProductGrid({
   startIndex = 0,
   eagerCount = 4,
   columns,
+  nowMs,
   onQuick,
   onSave,
 }: {
@@ -239,6 +243,7 @@ export function ProductGrid({
   startIndex?: number;
   eagerCount?: number;
   columns: "four" | "results";
+  nowMs?: number;
   onQuick: (item: ShopProduct) => void;
   onSave: (item: ShopProduct) => void;
 }) {
@@ -257,6 +262,7 @@ export function ProductGrid({
           query={query}
           saved={savedIds.has(savedProductFromShop(item)?.slug ?? item.id)}
           resultIndex={startIndex + index}
+          nowMs={nowMs}
           priority={startIndex + index < eagerCount}
           onQuick={onQuick}
           onSave={onSave}
@@ -270,16 +276,19 @@ export function QuickView({
   item,
   query,
   saved,
+  nowMs,
   onClose,
   onSave,
 }: {
   item: ShopProduct | null;
   query: ProductsShopQuery;
   saved: boolean;
+  nowMs?: number;
   onClose: () => void;
   onSave: (item: ShopProduct) => void;
 }) {
-  const when = item ? listingWhen(item, query) : null;
+  const now = nowMs ? new Date(nowMs) : new Date();
+  const when = item ? listingWhen(item, query, now) : null;
   const sticker = item ? priceSticker(item) : null;
   const guide = item?.href.startsWith("/find/") ? item.href : null;
   return (
@@ -347,7 +356,7 @@ export function QuickView({
                             {market.name}
                           </Link>
                           <p className="text-sm text-muted-foreground">
-                            {[market.stall ? `Stall ${market.stall}` : "", when.dateLabel].filter(Boolean).join(" · ")}
+                            {[market.stall ? `Stall ${market.stall}` : "", marketWhen(market.days, query, now).dateLabel].filter(Boolean).join(" · ")}
                           </p>
                         </li>
                       ))

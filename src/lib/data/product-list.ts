@@ -1,7 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
-import { listVendors } from "@/lib/data/catalog";
+import { listMarkets, listStalls, listVendors } from "@/lib/data/catalog";
 import { searchProducts } from "@/lib/data/product-search";
 import { requireBuildSnapshot } from "@/lib/data/build-snapshot";
 import {
@@ -24,6 +24,7 @@ import {
   type ShopMarket,
   type ShopProduct,
 } from "@/lib/products-shop";
+import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
 import { priceBounds, type ProductsShopQuery } from "@/lib/products-shop-query";
 import { foldSearchText } from "@/lib/search-text";
 import { saleOffer, VENDOR_SALES_OPEN } from "@/lib/selling";
@@ -50,6 +51,7 @@ type ListRow = {
 export type ProductListResult = {
   items: ShopProduct[];
   total: number;
+  totalExact: boolean;
   timedOut: boolean;
 };
 
@@ -167,10 +169,10 @@ export async function listProducts(
     isInjectionProbe(query.aisle) ||
     isInjectionProbe(query.kind)
   ) {
-    return { items: [], total: 0, timedOut: false };
+    return { items: [], total: 0, totalExact: true, timedOut: false };
   }
   if (query.q && foldSearchText(query.q).length < MIN_PRODUCT_SEARCH_CHARS) {
-    return { items: [], total: 0, timedOut: false };
+    return { items: [], total: 0, totalExact: true, timedOut: false };
   }
   const safeOffset = Math.max(0, Math.min(Math.trunc(offset), MAX_PRODUCT_SEARCH_OFFSET));
   const filteredSearch = Boolean(
@@ -189,27 +191,37 @@ export async function listProducts(
   );
   try {
     if (query.q && !filteredSearch) {
-      const hits = await searchProducts({ q: query.q, offset: safeOffset });
+      const outcome = { timedOut: false };
+      const hits = await searchProducts({ q: query.q, offset: safeOffset, outcome });
+      if (outcome.timedOut) return { items: [], total: 0, totalExact: true, timedOut: true };
       const items = await enrichSearchHits(hits);
-      const total = hits.length < PRODUCT_PAGE ? safeOffset + hits.length : Math.min(200, safeOffset + hits.length + PRODUCT_PAGE);
-      return { items, total, timedOut: false };
+      const exact = hits.length < PRODUCT_PAGE;
+      const total = exact ? safeOffset + hits.length : Math.min(200, safeOffset + hits.length + PRODUCT_PAGE);
+      return { items, total, totalExact: exact, timedOut: false };
     }
     const rows = await readListRows(query, safeOffset);
     const items = await mapRows(rows);
-    return { items, total: rows[0]?.total_count ?? items.length, timedOut: false };
+    return { items, total: rows[0]?.total_count ?? items.length, totalExact: true, timedOut: false };
   } catch (error) {
     const timedOut =
       error instanceof Error &&
       (error.name === "SearchTimeout" || error.name === "AbortError" || /timed out|abort/i.test(error.message));
     if (!timedOut) throw error;
-    return { items: [], total: 0, timedOut: true };
+    return { items: [], total: 0, totalExact: true, timedOut: true };
   }
 }
 
 async function enrichSearchHits(hits: Awaited<ReturnType<typeof searchProducts>>): Promise<ShopProduct[]> {
   const supabase = createServiceClient();
-  const vendors = await listVendors();
+  const [vendors, stalls, markets] = await Promise.all([listVendors(), listStalls(), listMarkets()]);
   const vendorBySlug = new Map(vendors.map((vendor) => [vendor.slug, vendor]));
+  const marketById = new Map(markets.map((market) => [market.id, market]));
+  const stallByVendorMarket = new Map<string, string>();
+  for (const stall of stalls) {
+    const market = marketById.get(stall.market_id);
+    if (!market || !stall.stall?.trim()) continue;
+    stallByVendorMarket.set(`${stall.id}\0${market.slug}`, stall.stall.trim());
+  }
   const details = new Map<string, { id: string; description: string; dietary: string[]; canBuy: boolean; alcohol: boolean }>();
   if (supabase && hits.length) {
     const slugs = [...new Set(hits.map((hit) => hit.vendorSlug))];
@@ -255,7 +267,7 @@ async function enrichSearchHits(hits: Awaited<ReturnType<typeof searchProducts>>
         name: market.name,
         slug: market.slug,
         days: market.days,
-        stall: null,
+        stall: stallByVendorMarket.get(`${vendor?.id ?? ""}\0${market.slug}`) ?? null,
       })),
       imageUrl: hit.imageUrl,
       description: detail?.description ?? "",
@@ -312,10 +324,17 @@ async function categoryFromSnapshot(
 ): Promise<ProductListResult> {
   const vendors = new Map(snap.records().vendors.map((vendor) => [vendor.id, vendor]));
   const markets = new Map(snap.records().markets.map((market) => [market.id, market]));
-  const rows = snap.menus().filter((menu) => menu.product_category === category);
-  const ranked = [...rows].sort((a, b) => {
+  const visible = snap.menus().filter((menu) => {
+    if (menu.product_category !== category) return false;
+    const vendor = vendors.get(menu.vendor_id);
+    if (!vendor) return false;
+    const halls = snap.linksForVendor(vendor.id).some((link) => markets.get(link.market_id)?.status === "published");
+    return halls || UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug);
+  });
+  const ranked = [...visible].sort((a, b) => {
     if (sort === "name") return a.name.localeCompare(b.name, "en-CA");
-    const quality = (menu: typeof a) => (menu.image_url ? 0 : 2) + (menu.price_cents != null ? 0 : 1);
+    const quality = (menu: (typeof visible)[number]) =>
+      (("image_url" in menu && menu.image_url) ? 0 : 2) + (menu.price_cents != null ? 0 : 1);
     return quality(a) - quality(b) || a.name.localeCompare(b.name, "en-CA");
   });
   const cardOpen = VENDOR_SALES_OPEN && stripeChargesConfigured();
@@ -327,7 +346,7 @@ async function categoryFromSnapshot(
       if (!market || market.status !== "published") return [];
       return [{ name: market.name, slug: market.slug, days: link.days, stall: link.stall }];
     });
-    if (!halls.length) return [];
+    if (!halls.length && !UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug)) return [];
     const alcohol = menu.contains_alcohol === true || menu.product_category === "alcohol";
     return [{
       id: menu.id,
@@ -341,7 +360,7 @@ async function categoryFromSnapshot(
       ratingAvg: vendor.rating_avg ?? null,
       reviewCount: vendor.review_count ?? 0,
       markets: halls,
-      imageUrl: menuItemPhotoUrl(menu.image_url, menu.id),
+      imageUrl: menuItemPhotoUrl("image_url" in menu ? menu.image_url : null, menu.id),
       description: menu.description?.trim().slice(0, 280) ?? "",
       dietary: menu.dietary ?? [],
       canBuy: menu.can_buy === true,
@@ -358,7 +377,7 @@ async function categoryFromSnapshot(
       href: productHref(menu.product_slug ?? null, menu.name),
     }];
   });
-  return { items, total: rows.length, timedOut: false };
+  return { items, total: visible.length, totalExact: true, timedOut: false };
 }
 
 function railQuery(patch: Partial<ProductsShopQuery>): ProductsShopQuery {
@@ -412,13 +431,27 @@ export async function loadCategoryCounts() {
     counts.set(category, row);
   };
   if (snap) {
-    for (const menu of snap.menus()) add(menu.product_category, menu.vendor_id);
+    const vendors = new Map(snap.records().vendors.map((vendor) => [vendor.id, vendor]));
+    const markets = new Map(snap.records().markets.map((market) => [market.id, market]));
+    for (const menu of snap.menus()) {
+      const vendor = vendors.get(menu.vendor_id);
+      if (!vendor) continue;
+      const halls = snap.linksForVendor(vendor.id).some((link) => markets.get(link.market_id)?.status === "published");
+      if (!halls && !UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug)) continue;
+      add(menu.product_category, menu.vendor_id);
+    }
   } else {
     const load = unstable_cache(
       async () => {
         const supabase = createServiceClient();
         const tallies: Array<{ category: string; count: number; vendors: string[] }> = [];
         if (!supabase) return tallies;
+        const [vendorRows, stallRows, marketRows] = await Promise.all([listVendors(), listStalls(), listMarkets()]);
+        const publishedMarkets = new Set(marketRows.filter((market) => market.status === "published").map((market) => market.id));
+        const linked = new Set(stallRows.filter((stall) => publishedMarkets.has(stall.market_id)).map((stall) => stall.id));
+        const showable = new Set(
+          vendorRows.filter((vendor) => linked.has(vendor.id) || UNAFFILIATED_VENDOR_SLUGS.has(vendor.slug)).map((vendor) => vendor.id),
+        );
         const counts = new Map<string, { count: number; vendors: Set<string> }>();
         for (let from = 0; from < 80_000; from += 1000) {
           const { data, error } = await supabase
@@ -429,7 +462,7 @@ export async function loadCategoryCounts() {
           if (error) throw new Error("Could not count product categories");
           const chunk = (data ?? []) as Array<{ product_category: string | null; vendor_id: string }>;
           for (const row of chunk) {
-            if (!row.product_category) continue;
+            if (!row.product_category || !showable.has(row.vendor_id)) continue;
             const tally = counts.get(row.product_category) ?? { count: 0, vendors: new Set<string>() };
             tally.count += 1;
             tally.vendors.add(row.vendor_id);
@@ -442,7 +475,7 @@ export async function loadCategoryCounts() {
         }
         return tallies;
       },
-      ["products-category-counts-v2"],
+      ["products-category-counts-v3"],
       LIST_CACHE,
     );
     for (const row of await load()) {

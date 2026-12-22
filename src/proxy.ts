@@ -9,7 +9,8 @@ import { isAudienceVisitorId, isObviousCrawler, isPrefetchRequest, LISTING_AUDIE
 import { isRequestProbe } from "@/lib/injection-probe";
 import { parseListingPath } from "@/lib/listing-alias-lookup";
 import { parseCatalogueSort } from "@/lib/product-browse-href";
-import { canonicalProductPath, parseAisle } from "@/lib/product-catalogue";
+import { parseAisle } from "@/lib/product-catalogue";
+import { canonicalShopPath, parseShopQuery } from "@/lib/products-shop-query";
 import { updateSession } from "@/lib/supabase/middleware";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -28,14 +29,6 @@ function templatedParams(searchParams: URLSearchParams) {
     if (value.includes("{") || value.includes("}")) named.push(key);
   });
   return named;
-}
-
-function dayParam(value: string) {
-  if (!value) return null;
-  if (value === "today" || value === "weekend") return value;
-  const day = Number(value);
-  if (!Number.isInteger(day) || day < 0 || day > 6) return null;
-  return day;
 }
 
 const SHOP_FILTER_KEYS = ["pickup", "sold", "price", "diet", "hasPrice", "hasPhoto", "kind", "category", "page"] as const;
@@ -81,24 +74,7 @@ function productHop(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   if (pathname !== "/products") return null;
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  const q = searchParams.get("q")?.trim() ?? "";
-  const openRaw = searchParams.get("open")?.trim() ?? "";
-  const market = searchParams.get("market")?.trim() ?? "";
-  const dayRaw = searchParams.get("day")?.trim() ?? "";
-  const aisleRaw = searchParams.get("aisle")?.trim() ?? "";
-  const sortRaw = searchParams.get("sort")?.trim() ?? "";
-  const day = typeof dayParam(dayRaw) === "number" ? (dayParam(dayRaw) as number) : null;
-  const canonical = canonicalProductPath({
-    q,
-    openRaw: openRaw === "1" ? "1" : "",
-    openToday: openRaw === "1",
-    market,
-    marketRaw: market,
-    dayRaw,
-    day,
-    aisleRaw: aisleRaw || searchParams.get("category")?.trim() || "",
-    sortRaw,
-  });
+  const canonical = canonicalShopPath(searchParams);
   if (canonical) {
     const url = request.nextUrl.clone();
     const dest = new URL(canonical, request.nextUrl.origin);
@@ -106,23 +82,26 @@ function productHop(request: NextRequest) {
     url.search = dest.search;
     return NextResponse.redirect(url, 308);
   }
-  const categoryRaw = searchParams.get("category")?.trim() ?? "";
-  const aisleOrCategory = aisleRaw || categoryRaw;
+  const shop = parseShopQuery(searchParams);
+  const q = shop.q;
+  const market = shop.market;
+  const dayRaw = shop.day;
+  const sortRaw = shop.sort === "match" ? "" : shop.sort;
+  const aisleOrCategory = shop.aisle;
   const live =
-    Boolean(q || market || dayRaw || shopFilterPresent(searchParams)) ||
-    openRaw === "1" ||
-    (sortRaw !== "" && sortRaw !== "name" && sortRaw !== "featured");
+    Boolean(q || market || dayRaw || shop.openToday || shopFilterPresent(searchParams)) ||
+    shop.page > 1 ||
+    (sortRaw !== "" && sortRaw !== "name");
   if (!live && !aisleOrCategory && !sortRaw) return null;
   const url = request.nextUrl.clone();
   if (live) {
     url.pathname = "/products/search";
     url.search = "";
     copyShopParams(searchParams, url.searchParams);
-    if (categoryRaw && !url.searchParams.get("aisle")) url.searchParams.set("aisle", categoryRaw);
     return NextResponse.rewrite(url);
   }
   const aisle = parseAisle(aisleOrCategory) ?? "all";
-  url.pathname = `/products/browse/${aisle}/${parseCatalogueSort(sortRaw)}`;
+  url.pathname = `/products/browse/${aisle}/${parseCatalogueSort(sortRaw === "name" ? "name" : "")}`;
   return NextResponse.rewrite(url);
 }
 
@@ -133,11 +112,14 @@ function isProductSearchRequest(request: NextRequest) {
     return true;
   }
   if (pathname !== "/products") return false;
+  const shop = parseShopQuery(searchParams);
   return Boolean(
-    searchParams.get("q")?.trim() ||
-      searchParams.get("open") === "1" ||
-      searchParams.get("market")?.trim() ||
-      searchParams.get("day")?.trim() ||
+    shop.q ||
+      shop.openToday ||
+      shop.market ||
+      shop.day ||
+      shop.page > 1 ||
+      (shop.sort !== "match" && shop.sort !== "name") ||
       shopFilterPresent(searchParams),
   );
 }
@@ -174,6 +156,13 @@ export async function proxy(request: NextRequest) {
   }
 
   const { pathname, searchParams } = request.nextUrl;
+
+  if (pathname === "/products/browse/breakfast" || pathname.startsWith("/products/browse/breakfast/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/products";
+    url.search = "";
+    return NextResponse.redirect(url, 308);
+  }
 
   if (
     process.env.NODE_ENV === "production" &&

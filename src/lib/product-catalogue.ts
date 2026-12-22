@@ -143,10 +143,13 @@ export function canonicalProductPath(input: {
     input.dayRaw !== "today" &&
     input.dayRaw !== "weekend";
   const marketDirty = input.marketRaw !== "" && input.market === "";
-  const browseDirty = !input.q && canonicalBrowsePath(input.aisleRaw, input.sortRaw) != null;
-  const searchDirty = Boolean(input.q && input.sortRaw && input.sortRaw !== "name" && input.sortRaw !== "match" && input.sortRaw !== "next" && input.sortRaw !== "low" && input.sortRaw !== "high");
-  if (!openDirty && !dayDirty && !marketDirty && !browseDirty && !searchDirty) return null;
-  return path;
+  const shopSort = input.sortRaw === "featured" || input.sortRaw === "match" || input.sortRaw === "";
+  const sortDirty = Boolean(input.sortRaw) && !shopSort && input.sortRaw !== "name" && input.sortRaw !== "next" && input.sortRaw !== "low" && input.sortRaw !== "high";
+  if (!openDirty && !dayDirty && !marketDirty && !sortDirty) return null;
+  if (input.sortRaw === "name") params.set("sort", "name");
+  else if (input.sortRaw === "next" || input.sortRaw === "low" || input.sortRaw === "high") params.set("sort", input.sortRaw);
+  const kept = params.toString();
+  return kept ? `/products?${kept}` : "/products";
 }
 
 export function aisleLabel(aisle: string) {

@@ -6,7 +6,8 @@ import {
   normalizeSearchQuery,
   searchProducts,
 } from "@/lib/data/product-search";
-import { listProducts } from "@/lib/data/product-list";
+import { listProducts, loadCachedCategoryListings } from "@/lib/data/product-list";
+import { isCachedCategoryQuery } from "@/lib/products-shop-query";
 import { isInjectionProbe } from "@/lib/injection-probe";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import type { ProductHit } from "@/lib/product-hits";
@@ -58,6 +59,7 @@ export async function listShopProducts(input: {
 }): Promise<{
   items: ShopProduct[];
   total: number;
+  totalExact: boolean;
   rateLimited: boolean;
   timedOut: boolean;
 }> {
@@ -81,17 +83,27 @@ export async function listShopProducts(input: {
   );
   void params;
   if (isInjectionProbe(query.q) || isInjectionProbe(query.market) || isInjectionProbe(query.aisle)) {
-    return { items: [], total: 0, rateLimited: false, timedOut: false };
+    return { items: [], total: 0, totalExact: true, rateLimited: false, timedOut: false };
   }
   const offset = Number.isFinite(input.offset)
     ? Math.max(0, Math.min(Math.trunc(input.offset), MAX_PRODUCT_SEARCH_OFFSET))
     : 0;
+  if (offset === 0 && isCachedCategoryQuery(query)) {
+    const listed = await loadCachedCategoryListings(query.aisle, query.sort === "name" ? "name" : "match");
+    return { items: listed.items, total: listed.total, totalExact: true, rateLimited: false, timedOut: listed.timedOut };
+  }
   const releaseConcurrency = tryAcquireSearchSlot();
-  if (!releaseConcurrency) return { items: [], total: 0, rateLimited: true, timedOut: false };
+  if (!releaseConcurrency) return { items: [], total: 0, totalExact: true, rateLimited: true, timedOut: false };
   try {
-    if (!(await takeCatalogSlot())) return { items: [], total: 0, rateLimited: true, timedOut: false };
+    if (!(await takeCatalogSlot())) return { items: [], total: 0, totalExact: true, rateLimited: true, timedOut: false };
     const result = await listProducts(query, offset);
-    return { items: result.items, total: result.total, rateLimited: false, timedOut: result.timedOut };
+    return {
+      items: result.items,
+      total: result.total,
+      totalExact: result.totalExact,
+      rateLimited: false,
+      timedOut: result.timedOut,
+    };
   } finally {
     releaseConcurrency();
   }

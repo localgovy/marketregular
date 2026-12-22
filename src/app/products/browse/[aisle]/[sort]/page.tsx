@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { FIND_CATEGORIES } from "@/data/find-pages";
 import { ProductsScreen, productsMetadata } from "@/app/products/screen";
 import { productsBrowsePath, type CatalogueSort } from "@/lib/product-browse-href";
@@ -9,7 +9,7 @@ export const revalidate = 86400;
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  const aisles = ["all", BREAKFAST_ID, ...FIND_CATEGORIES.map((category) => category.id)];
+  const aisles = ["all", ...FIND_CATEGORIES.map((category) => category.id)];
   const sorts = ["featured", "name"];
   return aisles.flatMap((aisle) => sorts.map((sort) => ({ aisle, sort })));
 }
@@ -34,6 +34,7 @@ export default async function ProductsBrowsePage({
   params: Promise<{ aisle: string; sort: string }>;
 }) {
   const { aisle, sort } = await params;
+  if (aisle === BREAKFAST_ID) permanentRedirect("/products");
   const aisleId = aisle === "all" ? null : parseAisle(aisle);
   if (aisle !== "all" && !aisleId) notFound();
   if (sort !== "featured" && sort !== "name") notFound();

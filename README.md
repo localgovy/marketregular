@@ -29,7 +29,21 @@ npm run dev
 
 ## Domain
 
-See [DOMAIN.md](DOMAIN.md) for NamesLink → Vercel DNS (A on `@`, CNAME on `www`, Proxy off) and Google Search Console. Import the GitHub repo into Vercel first so you have a project to attach the domain to.
+See [DOMAIN.md](DOMAIN.md) for NamesLink → Vercel DNS (A on `@`, CNAME on `www`, Proxy off) and Google Search Console. The existing Vercel project is `local-govy/marketregular`. Attach domains to that project.
+
+## Hosting and releases
+
+Production is project `marketregular` on team `local-govy`. A push to `main` starts one Vercel production build. Do not also run `vercel deploy --prod` for the same commit. That second build is a duplicate; canceling it marks the GitHub commit as failed even when the first release is already live.
+
+From a fresh worktree or other unlinked checkout, target the existing project:
+
+```bash
+npx vercel deploy --yes --scope local-govy --project marketregular
+```
+
+Without `--project marketregular`, the CLI can create a new Vercel project named after the worktree. That extra project is not the live site.
+
+Routine production release: push to `main`, then verify the Vercel deployment that push started. Use a CLI preview only when you need a hosted check before that push.
 
 ## Supabase
 

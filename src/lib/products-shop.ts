@@ -1,4 +1,5 @@
 import { findPageForProductSlug } from "@/data/find-pages";
+import { findSlugRedirectsToProducts } from "@/data/find-redirects";
 import { PRODUCT_CATEGORY_LABELS, type ProductCategory } from "@/types/database";
 import { formatPrice } from "@/lib/format";
 import { visiblePriceCents } from "@/lib/product-hits";
@@ -52,6 +53,14 @@ export type ShopMarketTile = {
   logo: string | null;
   hours: string;
   openToday: boolean;
+  province: string;
+  schedules: Array<{
+    weekday: number;
+    opens_at: string;
+    closes_at: string;
+    season_start: string | null;
+    season_end: string | null;
+  }>;
 };
 
 export function categoryName(id: string | null | undefined) {
@@ -61,7 +70,7 @@ export function categoryName(id: string | null | undefined) {
 
 export function productHref(productSlug: string | null, itemName: string) {
   const page = findPageForProductSlug(productSlug);
-  if (page) return `/find/${page.slug}`;
+  if (page && !findSlugRedirectsToProducts(page.slug)) return `/find/${page.slug}`;
   return `/products?q=${encodeURIComponent(itemName)}`;
 }
 
@@ -119,9 +128,8 @@ export function torontoWeekdayNow(now = new Date()) {
   return zonedParts(now, LAUNCH_TZ).weekday;
 }
 
-export function listingWhen(item: ShopProduct, query: ProductsShopQuery, now = new Date()) {
-  const today = torontoWeekdayNow(now);
-  const selected = query.market;
+export function listingWhen(item: ShopProduct, query: ProductsShopQuery, now = new Date(), marketSlug?: string) {
+  const selected = marketSlug || query.market;
   let locs = item.markets;
   if (selected && locs.some((loc) => loc.slug === selected)) {
     locs = [locs.find((loc) => loc.slug === selected)!, ...locs.filter((loc) => loc.slug !== selected)];
@@ -130,6 +138,11 @@ export function listingWhen(item: ShopProduct, query: ProductsShopQuery, now = n
   if (!loc) {
     return { marketName: "Market details in the vendor menu", marketSlug: "", stall: "", dateLabel: "Check market dates", unknown: true };
   }
+  return { marketName: loc.name, marketSlug: loc.slug, stall: loc.stall ?? "", ...marketWhen(loc.days, query, now) };
+}
+
+export function marketWhen(days: number[], query: ProductsShopQuery, now = new Date()) {
+  const today = torontoWeekdayNow(now);
   const wanted =
     query.day === "today" || query.openToday
       ? [today]
@@ -138,8 +151,8 @@ export function listingWhen(item: ShopProduct, query: ProductsShopQuery, now = n
         : query.day
           ? [Number(query.day)]
           : [];
-  const days = wanted.length ? loc.days.filter((day) => wanted.includes(day)) : loc.days;
-  const next = days.length ? days.slice().sort((a, b) => ((a - today + 7) % 7) - ((b - today + 7) % 7))[0] : null;
+  const openDays = wanted.length ? days.filter((day) => wanted.includes(day)) : days;
+  const next = openDays.length ? openDays.slice().sort((a, b) => ((a - today + 7) % 7) - ((b - today + 7) % 7))[0] : null;
   const dateLabel =
     next == null
       ? "Check market dates"
@@ -148,13 +161,14 @@ export function listingWhen(item: ShopProduct, query: ProductsShopQuery, now = n
         : next === (today + 1) % 7
           ? "Tomorrow"
           : WEEKDAYS[next] ?? "Check market dates";
-  return {
-    marketName: loc.name,
-    marketSlug: loc.slug,
-    stall: loc.stall ?? "",
-    dateLabel,
-    unknown: next == null,
-  };
+  return { dateLabel, unknown: next == null };
+}
+
+export function shopDayLabel(day: string) {
+  if (day === "today") return "Today";
+  if (day === "weekend") return "This weekend";
+  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  return names[Number(day)] ?? "Market day";
 }
 
 export function holidaySeason(now = new Date()) {
@@ -170,8 +184,15 @@ export function dietTags(tags: string[]) {
   return tags.map((tag) => dietLabel(tag));
 }
 
-export function resultSummary(total: number | null, loaded: number, shown: number) {
+export function resultSummary(total: number | null, loaded: number, shown: number, exact = true) {
   const noun = (count: number) => (count === 1 ? "product" : "products");
+  if (total != null && !exact) {
+    const label = `${total.toLocaleString("en-CA")}+`;
+    return {
+      title: `${label} ${noun(total)}`,
+      detail: `Showing ${Math.min(shown, total)} of ${label}.`,
+    };
+  }
   if (total != null) {
     return {
       title: `${total.toLocaleString("en-CA")} ${noun(total)}`,

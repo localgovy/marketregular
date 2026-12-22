@@ -181,6 +181,43 @@ export function shopHref(query: ProductsShopQuery) {
   return encoded ? `/products?${encoded}` : "/products";
 }
 
+const SHOP_URL_KEYS = [
+  "q",
+  "aisle",
+  "category",
+  "market",
+  "day",
+  "open",
+  "openToday",
+  "pickup",
+  "sold",
+  "price",
+  "diet",
+  "hasPrice",
+  "hasPhoto",
+  "kind",
+  "sort",
+  "page",
+] as const;
+
+/**
+ * Canonical /products URL. Drops values the page ignores and keeps every
+ * filter, sort, page, and overlay the shop applies. Null when the request
+ * already matches.
+ */
+export function canonicalShopPath(params: URLSearchParams) {
+  const shop = parseShopQuery(params);
+  const encoded = encodeShopQuery(shop);
+  const next = encoded ? `/products?${encoded}` : "/products";
+  const current = new URLSearchParams();
+  for (const key of SHOP_URL_KEYS) {
+    const value = params.get(key)?.trim() ?? "";
+    if (value) current.set(key, value);
+  }
+  const currentPath = current.toString() ? `/products?${current.toString()}` : "/products";
+  return next === currentPath ? null : next;
+}
+
 export function patchShopQuery(query: ProductsShopQuery, patch: Partial<ProductsShopQuery>): ProductsShopQuery {
   return { ...query, ...patch };
 }

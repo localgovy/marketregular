@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const constraints = "supabase/migrations/20261015190000_taxonomy_upgrade.sql";
 const migration = "supabase/migrations/20261016195249_rose_keeps_flower_meaning.sql";
 const giftsMigration = "supabase/migrations/20261018154000_gifts_and_sets_product_category.sql";
-const listMigration = "supabase/migrations/20261222034500_list_products.sql";
+const listMigration = "supabase/migrations/20261222160000_list_products_season_and_next.sql";
 
 const MARKET = "55555555-5555-4555-8555-555555555555";
 const VENDOR = "44444444-4444-4444-8444-444444444444";
@@ -145,7 +145,7 @@ type ListRow = {
   dietary: string[];
   can_buy: boolean;
   total_count: number;
-  markets: Array<{ stall: string | null }>;
+  markets: Array<{ stall: string | null; days?: number[] }>;
 };
 
 async function database() {
@@ -154,6 +154,10 @@ async function database() {
   await db.query("insert into public.markets (id, slug, name) values ($1, 'saturday-market', 'Saturday market')", [MARKET]);
   await db.query("insert into public.vendors (id, slug, name) values ($1, 'river-farm', 'River farm'), ($2, 'hill-soap', 'Hill soap')", [VENDOR, OTHER]);
   await db.query("insert into public.market_vendors (market_id, vendor_id, days, stall) values ($1, $2, '{6}', '12'), ($1, $3, '{0}', '4')", [MARKET, VENDOR, OTHER]);
+  await db.query(
+    "insert into public.market_schedules (market_id, weekday, closes_at) values ($1, 6, '23:59'), ($1, 0, '23:59')",
+    [MARKET],
+  );
   await db.query(
     `insert into public.vendor_menus (id, vendor_id, name, description, product_category, product_slug, price_cents, dietary, contains_alcohol) values
       ($1, $5, 'Wildflower honey', 'Raw jar', 'honey', 'honey', 1200, '{organic}', false),
@@ -207,6 +211,9 @@ test("list_products stays closed to anon and keeps search_products in place", ()
   assert.doesNotMatch(sql, /drop function if exists public\.search_products/);
   assert.match(sql, /statement_timeout to '8s'/);
   assert.match(sql, /least\(greatest\(coalesce\(off, 0\), 0\), 160\)/);
+  assert.match(sql, /sort_key = 'next'/);
+  assert.match(sql, /in_season_today/);
+  assert.match(sql, /closes_at/);
 });
 
 test("a category browse returns every matching listing and the total", async () => {
@@ -238,6 +245,20 @@ test("weekend browse and name sort stay inside the page cap", async () => {
   assert.equal(weekend[0]?.total_count, 4);
   const named = await list(db, { category: "honey", sort: "low" });
   assert.equal(named[0]?.item_name, "Wildflower honey");
+});
+
+test("next-open sort prefers the sooner market day", async () => {
+  const db = await database();
+  const rows = await list(db, { sort: "next" });
+  assert.ok(rows.length >= 2);
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Toronto", weekday: "short" }).format(new Date()),
+  );
+  const waits = rows.map((row) => {
+    const days = row.markets.flatMap((market) => market.days ?? []);
+    return days.length ? Math.min(...days.map((day) => (day - weekday + 7) % 7)) : 7;
+  });
+  for (let i = 1; i < waits.length; i += 1) assert.ok(waits[i]! >= waits[i - 1]!, `${waits[i - 1]} then ${waits[i]}`);
 });
 
 test("a text search still finds a honey listing", async () => {

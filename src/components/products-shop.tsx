@@ -27,8 +27,10 @@ import { SITE_NAME } from "@/lib/constants";
 import { openSignInSlip } from "@/lib/signin-slip";
 import { stashPendingSave } from "@/lib/pending-save";
 import { documentHasAuthCookie } from "@/lib/supabase/auth-cookie";
-import { toggleProduct } from "@/lib/saves";
+import { getSaves, restoreSaves, toggleProduct, type Saves } from "@/lib/saves";
 import { persistProductSave } from "@/app/actions/saves";
+import { isMarketOpen } from "@/lib/schedule";
+import { useNow } from "@/lib/use-now";
 import { productDetailJson } from "@/lib/product-saves";
 import {
   holidaySeason,
@@ -42,6 +44,7 @@ import {
   clearShopFilters,
   emptyShopQuery,
   encodeShopQuery,
+  isCachedCategoryQuery,
   isShopBrowse,
   parseShopQuery,
   patchShopQuery,
@@ -76,32 +79,52 @@ function overlayOpenedHere() {
   return Boolean(state && typeof state === "object" && OVERLAY_MARK in state && state[OVERLAY_MARK]);
 }
 
+function copySaves(): Saves {
+  const current = getSaves();
+  return {
+    markets: [...current.markets],
+    vendors: [...current.vendors],
+    blogs: [...current.blogs],
+    listings: current.listings.map((row) => ({ ...row })),
+    products: current.products.map((row) => ({ ...row })),
+  };
+}
+
+function resultKey(query: ProductsShopQuery) {
+  return encodeShopQuery(patchShopQuery(query, { open: "", page: 1 }));
+}
+
 export function ProductsShop({
   initialQuery,
   initialItems,
   initialTotal,
+  initialTotalExact = true,
   categories,
   markets,
   rails,
   census,
   guides,
+  renderedAt,
   rateLimited = false,
   unavailable = false,
 }: {
   initialQuery: ProductsShopQuery;
   initialItems: ShopProduct[];
   initialTotal: number;
+  initialTotalExact?: boolean;
   categories: ShopCategoryCount[];
   markets: ShopMarketTile[];
   rails: { weekend: ShopProduct[]; gifts: ShopProduct[]; handmade: ShopProduct[] };
   census: DirectoryCensus;
   guides: Array<{ slug: string; term: string }>;
+  renderedAt: number;
   rateLimited?: boolean;
   unavailable?: boolean;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [items, setItems] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
+  const [totalExact, setTotalExact] = useState(initialTotalExact);
   const [busy, setBusy] = useState(false);
   const [limitNote, setLimitNote] = useState(rateLimited ? "Too many searches from this connection right now. Try again in a few minutes." : "");
   const [failed, setFailed] = useState(unavailable);
@@ -109,29 +132,90 @@ export function ProductsShop({
   const [notice, setNotice] = useState("");
   const saves = useSaves();
   const savedIds = useMemo(() => new Set((saves.products ?? []).map((row) => row.slug)), [saves.products]);
-  const cache = useRef(new Map<string, { items: ShopProduct[]; total: number }>());
+  const cache = useRef(new Map<string, { items: ShopProduct[]; total: number; totalExact: boolean }>());
   const focusIndex = useRef<number | null>(null);
+  const requestId = useRef(0);
+  const cachedFirstPage = useRef(isCachedCategoryQuery(initialQuery));
+  const nowMs = useNow(renderedAt);
 
   useEffect(() => {
-    cache.current.set(encodeShopQuery(patchShopQuery(initialQuery, { open: "", page: 1 })), {
+    cache.current.set(resultKey(initialQuery), {
       items: initialItems,
       total: initialTotal,
+      totalExact: initialTotalExact,
     });
-  }, [initialItems, initialQuery, initialTotal]);
+  }, [initialItems, initialQuery, initialTotal, initialTotalExact]);
+
+  async function syncFromUrl(next: ProductsShopQuery) {
+    setQuery(next);
+    if (!isShopBrowse(next)) return;
+    const id = ++requestId.current;
+    const key = resultKey(next);
+    const hit = cache.current.get(key);
+    if (hit && next.page === 1) {
+      setItems(hit.items);
+      setTotal(hit.total);
+      setTotalExact(hit.totalExact);
+      setFailed(false);
+      setLimitNote("");
+      return;
+    }
+    setBusy(true);
+    try {
+      let loaded = hit?.items ?? [];
+      let loadedTotal = hit?.total ?? 0;
+      let exact = hit?.totalExact ?? true;
+      if (!hit || loaded.length < Math.min(loadedTotal || PRODUCT_PAGE, PRODUCT_PAGE)) {
+        const first = await listShopProducts({ query: next, offset: 0 });
+        if (id !== requestId.current) return;
+        if (first.rateLimited) {
+          setLimitNote("Too many searches from this connection right now. The listings already shown are still here. Try again in a few minutes.");
+          return;
+        }
+        if (first.timedOut) {
+          setFailed(true);
+          return;
+        }
+        loaded = first.items;
+        loadedTotal = first.total;
+        exact = first.totalExact;
+      }
+      while (loaded.length < Math.min(loadedTotal, PRODUCT_PAGE * next.page) && loaded.length < 200) {
+        const more = await listShopProducts({ query: next, offset: loaded.length });
+        if (id !== requestId.current) return;
+        if (more.rateLimited || more.timedOut || more.items.length === 0) break;
+        loaded = [...loaded, ...more.items.filter((item) => !loaded.some((row) => row.id === item.id))];
+        loadedTotal = more.total;
+        exact = more.totalExact;
+      }
+      setItems(loaded);
+      setTotal(loadedTotal);
+      setTotalExact(exact);
+      setFailed(false);
+      setLimitNote("");
+      cache.current.set(key, { items: loaded, total: loadedTotal, totalExact: exact });
+    } catch {
+      if (id === requestId.current) setFailed(true);
+    } finally {
+      if (id === requestId.current) setBusy(false);
+    }
+  }
 
   useEffect(() => {
+    const next = parseShopQuery(new URLSearchParams(window.location.search));
+    const same =
+      resultKey(next) === resultKey(initialQuery) &&
+      next.page === initialQuery.page &&
+      next.open === initialQuery.open;
+    const shortPage = next.page > 1 && initialItems.length < Math.min(initialTotal, PRODUCT_PAGE * next.page);
+    if (!same || shortPage) void syncFromUrl(next);
     function onPop() {
-      const next = parseShopQuery(new URLSearchParams(window.location.search));
-      setQuery(next);
-      const key = encodeShopQuery(patchShopQuery(next, { open: "", page: 1 }));
-      const hit = cache.current.get(key);
-      if (hit && next.page === 1) {
-        setItems(hit.items);
-        setTotal(hit.total);
-      }
+      void syncFromUrl(parseShopQuery(new URLSearchParams(window.location.search)));
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+    // First load restores the address bar. Later changes go through apply and Back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -157,45 +241,92 @@ export function ProductsShop({
   }
 
   async function load(next: ProductsShopQuery, append = false) {
-    const key = encodeShopQuery(patchShopQuery(next, { open: "", page: 1 }));
+    const id = ++requestId.current;
+    const key = resultKey(next);
     if (!append && next.page === 1) {
       const hit = cache.current.get(key);
       if (hit && hit.items.length >= Math.min(hit.total, PRODUCT_PAGE)) {
         setItems(hit.items);
         setTotal(hit.total);
+        setTotalExact(hit.totalExact);
         setFailed(false);
+        setLimitNote("");
         return;
       }
     }
     setBusy(true);
     try {
+      if (append && cachedFirstPage.current) {
+        const first = await listShopProducts({ query: next, offset: 0 });
+        if (id !== requestId.current) return;
+        if (first.rateLimited) {
+          setLimitNote("Too many searches from this connection right now. The listings already shown are still here. Try again in a few minutes.");
+          return;
+        }
+        if (first.timedOut) {
+          setLimitNote("More listings could not be loaded. The listings already shown are still here.");
+          return;
+        }
+        const second = await listShopProducts({ query: next, offset: PRODUCT_PAGE });
+        if (id !== requestId.current) return;
+        if (second.rateLimited || second.timedOut) {
+          setLimitNote(second.rateLimited
+            ? "Too many searches from this connection right now. The listings already shown are still here. Try again in a few minutes."
+            : "More listings could not be loaded. The listings already shown are still here.");
+          return;
+        }
+        const merged = [...items];
+        for (const item of [...first.items, ...second.items]) {
+          if (!merged.some((row) => row.id === item.id)) merged.push(item);
+        }
+        setItems(merged);
+        setTotal(second.total || first.total);
+        setTotalExact(true);
+        setFailed(false);
+        setLimitNote("");
+        cachedFirstPage.current = false;
+        cache.current.set(key, { items: merged, total: second.total || first.total, totalExact: true });
+        return;
+      }
       const result = await listShopProducts({ query: next, offset: append ? items.length : 0 });
+      if (id !== requestId.current) return;
       if (result.rateLimited) {
         setLimitNote("Too many searches from this connection right now. The listings already shown are still here. Try again in a few minutes.");
         return;
       }
       if (result.timedOut) {
+        if (append && items.length) {
+          setLimitNote("More listings could not be loaded. The listings already shown are still here.");
+          return;
+        }
         setFailed(true);
         return;
       }
       const merged = append ? [...items, ...result.items.filter((item) => !items.some((row) => row.id === item.id))] : result.items;
       setItems(merged);
       setTotal(result.total);
+      setTotalExact(result.totalExact);
       setFailed(false);
       setLimitNote("");
-      if (!append) cache.current.set(key, { items: merged, total: result.total });
+      if (!append) {
+        cachedFirstPage.current = isCachedCategoryQuery(next);
+        cache.current.set(key, { items: merged, total: result.total, totalExact: result.totalExact });
+      }
     } catch {
-      setFailed(true);
+      if (id !== requestId.current) return;
+      if (append && items.length) setLimitNote("More listings could not be loaded. The listings already shown are still here.");
+      else setFailed(true);
     } finally {
-      setBusy(false);
+      if (id === requestId.current) setBusy(false);
     }
   }
 
   function apply(next: ProductsShopQuery, scroll = false) {
-    const clean = patchShopQuery(next, { open: "", page: next.page || 1 });
+    const overlay = next.open === "filters" || next.open === "sort" ? next.open : "";
+    const clean = patchShopQuery(next, { open: overlay, page: next.page || 1 });
     go(clean, { scroll });
     if (!isShopBrowse(clean)) return;
-    void load(clean);
+    void load(patchShopQuery(clean, { open: "" }));
   }
 
   function openQuick(item: ShopProduct) {
@@ -220,15 +351,27 @@ export function ProductsShop({
       return;
     }
     const nextSaved = !savedIds.has(product.slug);
+    const before = copySaves();
     toggleProduct(product);
-    void persistProductSave(productDetailJson(product), nextSaved);
-    setNotice(nextSaved ? "Saved to your list." : "Removed from your list.");
+    void persistProductSave(productDetailJson(product), nextSaved)
+      .then((canonical) => {
+        if (!canonical) {
+          restoreSaves(before);
+          setNotice("Could not update your saved list.");
+          return;
+        }
+        setNotice(nextSaved ? "Saved to your list." : "Removed from your list.");
+      })
+      .catch(() => {
+        restoreSaves(before);
+        setNotice("Could not update your saved list.");
+      });
   }
 
   const quickId = query.open.startsWith("quick:") ? query.open.slice(6) : "";
   const quickItem = items.find((item) => item.id === quickId) ?? rails.weekend.find((item) => item.id === quickId) ?? rails.gifts.find((item) => item.id === quickId) ?? rails.handmade.find((item) => item.id === quickId) ?? null;
   const shown = items.slice(0, PRODUCT_PAGE * query.page);
-  const summary = resultSummary(total, items.length, shown.length);
+  const summary = resultSummary(total, items.length, shown.length, totalExact);
   const category = query.aisle ? categories.find((item) => item.id === query.aisle) ?? null : null;
 
   return (
@@ -241,6 +384,7 @@ export function ProductsShop({
           census={census}
           guides={guides}
           savedIds={savedIds}
+          nowMs={nowMs}
           onSearch={(q) => apply(patchShopQuery(emptyShopQuery(), { q }), true)}
           onQuick={openQuick}
           onSave={saveItem}
@@ -259,6 +403,9 @@ export function ProductsShop({
           filtersOpen={filtersOpen}
           savedIds={savedIds}
           total={total}
+          totalExact={totalExact}
+          nowMs={nowMs}
+          rateLimited={Boolean(limitNote) && items.length === 0}
           onApply={(next) => apply(next)}
           onSearch={(q) => apply(patchShopQuery(query, { q, page: 1 }), true)}
           onSort={(sort: ShopSort) => apply(patchShopQuery(query, { sort, page: 1 }))}
@@ -279,6 +426,7 @@ export function ProductsShop({
       <QuickView
         item={quickItem}
         query={query}
+        nowMs={nowMs}
         saved={quickItem ? savedIds.has(savedProductFromShop(quickItem)?.slug ?? "") : false}
         onClose={closeOverlay}
         onSave={saveItem}
@@ -288,7 +436,7 @@ export function ProductsShop({
         open={query.open === "filters"}
         categories={categories}
         markets={markets}
-        onApply={(next) => apply(patchShopQuery(next, { open: "" }))}
+        onApply={(next) => apply(patchShopQuery(next, { open: "filters" }))}
         onClose={closeOverlay}
       />
       <SortSheet
@@ -332,6 +480,7 @@ function Landing({
   census,
   guides,
   savedIds,
+  nowMs,
   onSearch,
   onQuick,
   onSave,
@@ -342,12 +491,20 @@ function Landing({
   census: DirectoryCensus;
   guides: Array<{ slug: string; term: string }>;
   savedIds: ReadonlySet<string>;
+  nowMs: number;
   onSearch: (q: string) => void;
   onQuick: (item: ShopProduct) => void;
   onSave: (item: ShopProduct) => void;
 }) {
   const tiles = FEATURED.flatMap((id) => categories.filter((category) => category.id === id));
   const query = emptyShopQuery();
+  const now = new Date(nowMs);
+  const marketTiles = markets
+    .map((market) => ({
+      ...market,
+      openToday: isMarketOpen(market.schedules, market.province, now),
+    }))
+    .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
   return (
     <>
       <section className="grid gap-4">
@@ -357,11 +514,11 @@ function Landing({
         </p>
         <SearchBox query="" onSearch={onSearch} />
       </section>
-      <Rail title="At the markets this weekend" items={rails.weekend} query={query} savedIds={savedIds} onQuick={onQuick} onSave={onSave} href="/products?day=weekend" />
-      {holidaySeason() ? (
-        <Rail title="Holiday gifts from market stalls" items={rails.gifts} query={query} savedIds={savedIds} onQuick={onQuick} onSave={onSave} href="/products?aisle=gifts-and-sets" />
+      <Rail title="At the markets this weekend" items={rails.weekend} query={query} savedIds={savedIds} nowMs={nowMs} onQuick={onQuick} onSave={onSave} href="/products?day=weekend" />
+      {holidaySeason(now) ? (
+        <Rail title="Holiday gifts from market stalls" items={rails.gifts} query={query} savedIds={savedIds} nowMs={nowMs} onQuick={onQuick} onSave={onSave} href="/products?aisle=gifts-and-sets" />
       ) : null}
-      <Rail title="Handmade finds" items={rails.handmade} query={query} savedIds={savedIds} onQuick={onQuick} onSave={onSave} href="/products?aisle=candles-and-crafts" />
+      <Rail title="Handmade finds" items={rails.handmade} query={query} savedIds={savedIds} nowMs={nowMs} onQuick={onQuick} onSave={onSave} href="/products?aisle=candles-and-crafts" />
       <section className="mt-9">
         <h2>Shop by category</h2>
         <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -390,7 +547,7 @@ function Landing({
       <section className="mt-9">
         <h2>Shop by market</h2>
         <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {markets.slice(0, 8).map((market) => (
+          {marketTiles.slice(0, 8).map((market) => (
             <li key={market.slug}>
               <Link href={`/markets/${market.slug}`} prefetch={false} className="flex h-full gap-3 bg-card p-3 ring-1 ring-border hover:ring-primary">
                 <StallEmblem src={market.logo} name={market.name} kind="market" size="lg" tone="paper" />
@@ -443,6 +600,7 @@ function Rail({
   query,
   savedIds,
   href,
+  nowMs,
   onQuick,
   onSave,
 }: {
@@ -451,6 +609,7 @@ function Rail({
   query: ProductsShopQuery;
   savedIds: ReadonlySet<string>;
   href: string;
+  nowMs: number;
   onQuick: (item: ShopProduct) => void;
   onSave: (item: ShopProduct) => void;
 }) {
@@ -468,7 +627,7 @@ function Rail({
         {items.map((item, index) => (
           <li key={item.id} className="min-w-0 snap-start">
             <ul>
-              <ProductGrid items={[item]} query={query} savedIds={savedIds} eagerCount={index < 2 ? 1 : 0} columns="four" onQuick={onQuick} onSave={onSave} />
+              <ProductGrid items={[item]} query={query} savedIds={savedIds} nowMs={nowMs} eagerCount={index < 2 ? 1 : 0} columns="four" onQuick={onQuick} onSave={onSave} />
             </ul>
           </li>
         ))}
@@ -490,6 +649,9 @@ function Results({
   filtersOpen,
   savedIds,
   total,
+  totalExact,
+  nowMs,
+  rateLimited,
   onApply,
   onSearch,
   onSort,
@@ -512,6 +674,9 @@ function Results({
   filtersOpen: boolean;
   savedIds: ReadonlySet<string>;
   total: number;
+  totalExact: boolean;
+  nowMs: number;
+  rateLimited: boolean;
   onApply: (next: ProductsShopQuery) => void;
   onSearch: (q: string) => void;
   onSort: (sort: ShopSort) => void;
@@ -559,7 +724,7 @@ function Results({
                 <h2>Search is temporarily unavailable</h2>
                 <p className="mt-2 text-base text-muted-foreground">Try again in a moment. You can still browse categories.</p>
               </div>
-            ) : items.length === 0 && !busy ? (
+            ) : items.length === 0 && !busy && !rateLimited ? (
               <div className="bg-card p-6 ring-1 ring-border">
                 <h2>{query.pickup ? "No online pickup items yet" : "No products match these filters"}</h2>
                 <p className="mt-2 text-base text-muted-foreground">
@@ -573,8 +738,8 @@ function Results({
               </div>
             ) : (
               <>
-                <ProductGrid items={items} query={query} savedIds={savedIds} columns={filtersOpen ? "results" : "four"} onQuick={onQuick} onSave={onSave} />
-                {items.length < total && items.length < 200 ? (
+                <ProductGrid items={items} query={query} savedIds={savedIds} nowMs={nowMs} columns={filtersOpen ? "results" : "four"} onQuick={onQuick} onSave={onSave} />
+                {(totalExact ? items.length < total : items.length >= PRODUCT_PAGE && items.length % PRODUCT_PAGE === 0) && items.length < 200 ? (
                   <div className="mt-6 flex justify-center">
                     <button type="button" className={shopChipClass} onClick={onShowMore} disabled={busy}>
                       <ChipFace>

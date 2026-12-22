@@ -17,7 +17,7 @@ import { recordProductSearch } from "@/lib/record-product-search";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import { parseCatalogueSort, type CatalogueSort } from "@/lib/product-browse-href";
 import { canonicalProductPath, liveFindPages, parseAisle } from "@/lib/product-catalogue";
-import { categoryName, holidaySeason, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
+import { categoryName, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
 import {
   isCachedCategoryQuery,
   isShopBrowse,
@@ -112,6 +112,8 @@ async function marketTiles(): Promise<ShopMarketTile[]> {
         logo: listingMarkSrc(market.logo_url),
         hours: "",
         openToday,
+        province: market.province,
+        schedules: clock?.schedules ?? [],
       };
     })
     .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
@@ -128,7 +130,11 @@ export async function ProductsScreen({
 }) {
   const shop = query
     ? parseShopQuery(paramsFromRecord(query))
-    : parseShopQuery(new URLSearchParams(aisle ? `aisle=${aisle}${sort === "name" ? "&sort=name" : ""}` : ""));
+    : parseShopQuery(
+        new URLSearchParams(
+          [aisle ? `aisle=${encodeURIComponent(aisle)}` : "", sort === "name" ? "sort=name" : ""].filter(Boolean).join("&"),
+        ),
+      );
 
   const knownMarkets = shop.market ? await listMarkets() : [];
   if (shop.market && !knownMarkets.some((item) => item.slug === shop.market)) {
@@ -144,12 +150,13 @@ export async function ProductsScreen({
 
   let items = [] as Awaited<ReturnType<typeof listProducts>>["items"];
   let total = 0;
+  let totalExact = true;
   let rateLimited = false;
   let unavailable = false;
   const searchOutcome = { timedOut: false };
 
   const browsing = isShopBrowse(shop);
-  const cachedCategory = isCachedCategoryQuery(shop) || (!query && aisle);
+  const cachedCategory = isCachedCategoryQuery(shop) || (!query && Boolean(aisle) && shop.sort === (sort === "name" ? "name" : "match") && !shop.q);
 
   if (!browsing && !cachedCategory) {
     const rails = await loadLandingRails();
@@ -160,9 +167,10 @@ export async function ProductsScreen({
         initialTotal={0}
         categories={categories}
         markets={markets}
-        rails={holidaySeason() ? rails : { ...rails, gifts: [] }}
+        rails={rails}
         census={hub.census}
         guides={guides}
+        renderedAt={hub.renderedAt}
       />
     );
   }
@@ -180,6 +188,7 @@ export async function ProductsScreen({
         const listed = await listProducts(shop, 0);
         items = listed.items;
         total = listed.total;
+        totalExact = listed.totalExact;
         searchOutcome.timedOut = listed.timedOut;
         unavailable = listed.timedOut;
       }
@@ -209,11 +218,13 @@ export async function ProductsScreen({
       initialQuery={shop}
       initialItems={items}
       initialTotal={total}
+      initialTotalExact={totalExact}
       categories={categories}
       markets={markets}
       rails={rails}
       census={hub.census}
       guides={guides}
+      renderedAt={hub.renderedAt}
       rateLimited={rateLimited}
       unavailable={unavailable}
     />

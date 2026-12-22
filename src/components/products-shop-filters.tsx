@@ -16,7 +16,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { categoryName, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
+import { categoryName, shopDayLabel, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
 import {
   SHOP_DAYS,
   SHOP_DIETS,
@@ -45,15 +45,17 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
 function Option({
   checked,
   label,
+  name,
   onSelect,
 }: {
   checked: boolean;
   label: string;
+  name: string;
   onSelect: () => void;
 }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-2 py-1 text-sm lg:min-h-9">
-      <input type="radio" checked={checked} onChange={onSelect} className="size-4 shrink-0 accent-primary" />
+      <input type="radio" name={name} checked={checked} onChange={onSelect} className="size-4 shrink-0 accent-primary" />
       <span className="min-w-0 flex-1">{label}</span>
     </label>
   );
@@ -113,16 +115,19 @@ function FilterFields({
         <Option
           checked={!query.pickup && !query.sold}
           label="All listings"
+          name="shop-availability"
           onSelect={() => onApply(patchShopQuery(query, { pickup: false, sold: false, page: 1 }))}
         />
         <Option
           checked={query.pickup}
           label="Pickup available"
+          name="shop-availability"
           onSelect={() => onApply(patchShopQuery(query, { pickup: true, sold: false, page: 1 }))}
         />
         <Option
           checked={query.sold}
           label="Sold at the stall"
+          name="shop-availability"
           onSelect={() => onApply(patchShopQuery(query, { pickup: false, sold: true, page: 1 }))}
         />
       </FilterGroup>
@@ -164,6 +169,7 @@ function FilterFields({
         <Option
           checked={!query.market}
           label="All markets"
+          name="shop-market"
           onSelect={() => onApply(patchShopQuery(query, { market: "", page: 1 }))}
         />
         {marketList.map((market) => (
@@ -171,6 +177,7 @@ function FilterFields({
             key={market.slug}
             checked={query.market === market.slug}
             label={market.name}
+            name="shop-market"
             onSelect={() => onApply(patchShopQuery(query, { market: market.slug, page: 1 }))}
           />
         ))}
@@ -180,6 +187,7 @@ function FilterFields({
           <Option
             checked={!query.aisle}
             label="All categories"
+            name="shop-category"
             onSelect={() => onApply(patchShopQuery(query, { aisle: "", page: 1 }))}
           />
           {categories.map((category) => (
@@ -187,6 +195,7 @@ function FilterFields({
               key={category.id}
               checked={query.aisle === category.id}
               label={category.name}
+              name="shop-category"
               onSelect={() => onApply(patchShopQuery(query, { aisle: category.id, page: 1 }))}
             />
           ))}
@@ -298,7 +307,7 @@ export function ActiveFilterChips({
   if (query.day) {
     chips.push({
       key: "day",
-      label: query.day === "today" ? "Today" : query.day === "weekend" ? "This weekend" : `Day ${query.day}`,
+      label: shopDayLabel(query.day),
       remove: () => onApply(patchShopQuery(query, { day: "", page: 1 })),
     });
   }
