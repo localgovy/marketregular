@@ -66,6 +66,7 @@ export function SheetAdjustments({
   return (
     <div className="grid gap-3">
       {range ? <p className="text-base">{sheetSummary(picture.using, range)}</p> : null}
+      {range ? <p className="text-sm text-muted-foreground">Changing the columns clears the prices you chose.</p> : null}
       {picture.leftOut.length ? <p className="text-sm text-muted-foreground">{leftOutSentence(picture.leftOut)}</p> : null}
       {picture.unused.length ? <p className="text-sm text-muted-foreground">{unusedSentence(picture.unused.map((column) => column.label))}</p> : null}
       {notice ? <p className="text-base">{notice}</p> : null}
@@ -163,6 +164,7 @@ function RangeFields({
   onRange: (range: TableRange) => void;
 }) {
   const [draft, setDraft] = useState({ header: "", first: "", last: "", firstCol: "", lastCol: "" });
+  const [rangeError, setRangeError] = useState<string | null>(null);
   const values = range
     ? {
         header: String(range.headerRow + 1),
@@ -175,14 +177,27 @@ function RangeFields({
 
   function commit(next: typeof values) {
     const headerRow = Number(next.header) - 1;
-    if (!Number.isInteger(headerRow) || headerRow < 0 || headerRow >= gridLength - 1) return;
+    if (!Number.isInteger(headerRow) || headerRow < 0 || headerRow >= gridLength - 1) {
+      setRangeError("Enter a row number from this sheet.");
+      return;
+    }
     const firstRow = next.first ? Number(next.first) - 1 : headerRow + 1;
     const lastRow = next.last ? Number(next.last) - 1 : gridLength - 1;
     const firstColumn = next.firstCol ? Number(next.firstCol) - 1 : 0;
     const lastColumn = next.lastCol ? Number(next.lastCol) - 1 : width - 1;
-    if (!Number.isInteger(firstRow) || firstRow <= headerRow || firstRow > lastRow || lastRow >= gridLength) return;
-    if (!Number.isInteger(lastRow) || !Number.isInteger(firstColumn) || !Number.isInteger(lastColumn)) return;
-    if (firstColumn < 0 || lastColumn < firstColumn || lastColumn >= width) return;
+    if (!Number.isInteger(firstRow) || firstRow <= headerRow || firstRow > lastRow || lastRow >= gridLength) {
+      setRangeError("Enter a row number from this sheet.");
+      return;
+    }
+    if (!Number.isInteger(lastRow) || !Number.isInteger(firstColumn) || !Number.isInteger(lastColumn)) {
+      setRangeError("Enter a row number from this sheet.");
+      return;
+    }
+    if (firstColumn < 0 || lastColumn < firstColumn || lastColumn >= width) {
+      setRangeError("Enter a row number from this sheet.");
+      return;
+    }
+    setRangeError(null);
     onRange({ headerRow, firstRow, lastRow, firstColumn, lastColumn });
   }
 
@@ -200,6 +215,8 @@ function RangeFields({
   }
 
   return (
+    <div className="grid gap-3">
+      {rangeError ? <p role="alert" className="text-base">{rangeError}</p> : null}
     <div className="grid gap-3 sm:grid-cols-3">
       {(
         [
@@ -220,6 +237,7 @@ function RangeFields({
           />
         </label>
       ))}
+    </div>
     </div>
   );
 }

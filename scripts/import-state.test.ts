@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { columnPicture, inferMarketPurpose, inferPriceLocale } from "../src/lib/imports/present.ts";
 import { suggestRange } from "../src/lib/imports/regions.ts";
-import { emptyDesk, reviewDesk, selectedPriceItems, withGrid } from "../src/lib/imports/state.ts";
+import { emptyDesk, reviewDesk, selectedPriceItems, withGrid, withLocale, withMoneyUnit } from "../src/lib/imports/state.ts";
 import { cedarGrid, cedarMarket, honeyGrid, honeyVendor, HONEY_SMALL_ID } from "./fixtures/imports.ts";
 
 test("Cedar requires confirmation and Honey stays two unselected prices", () => {
@@ -94,4 +94,28 @@ test("dollar prices read as English and comma prices read as French", () => {
     inferPriceLocale(plain, { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 0 }, 0),
     null,
   );
+});
+
+test("changing locale or money unit clears chosen prices", () => {
+  const vendor = withGrid(emptyDesk(honeyVendor()), honeyGrid);
+  vendor.locale = "en-CA";
+  vendor.selections = { 1: HONEY_SMALL_ID };
+  vendor.confirmedRows = [1];
+  const nextLocale = withLocale(vendor, "fr-CA");
+  assert.equal(nextLocale.locale, "fr-CA");
+  assert.deepEqual(nextLocale.selections, {});
+  assert.deepEqual(nextLocale.confirmedRows, []);
+
+  const centsDesk = withGrid(emptyDesk(honeyVendor()), [
+    ["Product name", "Retail price CAD"],
+    ["Honey 250 g", "750"],
+  ]);
+  centsDesk.locale = "en-CA";
+  centsDesk.moneyUnit = "dollars";
+  centsDesk.selections = { 1: HONEY_SMALL_ID };
+  centsDesk.confirmedRows = [1];
+  const nextUnit = withMoneyUnit(centsDesk, "cents");
+  assert.equal(nextUnit.moneyUnit, "cents");
+  assert.deepEqual(nextUnit.selections, {});
+  assert.deepEqual(nextUnit.confirmedRows, []);
 });

@@ -39,7 +39,19 @@ export function emptyDesk(snapshot: ImportSnapshot): ImportDesk {
   };
 }
 
-export function withGrid(desk: ImportDesk, grid: CellGrid, sourceWarning: string | null = null): ImportDesk {
+export function clearDeskChoices(desk: ImportDesk): ImportDesk {
+  return { ...desk, selections: {}, confirmedRows: [] };
+}
+
+export function withLocale(desk: ImportDesk, locale: "en-CA" | "fr-CA" | null): ImportDesk {
+  return { ...clearDeskChoices(desk), locale };
+}
+
+export function withMoneyUnit(desk: ImportDesk, moneyUnit: MoneyUnit | null): ImportDesk {
+  return { ...clearDeskChoices(desk), moneyUnit };
+}
+
+export function withGrid(desk: ImportDesk, grid: CellGrid, sourceWarning: string | null = null, cells?: CellMeta[][]): ImportDesk {
   const presented = presentGrid(grid);
   return {
     ...desk,

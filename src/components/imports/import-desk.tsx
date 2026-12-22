@@ -102,6 +102,10 @@ export function ImportDesk({
   const [phase, setPhase] = useState<"paste" | "result">("paste");
   const [paste, setPaste] = useState("");
   const [grid, setGrid] = useState<CellGrid>([]);
+  const [cells, setCells] = useState<CellMeta[][] | undefined>(undefined);
+  const [sheets, setSheets] = useState<SheetInfo[]>([]);
+  const [sheetIndex, setSheetIndex] = useState<number | null>(null);
+  const [xlsxBuffer, setXlsxBuffer] = useState<ArrayBuffer | null>(null);
   const [range, setRange] = useState<TableRange | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [purposeChoice, setPurposeChoice] = useState<ImportPurpose | "auto">("auto");
@@ -242,22 +246,53 @@ export function ImportDesk({
     }
     const presented = presentGrid(result.grid);
     setGrid(presented.grid);
+    setCells(result.cells);
+    setSheets(result.sheets ?? []);
+    setSheetIndex(result.sheets?.find((sheet) => !sheet.hidden)?.index ?? null);
     setNote(result.note);
-    setRange(presented.suggestion.ok ? presented.suggestion.range : null);
+    setRange(result.needsSheetChoice ? null : presented.suggestion.ok ? presented.suggestion.range : null);
     setOverrides({});
     setSelections({});
     setMoneyUnit(null);
     setConfirmedRows([]);
     setPurposeChoice("auto");
     setLocaleChoice("auto");
-    setMessage(presented.suggestion.ok ? null : presented.suggestion.abstain);
+    setMessage(result.needsSheetChoice ? "This file has more than one sheet. Choose the sheet to check." : presented.suggestion.ok ? null : presented.suggestion.abstain);
     setPhase("result");
+  }
+
+  async function chooseSheet(index: number) {
+    if (!xlsxBuffer) return;
+    readRef.current?.abort();
+    const controller = new AbortController();
+    readRef.current = controller;
+    setReading(true);
+    const result = await readXlsx(xlsxBuffer.slice(0), controller.signal, index);
+    if (controller.signal.aborted) return;
+    setReading(false);
+    if (!result.ok) {
+      setSourceError(result.error);
+      return;
+    }
+    const presented = presentGrid(result.grid);
+    setSheetIndex(index);
+    setGrid(presented.grid);
+    setCells(result.cells);
+    setNote(result.note);
+    setRange(presented.suggestion.ok ? presented.suggestion.range : null);
+    setOverrides({});
+    setSelections({});
+    setMoneyUnit(null);
+    setConfirmedRows([]);
+    setServerCheck(null);
+    setMessage(presented.suggestion.ok ? null : presented.suggestion.abstain);
   }
 
   function updateOverrides(next: ColumnOverrides) {
     setOverrides(next);
     setSelections({});
     setConfirmedRows([]);
+    setServerCheck(null);
   }
 
   function updateRange(next: TableRange) {
@@ -266,11 +301,21 @@ export function ImportDesk({
     setSelections({});
     setMoneyUnit(null);
     setConfirmedRows([]);
+    setServerCheck(null);
   }
 
   function chooseMoneyUnit(next: MoneyUnit) {
     setMoneyUnit(next);
+    setSelections({});
     setConfirmedRows([]);
+    setServerCheck(null);
+  }
+
+  function chooseLocale(next: "en-CA" | "fr-CA") {
+    setLocaleChoice(next);
+    setSelections({});
+    setConfirmedRows([]);
+    setServerCheck(null);
   }
 
   function finishSaved({ items, changed, replay }: SaveReceipt, body: PriceRequest) {
@@ -394,11 +439,41 @@ export function ImportDesk({
           <button type="button" className={importQuiet + " w-fit"} onClick={() => {
             setServerCheck(null);
             setPaste("");
+            setGrid([]);
+            setCells(undefined);
+            setSheets([]);
+            setSheetIndex(null);
+            setXlsxBuffer(null);
+            setRange(null);
+            setOverrides({});
+            setSelections({});
+            setMoneyUnit(null);
+            setConfirmedRows([]);
+            setNote(null);
+            setMessage(null);
+            setReceipt(null);
             setPhase("paste");
           }}>
             Paste again
           </button>
-          <SheetPreview grid={grid} range={range} />
+          {sheets.filter((sheet) => !sheet.hidden).length > 1 ? (
+            <fieldset className="grid gap-2">
+              <legend className="text-base font-medium">Which sheet should we check?</legend>
+              {sheets.filter((sheet) => !sheet.hidden).map((sheet) => (
+                <label key={sheet.index} className="flex items-center gap-2 text-base">
+                  <input
+                    type="radio"
+                    name="import-sheet"
+                    checked={sheetIndex === sheet.index && range != null}
+                    onChange={() => void chooseSheet(sheet.index)}
+                  />
+                  {sheet.name}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+          {range ? <SheetPreview grid={grid} range={range} /> : null}
+          {range || sheets.filter((sheet) => !sheet.hidden).length <= 1 ? (
           <SheetAdjustments
             kind={snapshot.kind === "vendor" ? "menu" : "roster"}
             noun={snapshot.kind === "market" ? "vendors" : "items"}
@@ -410,15 +485,16 @@ export function ImportDesk({
             onRange={updateRange}
             onOverrides={updateOverrides}
           />
-          {snapshot.kind === "market" ? (
+          ) : message ? <p className="text-base">{message}</p> : null}
+          {range && snapshot.kind === "market" ? (
             <fieldset className="grid gap-2">
               <legend className="text-base font-medium">Is this everyone who applied, or the people who are coming?</legend>
               <label className="flex items-center gap-2 text-base">
-                <input type="radio" name="import-purpose" checked={purpose === "applications"} onChange={() => { setPurposeChoice("applications"); setSelections({}); }} />
+                <input type="radio" name="import-purpose" checked={purpose === "applications"} onChange={() => { setPurposeChoice("applications"); setSelections({}); setConfirmedRows([]); setServerCheck(null); }} />
                 Everyone who applied
               </label>
               <label className="flex items-center gap-2 text-base">
-                <input type="radio" name="import-purpose" checked={purpose === "confirmed-roster"} onChange={() => { setPurposeChoice("confirmed-roster"); setSelections({}); }} />
+                <input type="radio" name="import-purpose" checked={purpose === "confirmed-roster"} onChange={() => { setPurposeChoice("confirmed-roster"); setSelections({}); setConfirmedRows([]); setServerCheck(null); }} />
                 The people who are coming
               </label>
             </fieldset>
@@ -429,7 +505,7 @@ export function ImportDesk({
               <button
                 type="button"
                 className={importQuiet}
-                onClick={() => setLocaleChoice(locale === "en-CA" ? "fr-CA" : "en-CA")}
+                onClick={() => chooseLocale(locale === "en-CA" ? "fr-CA" : "en-CA")}
               >
                 {locale === "en-CA" ? "Use French amounts" : "Use English amounts"}
               </button>
@@ -439,11 +515,11 @@ export function ImportDesk({
             <fieldset className="grid gap-2">
               <legend className="text-base font-medium">How are the prices written?</legend>
               <label className="flex items-center gap-2 text-base">
-                <input type="radio" name="import-locale" checked={localeChoice === "en-CA"} onChange={() => setLocaleChoice("en-CA")} />
+                <input type="radio" name="import-locale" checked={localeChoice === "en-CA"} onChange={() => chooseLocale("en-CA")} />
                 English amounts, such as $7.50
               </label>
               <label className="flex items-center gap-2 text-base">
-                <input type="radio" name="import-locale" checked={localeChoice === "fr-CA"} onChange={() => setLocaleChoice("fr-CA")} />
+                <input type="radio" name="import-locale" checked={localeChoice === "fr-CA"} onChange={() => chooseLocale("fr-CA")} />
                 French amounts, such as 7,50 $
               </label>
             </fieldset>
@@ -471,7 +547,7 @@ export function ImportDesk({
               </button>
             </p>
           ) : null}
-          {review ? (
+          {range && review ? (
             <ReviewStep
               snapshot={snapshot}
               review={review}
@@ -524,6 +600,14 @@ export function ImportDesk({
               Those rows share one item.
             </p>
           ) : null}
+          {ready > 80 ? (
+            <p role="alert" className="text-base">
+              Choose 80 prices or fewer.
+            </p>
+          ) : null}
+          {attempt?.uncertain ? (
+            <p className="text-base">If you close this window before the save is confirmed, check the prices in Menu.</p>
+          ) : null}
           {message && range && message !== "Those rows share one item." ? (
             <p role="alert" className="text-base">
               {message}
@@ -540,7 +624,7 @@ export function ImportDesk({
               <button
                 type="button"
                 className={importPrimary}
-                disabled={pending || (!attempt?.uncertain && (ready === 0 || duplicateSelection))}
+                disabled={pending || (!attempt?.uncertain && (ready === 0 || ready > 80 || duplicateSelection))}
                 onClick={() => void apply()}
               >
                 {pending

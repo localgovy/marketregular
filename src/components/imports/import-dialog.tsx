@@ -70,7 +70,7 @@ export function ImportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent finalFocus={returnFocus} className="flex h-[min(44rem,calc(100vh-2rem))] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-0 sm:max-w-5xl">
+      <DialogContent finalFocus={returnFocus} closeClassName="size-11" className="flex h-[min(44rem,calc(100dvh-2rem))] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-0 sm:max-w-5xl">
         <DialogHeader className="px-4 pt-4 pr-12">
           <DialogTitle className="font-heading text-2xl leading-tight">{title}</DialogTitle>
           <DialogDescription className="text-base text-muted-foreground">{description}</DialogDescription>

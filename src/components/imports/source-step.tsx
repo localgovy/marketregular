@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { importPrimary, importSecondary } from "@/components/imports/chrome";
+import { columnLabel } from "@/lib/imports/normalize";
 import type { CellGrid, TableRange } from "@/lib/imports/regions";
 
 export function SourceStep({
@@ -97,23 +98,30 @@ export function SheetPreview({ grid, range }: { grid: CellGrid; range: TableRang
   return (
     <div className="grid gap-2">
       <div className="overflow-x-auto border border-border bg-card">
-        {rows.map((row, offset) => {
-          const cells: string[] = [];
-          for (let column = firstColumn; column <= lastColumn; column += 1) cells.push(row[column] ?? "");
-          return (
-            <div
-              key={start + offset}
-              className="grid w-max min-w-full grid-flow-col auto-cols-[minmax(8rem,16rem)] gap-3 border-b border-border px-3 py-2 text-base last:border-b-0"
-            >
-              <span className="text-muted-foreground">{start + offset + 1}</span>
-              {cells.map((value, columnIndex) => (
-                <span key={columnIndex} className="whitespace-pre-wrap break-words">
-                  {value || " "}
-                </span>
+        <table className="w-max min-w-full text-left text-base">
+          <thead>
+            <tr>
+              <th scope="col" className="px-3 py-2 font-medium text-muted-foreground">Row</th>
+              {Array.from({ length: lastColumn - firstColumn + 1 }, (_, offset) => (
+                <th key={offset} scope="col" className="px-3 py-2 font-medium">
+                  {columnLabel(firstColumn + offset)}
+                </th>
               ))}
-            </div>
-          );
-        })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, offset) => (
+              <tr key={start + offset} className="border-t border-border">
+                <th scope="row" className="px-3 py-2 font-medium text-muted-foreground">{start + offset + 1}</th>
+                {Array.from({ length: lastColumn - firstColumn + 1 }, (_, columnOffset) => (
+                  <td key={columnOffset} className="max-w-64 px-3 py-2 whitespace-pre-wrap break-words">
+                    {row[firstColumn + columnOffset] || " "}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
       {hidden ? <p className="text-sm text-muted-foreground">Showing the first rows.</p> : null}
     </div>

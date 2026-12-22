@@ -86,6 +86,7 @@ export function ReviewStep({
   const visible = visibleRows.slice(safePage * PAGE, safePage * PAGE + PAGE);
   const batch = suggestedPriceBatch(review.rows);
   const batchCount = Object.keys(batch).length;
+  const readyCount = review.rows.filter((row) => row.includeInBatch || row.state === "ready").length;
   const taken = new Set(review.rows.flatMap((row) => (row.selectedRecordId ? [row.selectedRecordId] : [])));
   const suggestionCounts = new Map<string, number>();
   for (const row of review.rows) {
@@ -106,6 +107,11 @@ export function ReviewStep({
         </p>
       ))}
       {review.abstain ? <p className="text-base">{review.abstain}</p> : null}
+      <p className="text-base" aria-live="polite">
+        {snapshot.kind === "vendor"
+          ? `${readyCount} ${readyCount === 1 ? "price" : "prices"} can be updated. ${counts.needs} ${counts.needs === 1 ? "row needs" : "rows need"} a look. ${counts.out} ${counts.out === 1 ? "row was" : "rows were"} left out.`
+          : `${counts.needs} ${counts.needs === 1 ? "row needs" : "rows need"} a look. ${counts.out} ${counts.out === 1 ? "row was" : "rows were"} left out.`}
+      </p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Row groups">
         {(Object.keys(BAND_LABEL) as Band[]).filter((band) => counts[band] > 0).map((band) => (
           <button
@@ -122,8 +128,13 @@ export function ReviewStep({
       </div>
       {snapshot.kind === "vendor" && batchCount >= 2 ? (
         <div className="grid gap-2">
-          <button type="button" className={importSecondary + " w-fit"} onClick={() => setConfirmBatch((open) => !open)}>
-            Use the suggested items
+          <button
+            type="button"
+            className={importSecondary + " w-fit"}
+            aria-expanded={confirmBatch}
+            onClick={() => setConfirmBatch((open) => !open)}
+          >
+            Use {batchCount} suggested {batchCount === 1 ? "price" : "prices"}
           </button>
           {confirmBatch ? (
             <div className="grid gap-2">
@@ -190,6 +201,7 @@ export function ReviewStep({
             <button
               type="button"
               className={importQuiet + " w-fit"}
+              aria-expanded={openCells === row.sourceRow}
               onClick={() => setOpenCells(openCells === row.sourceRow ? null : row.sourceRow)}
             >
               {openCells === row.sourceRow ? "Hide cells" : "Show cells"}
@@ -285,6 +297,7 @@ function VendorRow({
           Sheet says {sheetName}. Menu item is {named.name}.
         </p>
       ) : null}
+      {row.matchReason ? <p className="text-base">{row.matchReason}</p> : null}
       {row.publicEffect ? <p className="text-base">{row.publicEffect}</p> : null}
       {showPrice && named ? (
         <p className="text-base">
@@ -309,19 +322,20 @@ function VendorRow({
       ) : (
         <p className="text-base">{row.reason}</p>
       )}
+      {showPrice && (row.needsPriceConfirm || row.needsFormulaConfirm) ? <p className="text-base">{row.reason}</p> : null}
       {shared && named && !selected ? <p className="text-base">Pick one item for this price.</p> : null}
-      {named && !selected && !shared && row.state === "review" && !row.needsPriceConfirm ? (
+      {named && !selected && !shared && row.state === "review" && !row.needsPriceConfirm && !row.needsFormulaConfirm ? (
         <button type="button" className={importSecondary + " w-fit"} onClick={() => onSelect(row.sourceRow, named.id)}>
           Use {named.name}
         </button>
       ) : null}
-      {named && row.needsPriceConfirm && row.state !== "held" && row.state !== "excluded" ? (
+      {named && (row.needsPriceConfirm || row.needsFormulaConfirm) && row.state !== "held" && row.state !== "excluded" ? (
         <button type="button" className={importSecondary + " w-fit"} onClick={() => onConfirm(row.sourceRow, named.id)}>
-          Confirm this price
+          {row.needsFormulaConfirm ? "Confirm this formula result" : "Confirm this price"}
         </button>
       ) : null}
       {canChoose && choices.length > 0 && row.state !== "held" && row.state !== "excluded" ? (
-        <button type="button" className={importQuiet + " w-fit"} onClick={() => onPick(!picking)}>
+        <button type="button" className={importQuiet + " w-fit"} aria-expanded={picking} onClick={() => onPick(!picking)}>
           {picking ? "Hide the menu" : named ? "A different item" : "Choose a menu item"}
         </button>
       ) : null}

@@ -93,7 +93,7 @@ export function sheetSummary(using: readonly string[], range: TableRange) {
   const rows =
     range.firstRow === range.lastRow
       ? `Row ${range.firstRow + 1}.`
-      : `Rows ${range.firstRow + 1}–${range.lastRow + 1}.`;
+      : `Rows ${range.firstRow + 1} to ${range.lastRow + 1}.`;
   if (!using.length) return `The columns need a look. ${rows}`;
   return `Using ${joinAnd(using)}. ${rows}`;
 }
