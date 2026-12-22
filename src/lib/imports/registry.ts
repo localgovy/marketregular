@@ -54,7 +54,7 @@ export const DESTINATIONS: Record<ImportKind, Record<string, readonly string[]>>
     section: ["menu section", "section", "category", "categorie"],
     description: ["item description", "product description"],
     season: ["season"],
-    variantHint: ["variation name", "size", "format", "variant", "variation", "pack size", "weight"],
+    variantHint: ["variation name", "size", "format", "taille", "variant", "variation", "pack size", "weight", "option1 value", "option 1 value"],
     sourceKey: ["sku", "item code"],
     retail: [
       "retail price cad",
@@ -99,7 +99,11 @@ export const SOFT_HEADER = /\b(?:notes|address|adresse|owner|hst|tax|registratio
 export const HEADER_CANDIDATES = [
   "price",
   "prix",
+  "cad",
+  "unit price",
+  "prix unitaire",
   "name",
+  "nom",
   "owner",
   "description",
   "option1 value",

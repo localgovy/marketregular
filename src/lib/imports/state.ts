@@ -110,7 +110,7 @@ export function suggestedPriceBatch(rows: readonly ReviewRow[]) {
   const taken = new Set(rows.flatMap((row) => (row.selectedRecordId ? [row.selectedRecordId] : [])));
   const suggestionCounts = new Map<string, number>();
   for (const row of rows) {
-    if (!row.suggestedRecordId || row.selectedRecordId || !row.includeInBatch) continue;
+    if (!row.suggestedRecordId || row.selectedRecordId) continue;
     suggestionCounts.set(row.suggestedRecordId, (suggestionCounts.get(row.suggestedRecordId) ?? 0) + 1);
   }
   const batch: Record<number, string> = {};

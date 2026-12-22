@@ -33,7 +33,7 @@ test("the 39 companion checks stay conservative", () => {
   );
   check(
     map("roster", ["Preferred Dates", "Emergency Phone", "Insurance", "Paid", "Contact", "Name"]),
-    ["skip", "skip", "skip", "skip", "skip", "unmapped"],
+    ["skip", "skip", "skip", "skip", "skip", "match-only/vendorCandidate"],
     "application columns",
   );
   check(
@@ -102,18 +102,18 @@ test("safe labels bind and the locked near misses stay unbound", () => {
   const menu = classify("menu", ["Category", "Variant", "Selling price", "Price", "Name", "Description"]);
   assert.deepEqual(
     menu.map((column) => column.field ?? column.action),
-    ["section", "variantHint", "retail", "unmapped", "unmapped", "unmapped"],
+    ["section", "variantHint", "retail", "unmapped", "item", "unmapped"],
   );
   assert.equal(menu[3]?.hint, "retail");
-  assert.equal(menu[4]?.hint, "item");
+  assert.equal(menu[4]?.field, "item");
   assert.equal(menu[5]?.hint, "description");
   assert.equal(classify("roster", ["Farm name"])[0]?.field, "vendorCandidate");
   assert.equal(classify("roster", ["Vendor"])[0]?.field, "vendorCandidate");
   const roster = classify("roster", ["Market day", "Stall number", "Name", "Owner"]);
   assert.deepEqual(
     roster.map((column) => column.field ?? column.action),
-    ["days", "stall", "unmapped", "skip"],
+    ["days", "stall", "vendorCandidate", "skip"],
   );
-  assert.equal(roster[2]?.hint, "vendorCandidate");
+  assert.equal(roster[2]?.field, "vendorCandidate");
   assert.equal(roster[3]?.hint, "vendorCandidate");
 });

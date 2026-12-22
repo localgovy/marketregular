@@ -114,6 +114,50 @@ export const applicationsSheet = {
   ] satisfies ExpectedRow[],
 };
 
+export const plainMenuSheet = {
+  label: "Plain Name and Price columns",
+  raw: ["Name,Price", "Honey 250 g,$7.50", "Honey 500 g,$12.00"].join("\n"),
+  menu: [
+    item("plain-250", "Honey 250 g", 700),
+    item("plain-500", "Honey 500 g", 1100),
+  ],
+  expected: [
+    [2, "match", "plain-250"],
+    [3, "match", "plain-500"],
+  ] satisfies ExpectedRow[],
+};
+
+export const frenchPlainMenuSheet = {
+  label: "Plain Nom and Prix columns",
+  raw: ["Nom,Prix", "Miel 250 g,\"7,50 $\"", "Miel 500 g,\"12,00 $\""].join("\n"),
+  menu: [
+    item("miel-250", "Miel 250 g", 700),
+    item("miel-500", "Miel 500 g", 1100),
+  ],
+  expected: [
+    [2, "match", "miel-250"],
+    [3, "match", "miel-500"],
+  ] satisfies ExpectedRow[],
+};
+
+export const shopifyMenuSheet = {
+  label: "Shopify variants with a blank continuation title",
+  raw: [
+    "Handle,Title,Option1 Value,Option2 Value,Variant Price",
+    "honey,Honey,Wildflower,250 g,$7.50",
+    "honey,,Wildflower,500 g,$12.00",
+  ].join("\n"),
+  menu: [
+    item("honey-250", "Honey 250 g", 700),
+    item("honey-500", "Honey 500 g", 1100),
+    item("wildflower", "Honey Wildflower", 900),
+  ],
+  expected: [
+    [2, "match", "honey-250"],
+    [3, "match", "honey-500"],
+  ] satisfies ExpectedRow[],
+};
+
 export const abstentionSheets = [
   {
     label: "Market menu and vendor roster side by side",

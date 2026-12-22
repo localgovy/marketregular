@@ -91,7 +91,8 @@ test("misleading, duplicate, one-off, and unresolved status rows are not prices 
     locale: "en-CA",
     menu: honeyVendor().menu,
   });
-  assert.equal(misleading.rows[0]?.priceCents, null);
+  assert.equal(misleading.rows[0]?.priceCents, 750);
+  assert.equal(misleading.rows[0]?.itemName, null);
   assert.notEqual(misleading.rows[0]?.state, "ready");
 
   const duplicate = reviewGrid({
@@ -479,9 +480,22 @@ test("whole-number prices, large swings, and loose names are not a bulk update",
     locale: "en-CA",
     menu: [{ ...honeyVendor().menu[0]!, name: "Honey" }],
   });
-  assert.equal(loose.rows[0]?.looseMatch, true);
-  assert.equal(loose.rows[0]?.includeInBatch, false);
-  assert.equal(Object.keys(suggestedPriceBatch(loose.rows)).length, 0);
+  assert.equal(loose.rows[0]?.suggestedRecordId, null);
+  assert.equal(loose.rows[0]?.looseMatch, false);
+
+  const andName = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey and Jam", "$7.50"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [{ ...honeyVendor().menu[0]!, name: "Honey Jam" }],
+  });
+  assert.equal(andName.rows[0]?.looseMatch, true);
+  assert.equal(andName.rows[0]?.includeInBatch, false);
+  assert.equal(Object.keys(suggestedPriceBatch(andName.rows)).length, 0);
 
   const nine = reviewGrid({
     purpose: "menu",
@@ -522,6 +536,168 @@ test("a lookalike status header does not become a final roster", () => {
   });
   assert.equal(review.rows[0]?.state, "held");
   assert.doesNotMatch(review.rows[0]?.reason ?? "", /Already on this market/);
+});
+
+test("non-Latin names stay distinct, and a Shopify size does not pick the wrong jar", () => {
+  const pork = {
+    ...honeyVendor().menu[0]!,
+    id: HONEY_SMALL_ID,
+    name: "Dumplings (豬肉)",
+    priceCents: 1200,
+  };
+  const beef = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Dumplings (牛肉)", "15.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [pork],
+  });
+  assert.equal(beef.rows[0]?.suggestedRecordId, null);
+  assert.notEqual(beef.rows[0]?.state, "ready");
+
+  const sized = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Title", "Option1 Value", "Variant Price"],
+      ["Honey", "250 g", "$7.00"],
+      ["Honey", "Default Title", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 2, firstColumn: 0, lastColumn: 2 },
+    locale: "en-CA",
+    menu: honeyVendor().menu,
+  });
+  assert.equal(sized.rows[0]?.suggestedRecordId, HONEY_SMALL_ID);
+  assert.equal(sized.rows[1]?.suggestedRecordId, null);
+
+  const honey = { ...honeyVendor().menu[0]!, name: "Honey", priceCents: 1200 };
+  const clash = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey", "$6.00"],
+      ["Honey", "$130.00"],
+      ["Honey 500 g", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 3, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [honey, honeyVendor().menu[1]!],
+  });
+  assert.equal(Object.keys(suggestedPriceBatch(clash.rows)).includes("1"), false);
+});
+
+test("sheet variants suggest the named item and do not borrow a neighbour", () => {
+  const salt = { ...honeyVendor().menu[0]!, id: HONEY_SMALL_ID, name: "Salt", priceCents: 400 };
+  const saltCo = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Salt Co", "$4.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [salt],
+  });
+  assert.equal(saltCo.rows[0]?.suggestedRecordId, null);
+
+  const flavour = { ...honeyVendor().menu[0]!, id: HONEY_SMALL_ID, name: "Honey Wildflower", priceCents: 900 };
+  const jar = { ...honeyVendor().menu[1]!, id: HONEY_LARGE_ID, name: "Honey 250 g", priceCents: 700 };
+  const shopify = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Title", "Option1 Name", "Option1 Value", "Option2 Name", "Option2 Value", "Variant Price"],
+      ["Honey", "Flavour", "Wildflower", "Size", "250 g", "$7.50"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 5 },
+    locale: "en-CA",
+    menu: [flavour, jar],
+  });
+  assert.equal(shopify.rows[0]?.suggestedRecordId, HONEY_LARGE_ID);
+  assert.equal(shopify.rows[0]?.size, "250 g");
+
+  const continued = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Handle", "Title", "Option1 Value", "Variant Price"],
+      ["honey", "Honey", "250 g", "$7.50"],
+      ["honey", "", "500 g", "$12.00"],
+      ["jam", "", "250 g", "$6.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 3, firstColumn: 0, lastColumn: 3 },
+    locale: "en-CA",
+    menu: [
+      { ...honeyVendor().menu[0]!, name: "Honey 250 g" },
+      { ...honeyVendor().menu[1]!, name: "Honey 500 g" },
+    ],
+  });
+  assert.equal(continued.rows[0]?.suggestedRecordId, HONEY_SMALL_ID);
+  assert.equal(continued.rows[1]?.suggestedRecordId, HONEY_LARGE_ID);
+  assert.equal(continued.rows[1]?.itemName, "Honey");
+  assert.equal(continued.rows[2]?.itemName, null);
+
+  const kilo = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Size", "Retail price CAD"],
+      ["Honey", "1 kg", "$18.00"],
+      ["Honey", "0.5 kg", "$10.00"],
+      ["Honey", "250 grams", "$7.50"],
+      ["Cider", "1 L", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 4, firstColumn: 0, lastColumn: 2 },
+    locale: "en-CA",
+    menu: [
+      { ...honeyVendor().menu[0]!, id: "kilo", name: "Honey 1000 g", priceCents: 1800 },
+      { ...honeyVendor().menu[0]!, id: "half", name: "Honey 500 g", priceCents: 1000 },
+      { ...honeyVendor().menu[0]!, id: "grams", name: "Honey 250 g", priceCents: 750 },
+      { ...honeyVendor().menu[0]!, id: "litre", name: "Cider 1000 ml", priceCents: 1200 },
+    ],
+  });
+  assert.deepEqual(kilo.rows.map((row) => row.suggestedRecordId), ["kilo", "half", "grams", "litre"]);
+
+  const frenchSize = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Nom du produit", "Taille", "Prix de vente"],
+      ["Miel", "250 g", "7,50 $"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 2 },
+    locale: "fr-CA",
+    menu: [{ ...honeyVendor().menu[0]!, name: "Miel 250 g", priceCents: 700 }],
+  });
+  assert.equal(frenchSize.rows[0]?.suggestedRecordId, HONEY_SMALL_ID);
+
+  const twins = reviewGrid({
+    purpose: "confirmed-roster",
+    grid: [
+      ["Business name", "Booth", "Confirmed weekdays"],
+      ["Twin Farm", "7", "Saturday"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 2 },
+    locale: null,
+    openDays: [6],
+    roster: [
+      { id: "twin-a", name: "Twin Farm", stall: "07", days: [6] },
+      { id: "twin-b", name: "Twin Farm", stall: "12", days: [6] },
+    ],
+  });
+  assert.equal(twins.rows[0]?.suggestedRecordId, "twin-a");
+
+  const whole = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Wildflower honey", "$8"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [{ ...honeyVendor().menu[0]!, name: "Wildflower honey", priceCents: 800 }],
+  });
+  assert.equal(whole.rows[0]?.suggestedRecordId, HONEY_SMALL_ID);
+  assert.equal(whole.rows[0]?.priceCents, null);
+  assert.match(whole.rows[0]?.reason ?? "", /dollars or cents/);
 });
 
 test("a total leaves the later products out and says so", () => {

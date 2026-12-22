@@ -30,7 +30,16 @@ const EXCLUDED = new Set<string>(EXCLUDED_STATUS);
 const HINTS: Record<string, (kind: ImportKind) => string | undefined> = {
   price: (kind) => (Object.hasOwn(DESTINATIONS[kind], "retail") ? "retail" : undefined),
   prix: (kind) => (Object.hasOwn(DESTINATIONS[kind], "retail") ? "retail" : undefined),
+  cad: (kind) => (Object.hasOwn(DESTINATIONS[kind], "retail") ? "retail" : undefined),
+  "unit price": (kind) => (Object.hasOwn(DESTINATIONS[kind], "retail") ? "retail" : undefined),
+  "prix unitaire": (kind) => (Object.hasOwn(DESTINATIONS[kind], "retail") ? "retail" : undefined),
   name: (kind) => {
+    if (kind === "menu") return "item";
+    if (kind === "roster" || kind === "stalls") return "vendorCandidate";
+    if (kind === "market" || kind === "vendor") return "name";
+    return undefined;
+  },
+  nom: (kind) => {
     if (kind === "menu") return "item";
     if (kind === "roster" || kind === "stalls") return "vendorCandidate";
     if (kind === "market" || kind === "vendor") return "name";
@@ -86,8 +95,7 @@ function resolveLabel(kind: ImportKind, header: string): Omit<ClassifiedColumn, 
 
 export function classify(kind: ImportKind, headers: readonly string[]): ClassifiedColumn[] {
   if (!Object.hasOwn(DESTINATIONS, kind)) throw new Error("Select a supported table type");
-  const result = headers.map((header, index) => ({ index, ...resolveLabel(kind, header) }));
-  return collapseCollisions(result);
+  return classifyColumns(kind, headers);
 }
 
 function collapseCollisions(result: ClassifiedColumn[], empty: ReadonlySet<number> = new Set()) {
@@ -149,7 +157,7 @@ function applyValueHints(kind: ImportKind, columns: ClassifiedColumn[], context?
   return columns.map((column) => {
     if (column.action !== "unmapped" || column.hint) return column;
     const samples = columnSamples(context, column.index);
-    if (!samples.length || samples.some((value) => SAMPLE_EMAIL.test(value) || SAMPLE_PHONE.test(value))) return column;
+    if (!samples.length || samples.some((value) => (value.includes("@") && SAMPLE_EMAIL.test(value)) || SAMPLE_PHONE.test(value))) return column;
     const money = samples.filter((value) => cad(value, "en-CA") != null || cad(value, "fr-CA") != null);
     if (money.length * 2 >= samples.length) return { ...column, hint: "retail" };
     return column;
@@ -179,7 +187,47 @@ export function classifyColumns(
     }
     return { index, ...resolveLabel(kind, header) };
   });
-  return collapseCollisions(applyValueHints(kind, result, context), emptyColumns(headers, context));
+  return collapseCollisions(bindUniqueCommonHeaders(kind, headers, applyValueHints(kind, result, context), context), emptyColumns(headers, context));
+}
+
+const COMMON_NAME = new Set(["name", "nom"]);
+const COMMON_PRICE = new Set(["price", "prix", "cad", "unit price", "prix unitaire"]);
+
+function priceLike(value: string) {
+  return cad(value, "en-CA") != null || cad(value, "fr-CA") != null || amountOmitsCents(value);
+}
+
+/** Bind Name or Price only when that column is the only candidate and no stronger header already took the field. */
+function bindUniqueCommonHeaders(
+  kind: ImportKind,
+  headers: readonly string[],
+  columns: ClassifiedColumn[],
+  context?: ColumnContext,
+) {
+  const next = columns.map((column) => ({ ...column }));
+  const taken = (field: string) => next.some((column) => column.field === field);
+  const nameField = kind === "menu" ? "item" : kind === "roster" || kind === "stalls" ? "vendorCandidate" : null;
+  if (nameField && !taken(nameField)) {
+    const hits = next.filter((column) => column.action === "unmapped" && COMMON_NAME.has(headerKey(headers[column.index] ?? "")));
+    if (hits.length === 1) {
+      hits[0]!.field = nameField;
+      hits[0]!.action = fieldAction(nameField);
+      delete hits[0]!.hint;
+    }
+  }
+  if (kind === "menu" && !taken("retail") && context?.grid) {
+    const hits = next.filter((column) => column.action === "unmapped" && COMMON_PRICE.has(headerKey(headers[column.index] ?? "")));
+    if (hits.length === 1) {
+      const samples = columnSamples(context, hits[0]!.index);
+      const money = samples.filter(priceLike);
+      if (samples.length && money.length * 2 >= samples.length) {
+        hits[0]!.field = "retail";
+        hits[0]!.action = fieldAction("retail");
+        delete hits[0]!.hint;
+      }
+    }
+  }
+  return next;
 }
 
 export function collisionMessages(headers: readonly string[], columns: readonly ClassifiedColumn[]) {
@@ -259,7 +307,7 @@ export function cad(raw: unknown, locale: "en-CA" | "fr-CA" = "en-CA") {
     if (!plain?.[1] || text.includes(",")) return null;
     return toCents(plain[1], plain[2] ?? "");
   }
-  text = text.replace(/\s*\$$/, "").trim();
+  text = text.replace(/^\$\s*/, "").replace(/\s*\$$/, "").trim();
   if (text.includes("$") || text.includes(".")) return null;
   const grouped = text.match(/^(\d{1,3}(?: \d{3})+)(?:,(\d{1,2}))?$/);
   if (grouped?.[1]) return toCents(grouped[1].replace(/ /g, ""), grouped[2] ?? "");

@@ -114,7 +114,8 @@ test("raw paste and CSV keep the held-out roster and price cases", () => {
     locale: "en-CA",
     menu: honeyVendor().menu,
   });
-  assert.equal(bare.rows[0]?.priceCents, null);
+  assert.equal(bare.rows[0]?.priceCents, 750);
+  assert.equal(bare.rows[0]?.itemName, null);
 
   const priceGrid = parsed(duplicatePriceGrid);
   const priceRange = suggestRange(priceGrid);
@@ -161,7 +162,7 @@ test("raw paste and CSV keep the held-out roster and price cases", () => {
 test("held-out exports count wrong matches, misses, held rows, and sheet abstentions separately", (t) => {
   const counts = { correctMatches: 0, wrongMatches: 0, missedMatches: 0, unmatchedRows: 0, ambiguousRows: 0, heldRows: 0, excludedRows: 0, abstainedSheets: 0 };
   const differences: string[] = [];
-  for (const sheet of [englishMenuSheet, frenchMenuSheet, applicationsSheet]) {
+  for (const sheet of [englishMenuSheet, frenchMenuSheet, applicationsSheet, shopifyMenuSheet, plainMenuSheet, frenchPlainMenuSheet]) {
     const parsed = parseDelimited(sheet.raw);
     if (!parsed.ok) assert.fail(`${sheet.label}: ${parsed.error}`);
     const { grid, suggestion } = presentGrid(parsed.grid);
@@ -203,7 +204,7 @@ test("held-out exports count wrong matches, misses, held rows, and sheet abstent
   }
   t.diagnostic(JSON.stringify(counts));
   assert.deepEqual(differences, []);
-  assert.deepEqual(counts, { correctMatches: 10, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 1, heldRows: 5, excludedRows: 2, abstainedSheets: 2 });
+  assert.deepEqual(counts, { correctMatches: 16, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 1, heldRows: 5, excludedRows: 2, abstainedSheets: 2 });
 });
 
 test("cancellation drops the parse and does not return cells", async () => {

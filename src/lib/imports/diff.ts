@@ -16,7 +16,7 @@ import {
   type ColumnOverrides,
   type RosterOrigin,
 } from "@/lib/imports/classify";
-import { cellRef, displayCell, foldLabel, matchKey } from "@/lib/imports/normalize";
+import { cellRef, displayCell, foldLabel, headerKey, looksLikeSize, matchKey, menuMatchKey, sizeKey, stallMatchKey } from "@/lib/imports/normalize";
 import { extremePriceChange, heldMenuIds, menuProtected, savedFold } from "@/lib/imports/prices";
 import { sensitiveCell } from "@/lib/imports/privacy";
 import { isTotalLabel, sameHeaderRow, type CellGrid, type TableRange } from "@/lib/imports/regions";
@@ -105,8 +105,8 @@ function pushCount(counts: Record<ReviewState, number>, state: ReviewState) {
 
 function looseMenuMatch(sheetName: string, menuName: string) {
   if (!sheetName.trim() || foldLabel(sheetName) === foldLabel(menuName)) return false;
-  const sheetKey = matchKey(sheetName);
-  return Boolean(sheetKey) && sheetKey === matchKey(menuName);
+  const sheetKey = menuMatchKey(sheetName);
+  return Boolean(sheetKey) && sheetKey === menuMatchKey(menuName);
 }
 
 function priceFlags(input: {
@@ -134,21 +134,22 @@ function confirmReason(current: number | null, next: number) {
 }
 
 function namedRecords<T extends { name: string }>(records: readonly T[], key: string) {
-  return records.filter((record) => matchKey(record.name) === key);
+  return records.filter((record) => menuMatchKey(record.name) === key);
 }
 
 function suggestionForMenu(records: readonly MenuSnapshotItem[], name: string, size: string | null) {
-  const nameKey = matchKey(name);
+  const nameKey = menuMatchKey(name);
   if (!nameKey) return null;
-  const sizeKey = size && !["each", "unit", "regular"].includes(matchKey(size)) ? matchKey(size) : "";
-  if (!sizeKey) {
+  const ignoredSize = size && ["each", "unit", "regular", "default title"].includes(menuMatchKey(size));
+  const packedSize = size && !ignoredSize ? sizeKey(size) : "";
+  if (!packedSize) {
     const hits = namedRecords(records, nameKey);
     return hits.length === 1 ? hits[0]! : null;
   }
-  const sizeInName = ` ${nameKey} `.includes(` ${sizeKey} `);
-  const combinedKey = matchKey(`${name} ${size ?? ""}`);
+  const sizeInName = ` ${nameKey} `.includes(` ${packedSize} `);
+  const combinedKey = menuMatchKey(`${name} ${size ?? ""}`);
   const hits = records.filter((record) => {
-    const key = matchKey(record.name);
+    const key = menuMatchKey(record.name);
     return key === combinedKey || (sizeInName && key === nameKey);
   });
   return hits.length === 1 ? hits[0]! : null;
@@ -160,8 +161,8 @@ function suggestionForRoster(records: readonly RosterSnapshotItem[], name: strin
   const hits = records.filter((record) => matchKey(record.name) === wanted);
   if (hits.length === 1) return hits[0]!;
   if (hits.length < 2 || !stall?.trim()) return null;
-  const stallKey = foldLabel(stall);
-  const stalls = hits.filter((record) => stallKey && foldLabel(record.stall ?? "") === stallKey);
+  const stallKey = stallMatchKey(stall);
+  const stalls = hits.filter((record) => stallKey && stallMatchKey(record.stall ?? "") === stallKey);
   return stalls.length === 1 ? stalls[0]! : null;
 }
 
@@ -350,6 +351,13 @@ export function reviewGrid(input: {
   const headings = sectionHeadings(input.grid, input.range, header, existingNames);
   const held = heldMenuIds(input.menu ?? []);
   const rows: ReviewRow[] = [];
+  const handleColumn = header.findIndex((label) => headerKey(label) === "handle");
+  const option2Column = header.findIndex((label) => {
+    const key = headerKey(label);
+    return key === "option2 value" || key === "option 2 value";
+  });
+  let lastHandle = "";
+  let lastTitle = "";
 
   for (let sourceRow = input.range.firstRow; sourceRow <= input.range.lastRow; sourceRow += 1) {
     const source = input.grid[sourceRow] ?? [];
@@ -411,6 +419,19 @@ export function reviewGrid(input: {
     const parsedDays = useMarks ? markedDays(input.grid, sourceRow, dayColumns, header) : daysRaw ? parseRecurringDays(daysRaw) : "unresolved";
     const weekdays = Array.isArray(parsedDays) ? parsedDays : null;
     const selected = input.selections?.get(sourceRow) ?? null;
+    const handle = handleColumn >= 0 ? cell(input.grid, sourceRow, handleColumn).trim() : "";
+    let itemName = values.get("item") ?? null;
+    if (!itemName && handle && handle === lastHandle && lastTitle) itemName = lastTitle;
+    if (itemName && handle) {
+      lastHandle = handle;
+      lastTitle = itemName;
+    } else if (handle && handle !== lastHandle) {
+      lastHandle = handle;
+      lastTitle = itemName ?? "";
+    }
+    let size = values.get("variantHint") ?? null;
+    const option2 = option2Column >= 0 ? cell(input.grid, sourceRow, option2Column).trim() : "";
+    if (option2 && looksLikeSize(option2) && (!size || !looksLikeSize(size))) size = option2;
     const row = buildRow({
       input,
       sourceRow,
@@ -425,8 +446,8 @@ export function reviewGrid(input: {
       weekdays,
       dayOutcome: parsedDays,
       stall: values.get("stall") ?? null,
-      itemName: values.get("item") ?? null,
-      size: values.get("variantHint") ?? null,
+      itemName,
+      size,
       sourceKey: values.get("sourceKey") ?? null,
       status: values.get("statusFilter") ?? "",
       selected,
@@ -553,9 +574,11 @@ function menuRow(
     return { ...base, priceCents: null, state: "held", reason: "Choose the price column before reading a price." };
   }
   if (args.unitBlocked) {
+    const suggestion = suggestionForMenu(menu, args.itemName ?? "", args.size);
     return {
       ...base,
       priceCents: null,
+      suggestedRecordId: suggestion?.id ?? null,
       includeInBatch: false,
       state: "review",
       reason: "Choose dollars or cents before updating this price.",
@@ -582,8 +605,8 @@ function menuRow(
     if (suggestion && args.held.has(suggestion.id)) {
       return { ...base, state: "held", reason: "Another item shares this name." };
     }
-    const nameKey = matchKey(args.itemName);
-    const hits = nameKey ? menu.filter((item) => matchKey(item.name) === nameKey) : [];
+    const nameKey = menuMatchKey(args.itemName);
+    const hits = nameKey ? menu.filter((item) => menuMatchKey(item.name) === nameKey) : [];
     if (!suggestion && hits.length > 0) {
       return { ...base, state: "review", reason: "Pick one item for this price." };
     }

@@ -9,6 +9,8 @@ test("Canadian cents are parsed as integers", () => {
   assert.equal(cad("0.29", "en-CA"), 29);
   assert.equal(cad("8.1", "en-CA"), 810);
   assert.equal(cad("7,5", "fr-CA"), 750);
+  assert.equal(cad("$8,00", "fr-CA"), 800);
+  assert.equal(cad("8,00 $", "fr-CA"), 800);
   assert.equal(cad("10000", "en-CA"), 1_000_000);
   assert.equal(cad("10000.00", "en-CA"), 1_000_000);
   assert.equal(cad("$0.00", "en-CA"), null);
@@ -115,6 +117,7 @@ test("privacy label words only affect headers; private value checks still apply 
   assert.equal(sensitiveCell("123-456-789", "description", "Notes"), "private-value");
   assert.equal(sensitiveCell("000246810", "sourceKey", "SKU"), null);
   assert.equal(sensitiveCell("4000000000006", "sourceKey", "SKU"), null);
+  assert.equal(sensitiveCell(`${"a".repeat(200)} honey`, "description", "Item description"), null);
 });
 
 test("specific headers bind, and Price, Name, and private headers do not", () => {
@@ -125,8 +128,8 @@ test("specific headers bind, and Price, Name, and private headers do not", () =>
   assert.equal(shopify.ok, true);
   const columns = classify("menu", ["Title", "Option1 Value", "Variant Price", "Price", "Name"]);
   assert.equal(columns[0]?.field, "item");
-  assert.equal(columns[1]?.action, "unmapped");
-  assert.equal(columns[1]?.hint, "variantHint");
+  assert.equal(columns[1]?.field, "variantHint");
+  assert.equal(columns[1]?.action, "match-only");
   assert.equal(columns[2]?.field, "retail");
   assert.equal(columns[3]?.field, undefined);
   assert.equal(columns[3]?.hint, "retail");
@@ -139,6 +142,28 @@ test("specific headers bind, and Price, Name, and private headers do not", () =>
   assert.equal(classify("vendor", ["Web address"])[0]?.field, "website");
   assert.equal(classify("menu", ["Price / Cost"])[0]?.action, "skip");
   assert.equal(classify("menu", ["Description"])[0]?.hint, "description");
+  assert.equal(classify("menu", ["Taille"])[0]?.field, "variantHint");
+  const plain = classifyColumns("menu", ["Name", "Price"], undefined, {
+    grid: [
+      ["Name", "Price"],
+      ["Honey", "$7.50"],
+      ["Jam", "$6.00"],
+    ],
+    firstRow: 1,
+    lastRow: 2,
+  });
+  assert.equal(plain[0]?.field, "item");
+  assert.equal(plain[1]?.field, "retail");
+  const twoPrices = classifyColumns("menu", ["Name", "Price", "Unit price"], undefined, {
+    grid: [
+      ["Name", "Price", "Unit price"],
+      ["Honey", "$7.50", "$7.50"],
+    ],
+    firstRow: 1,
+    lastRow: 1,
+  });
+  assert.equal(twoPrices[1]?.field, undefined);
+  assert.equal(twoPrices[2]?.field, undefined);
   assert.equal(classify("menu", ["Description"])[0]?.field, undefined);
   const cost = `c${"\u043e"}st`;
   assert.equal(classify("menu", [cost])[0]?.action, "skip");

@@ -37,7 +37,7 @@ export function sensitiveCell(value: string, field?: string, header?: string) {
   const digits = text.replace(/\D/g, "");
   const barcode = field === "sourceKey" && /^\d{12,14}$/.test(text.replace(/\s/g, ""));
   const card = !barcode && digits.length >= 13 && digits.length <= 19 && CARD.test(text) && luhn(digits);
-  if (EMAIL.test(text) || SECRET_WORD.test(text) || PHONE.test(text) || card || (header && sensitiveNineDigits(header, text))) {
+  if ((text.includes("@") && EMAIL.test(text)) || SECRET_WORD.test(text) || PHONE.test(text) || card || (header && sensitiveNineDigits(header, text))) {
     return "private-value" as const;
   }
   return null;
