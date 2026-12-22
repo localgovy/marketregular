@@ -126,7 +126,7 @@ export default function PrivacyPage() {
         </p>
         {importPreviewFlagOn() ? (
           <p className={body}>
-            Spreadsheet import, when it is turned on for your listing, reads a paste or CSV in your
+            Spreadsheet import, when it is turned on for your listing, reads a paste, CSV, or Excel file in your
             browser. The cells are not stored on our servers. Saving a price sends the vendor id,
             item id, price in cents, revision, a confirmation flag, and a request key for the rows
             you accept. A receipt keeps those item ids, a count, and the time for 14 days, then it

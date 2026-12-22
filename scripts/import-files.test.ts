@@ -383,6 +383,22 @@ test("a deflated xlsx keeps blank styled cells and currency formats in their col
   assert.equal(whole.grid[1]?.[1], "12");
 });
 
+test("an xlsx yes-or-no cell and a date cell are not read as prices", async () => {
+  const styles = `<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>`;
+  const parsed = await parseXlsx(priceBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Price</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" t="b"><v>1</v></c></row>
+      <row r="3"><c r="A3" t="inlineStr"><is><t>Jam</t></is></c><c r="B3" s="1"><v>44927</v></c></row>
+    </sheetData></worksheet>`,
+    styles,
+  ));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.grid[1]?.[1], "Yes");
+  assert.match(parsed.grid[2]?.[1] ?? "", /^\d{4}-\d{2}-\d{2}$/);
+});
+
 test("cancellation drops the parse and does not return cells", async () => {
   const controller = new AbortController();
   let seen = "";

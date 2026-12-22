@@ -14,6 +14,7 @@ const XLSX_NOTE =
 const EXPORT_CSV = "Export a CSV, or copy the cells.";
 
 const TWO_DECIMAL_BUILTINS = new Set([2, 4, 7, 8, 39, 40, 41, 42, 43, 44]);
+const DATE_BUILTINS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
 
 function fail(error: string): DelimitedResult {
   return { ok: false, error };
@@ -123,11 +124,19 @@ function firstSheetPath(workbook: string, rels: string) {
 function formatShowsCents(code: string) {
   const bare = code.replace(/"[^"]*"/g, "").replace(/\\./g, "").toLowerCase();
   if (bare.includes("%")) return false;
-  if (/(?:^|[^a-z])(?:yy|yyyy|dd|mmmm|mmm)/.test(bare)) return false;
+  if (formatIsDate(code)) return false;
   return /(?:0|#)\.00/.test(bare) || /\.00/.test(bare);
 }
 
-function styleShowsCents(stylesXml: string) {
+function formatIsDate(code: string) {
+  const bare = code.replace(/"[^"]*"/g, "").replace(/\\./g, "").toLowerCase();
+  if (bare.includes("%")) return false;
+  return /(?:yy|yyyy|dd|mmm|mmmm|hh|ss)/.test(bare) || /(?:^|[^a-z])m{1,2}(?:[^a-z]|$)/.test(bare);
+}
+
+type CellStyle = { cents: boolean; date: boolean };
+
+function styleKinds(stylesXml: string): CellStyle[] {
   const custom = new Map<number, string>();
   for (const match of stylesXml.matchAll(/<numFmt\b([^>]*)\/?>/g)) {
     const id = Number(match[1]?.match(/\bnumFmtId="(\d+)"/)?.[1]);
@@ -137,10 +146,17 @@ function styleShowsCents(stylesXml: string) {
   const block = stylesXml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? "";
   return [...block.matchAll(/<xf\b([^>]*)\/?>/g)].map((match) => {
     const id = Number(match[1]?.match(/\bnumFmtId="(\d+)"/)?.[1] ?? "0");
-    if (TWO_DECIMAL_BUILTINS.has(id)) return true;
-    const code = custom.get(id);
-    return Boolean(code && formatShowsCents(code));
+    const code = custom.get(id) ?? "";
+    const date = DATE_BUILTINS.has(id) || Boolean(code && formatIsDate(code));
+    const cents = !date && (TWO_DECIMAL_BUILTINS.has(id) || Boolean(code && formatShowsCents(code)));
+    return { cents, date };
   });
+}
+
+function excelDate(serial: number) {
+  if (!Number.isFinite(serial)) return "";
+  const utc = Date.UTC(1899, 11, 30) + Math.round(serial) * 86_400_000;
+  return new Date(utc).toISOString().slice(0, 10);
 }
 
 function displayNumber(raw: string, twoDecimals: boolean) {
@@ -153,18 +169,21 @@ function displayNumber(raw: string, twoDecimals: boolean) {
   return String(value);
 }
 
-function cellValue(cell: string, strings: string[], styles: boolean[]) {
+function cellValue(cell: string, strings: string[], styles: CellStyle[]) {
   const type = cell.match(/\bt="([^"]+)"/)?.[1] ?? "";
   const formula = /<f[\s>]/.test(cell);
   const raw = cell.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
   const inline = cell.match(/<is\b[^>]*>([\s\S]*?)<\/is>/)?.[1];
   if (type === "inlineStr" && inline) return { value: xmlText(inline), missingFormula: false };
   if (type === "s" && raw != null) return { value: strings[Number(raw)] ?? "", missingFormula: false };
+  if (type === "b" && raw != null) return { value: raw.trim() === "1" ? "Yes" : "No", missingFormula: false };
+  if (type === "d" && raw != null) return { value: xmlText(raw).slice(0, 10), missingFormula: false };
   if (raw != null) {
     const style = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "");
-    const twoDecimals = Number.isInteger(style) ? styles[style] === true : false;
+    const kind = Number.isInteger(style) ? styles[style] : undefined;
     const numeric = type === "" || type === "n";
-    return { value: numeric ? displayNumber(raw, twoDecimals) : xmlText(raw), missingFormula: false };
+    if (numeric && kind?.date) return { value: excelDate(Number(raw)), missingFormula: false };
+    return { value: numeric ? displayNumber(raw, kind?.cents === true) : xmlText(raw), missingFormula: false };
   }
   if (formula) return { value: "", missingFormula: true };
   return { value: "", missingFormula: false };
@@ -209,7 +228,7 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now()): Pr
     const stringsEntry = byName.get("xl/sharedStrings.xml");
     const strings = stringsEntry ? sharedStrings(new TextDecoder().decode(await readEntry(bytes, stringsEntry))) : [];
     const stylesEntry = byName.get("xl/styles.xml");
-    const styles = stylesEntry ? styleShowsCents(new TextDecoder().decode(await readEntry(bytes, stylesEntry))) : [];
+    const styles = stylesEntry ? styleKinds(new TextDecoder().decode(await readEntry(bytes, stylesEntry))) : [];
     const sheet = new TextDecoder().decode(await readEntry(bytes, sheetEntry));
     const grid: string[][] = [];
     let cells = 0;
