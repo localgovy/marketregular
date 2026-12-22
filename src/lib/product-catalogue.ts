@@ -132,15 +132,19 @@ export function canonicalProductPath(input: {
   if (input.openToday) params.set("open", "1");
   if (input.market) params.set("market", input.market);
   if (input.day != null) params.set("day", String(input.day));
-  if (!input.q && aisle) params.set("aisle", aisle);
-  if (!input.q && input.sortRaw === "name") params.set("sort", "name");
+  if (aisle) params.set("aisle", aisle);
+  if (input.sortRaw === "name") params.set("sort", "name");
   const query = params.toString();
   const path = query ? `/products?${query}` : "/products";
   const openDirty = input.openRaw !== "" && input.openRaw !== "1";
-  const dayDirty = input.dayRaw !== "" && input.day == null;
+  const dayDirty =
+    input.dayRaw !== "" &&
+    input.day == null &&
+    input.dayRaw !== "today" &&
+    input.dayRaw !== "weekend";
   const marketDirty = input.marketRaw !== "" && input.market === "";
   const browseDirty = !input.q && canonicalBrowsePath(input.aisleRaw, input.sortRaw) != null;
-  const searchDirty = Boolean(input.q && (input.aisleRaw || input.sortRaw));
+  const searchDirty = Boolean(input.q && input.sortRaw && input.sortRaw !== "name" && input.sortRaw !== "match" && input.sortRaw !== "next" && input.sortRaw !== "low" && input.sortRaw !== "high");
   if (!openDirty && !dayDirty && !marketDirty && !browseDirty && !searchDirty) return null;
   return path;
 }

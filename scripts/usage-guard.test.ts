@@ -308,6 +308,8 @@ test("bulk extraction surfaces stay closed and bounded", () => {
   assert.match(productsAction, /MAX_PRODUCT_SEARCH_OFFSET/);
   assert.match(productsAction, /tryAcquireSearchSlot\(\)/);
   assert.match(productsAction, /takeCatalogSlot\(\)/);
+  assert.match(productsAction, /listShopProducts/);
+  assert.match(productsAction, /MAX_PRODUCT_SEARCH_OFFSET/);
   assert.equal(productsAction.includes("4_000"), false);
 
   const productsScreen = readFileSync(

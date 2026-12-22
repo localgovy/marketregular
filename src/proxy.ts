@@ -32,9 +32,25 @@ function templatedParams(searchParams: URLSearchParams) {
 
 function dayParam(value: string) {
   if (!value) return null;
+  if (value === "today" || value === "weekend") return value;
   const day = Number(value);
   if (!Number.isInteger(day) || day < 0 || day > 6) return null;
   return day;
+}
+
+const SHOP_FILTER_KEYS = ["pickup", "sold", "price", "diet", "hasPrice", "hasPhoto", "kind", "category", "page"] as const;
+
+function shopFilterPresent(searchParams: URLSearchParams) {
+  return SHOP_FILTER_KEYS.some((key) => Boolean(searchParams.get(key)?.trim()));
+}
+
+function copyShopParams(from: URLSearchParams, to: URLSearchParams) {
+  for (const key of ["q", "open", "market", "day", "aisle", "sort", ...SHOP_FILTER_KEYS]) {
+    const value = from.get(key)?.trim() ?? "";
+    if (!value) continue;
+    if (key === "open" && value !== "1" && value !== "filters" && value !== "sort" && !value.startsWith("quick:")) continue;
+    to.set(key, value);
+  }
 }
 
 /**
@@ -71,16 +87,16 @@ function productHop(request: NextRequest) {
   const dayRaw = searchParams.get("day")?.trim() ?? "";
   const aisleRaw = searchParams.get("aisle")?.trim() ?? "";
   const sortRaw = searchParams.get("sort")?.trim() ?? "";
-  const day = dayParam(dayRaw);
+  const day = typeof dayParam(dayRaw) === "number" ? (dayParam(dayRaw) as number) : null;
   const canonical = canonicalProductPath({
     q,
-    openRaw,
+    openRaw: openRaw === "1" ? "1" : "",
     openToday: openRaw === "1",
     market,
     marketRaw: market,
     dayRaw,
     day,
-    aisleRaw,
+    aisleRaw: aisleRaw || searchParams.get("category")?.trim() || "",
     sortRaw,
   });
   if (canonical) {
@@ -90,20 +106,22 @@ function productHop(request: NextRequest) {
     url.search = dest.search;
     return NextResponse.redirect(url, 308);
   }
-  if (!q && !openRaw && !market && !dayRaw && !aisleRaw && !sortRaw) return null;
+  const categoryRaw = searchParams.get("category")?.trim() ?? "";
+  const aisleOrCategory = aisleRaw || categoryRaw;
+  const live =
+    Boolean(q || market || dayRaw || shopFilterPresent(searchParams)) ||
+    openRaw === "1" ||
+    (sortRaw !== "" && sortRaw !== "name" && sortRaw !== "featured");
+  if (!live && !aisleOrCategory && !sortRaw) return null;
   const url = request.nextUrl.clone();
-  if (q || openRaw || market || dayRaw) {
+  if (live) {
     url.pathname = "/products/search";
     url.search = "";
-    if (q) url.searchParams.set("q", q);
-    if (openRaw) url.searchParams.set("open", openRaw);
-    if (market) url.searchParams.set("market", market);
-    if (dayRaw) url.searchParams.set("day", dayRaw);
-    if (aisleRaw) url.searchParams.set("aisle", aisleRaw);
-    if (sortRaw) url.searchParams.set("sort", sortRaw);
+    copyShopParams(searchParams, url.searchParams);
+    if (categoryRaw && !url.searchParams.get("aisle")) url.searchParams.set("aisle", categoryRaw);
     return NextResponse.rewrite(url);
   }
-  const aisle = parseAisle(aisleRaw) ?? "all";
+  const aisle = parseAisle(aisleOrCategory) ?? "all";
   url.pathname = `/products/browse/${aisle}/${parseCatalogueSort(sortRaw)}`;
   return NextResponse.rewrite(url);
 }
@@ -117,9 +135,10 @@ function isProductSearchRequest(request: NextRequest) {
   if (pathname !== "/products") return false;
   return Boolean(
     searchParams.get("q")?.trim() ||
-      searchParams.get("open")?.trim() ||
+      searchParams.get("open") === "1" ||
       searchParams.get("market")?.trim() ||
-      searchParams.get("day")?.trim(),
+      searchParams.get("day")?.trim() ||
+      shopFilterPresent(searchParams),
   );
 }
 

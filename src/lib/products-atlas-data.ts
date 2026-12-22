@@ -23,7 +23,7 @@ import {
 } from "@/lib/data/product-search";
 import { FIND_CATEGORIES, type FindPage } from "@/data/find-pages";
 import {
-  DIRECTORY_DATA_REVALIDATE_SECONDS,
+  DIRECTORY_REVALIDATE_SECONDS,
   DIRECTORY_TAG,
   joinCacheJson,
   splitCacheJson,
@@ -396,7 +396,7 @@ type ProductsHubBase = Awaited<ReturnType<typeof buildProductsHubBase>>;
 
 const buildProductsHub = cache(buildProductsHubBase);
 
-const HUB_CACHE = { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] };
+const HUB_CACHE = { revalidate: DIRECTORY_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] };
 
 async function hubJsonChunks(): Promise<string[]> {
   const chunks = splitCacheJson(await buildProductsHub());
@@ -406,7 +406,7 @@ async function hubJsonChunks(): Promise<string[]> {
 
 const loadHubChunkCount = unstable_cache(
   async () => (await hubJsonChunks()).length,
-  ["products-hub-count-v5"],
+  ["products-hub-count-v6"],
   HUB_CACHE,
 );
 
@@ -416,7 +416,7 @@ const loadHubChunk = unstable_cache(
     if (piece === undefined) throw new Error("products hub chunk missing");
     return piece;
   },
-  ["products-hub-chunk-v5"],
+  ["products-hub-chunk-v6"],
   HUB_CACHE,
 );
 

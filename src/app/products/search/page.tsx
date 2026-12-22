@@ -33,7 +33,22 @@ export default async function ProductsSearchPage({
 }) {
   const params = await searchParams;
   const parsed = readProductQuery(params);
-  if (!parsed.q && !parsed.openRaw && !parsed.market && !parsed.dayRaw) {
+  const shop = parsed.shop;
+  if (
+    !shop.q &&
+    !shop.openToday &&
+    !shop.market &&
+    !shop.day &&
+    !shop.pickup &&
+    !shop.sold &&
+    !shop.price &&
+    !shop.diet.length &&
+    !shop.hasPrice &&
+    !shop.hasPhoto &&
+    !shop.kind &&
+    shop.sort === "match" &&
+    !shop.aisle
+  ) {
     permanentRedirect("/products");
   }
   return <ProductsScreen query={params} aisle={null} sort="featured" />;

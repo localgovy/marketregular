@@ -162,6 +162,7 @@ export function ProductListing({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <Link
                 href={`/vendors/${vendorSlug}`}
+                prefetch={false}
                 className="text-base font-medium text-primary-foreground hover:underline"
               >
                 <VerifiedName slug={vendorSlug} name={vendorName} />
@@ -187,6 +188,7 @@ export function ProductListing({
               ) : null}
               <Link
                 href={`/vendors/${vendorSlug}#menu`}
+                prefetch={false}
                 className="inline-flex items-center gap-1 text-sm font-medium text-primary-foreground/90 hover:text-primary-foreground hover:underline"
               >
                 <span>Full vendor menu</span>
@@ -229,6 +231,7 @@ export function ProductListing({
                         {item.href ? (
                           <Link
                             href={item.href}
+                            prefetch={false}
                             rel={item.href.startsWith("/products?q=") ? "nofollow" : undefined}
                             className="hover:text-primary hover:underline"
                           >
@@ -237,6 +240,7 @@ export function ProductListing({
                         ) : (
                           <Link
                             href={`/vendors/${vendorSlug}#menu`}
+                            prefetch={false}
                             className="hover:text-primary hover:underline"
                           >
                             {item.name}
@@ -245,7 +249,7 @@ export function ProductListing({
                       </p>
                       {markets[0] ? (
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Pickup at {markets[0].name}
+                          At {markets[0].name}
                           {markets.length > 1 ? ` +${markets.length - 1}` : ""}
                         </p>
                       ) : null}
@@ -323,6 +327,7 @@ export function ProductListing({
                               marketLinks.current[index] = node;
                             }}
                             href={`/markets/${market.slug}`}
+                            prefetch={false}
                             className="text-base font-medium text-foreground hover:text-primary hover:underline"
                           >
                             {market.name}
@@ -480,6 +485,7 @@ export function VendorHitList({ vendors }: { vendors: VendorHit[] }) {
               <p className="min-w-0">
                 <Link
                   href={vendor.href}
+                  prefetch={false}
                   className="text-base font-medium text-foreground hover:text-primary hover:underline"
                 >
                   <VerifiedName slug={vendor.slug} name={vendor.name} />
@@ -493,6 +499,7 @@ export function VendorHitList({ vendors }: { vendors: VendorHit[] }) {
               </p>
               <Link
                 href={vendor.href}
+                prefetch={false}
                 className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
               >
                 <span>Open vendor &amp; menu</span>

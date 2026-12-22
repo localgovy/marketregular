@@ -6,9 +6,12 @@ import {
   normalizeSearchQuery,
   searchProducts,
 } from "@/lib/data/product-search";
+import { listProducts } from "@/lib/data/product-list";
 import { isInjectionProbe } from "@/lib/injection-probe";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import type { ProductHit } from "@/lib/product-hits";
+import type { ShopProduct } from "@/lib/products-shop";
+import { parseShopQuery, type ProductsShopQuery } from "@/lib/products-shop-query";
 import { tryAcquireSearchSlot } from "@/lib/search-concurrency";
 import { foldSearchText } from "@/lib/search-text";
 import { z } from "zod";
@@ -44,6 +47,51 @@ export async function moreProducts(input: {
       day: parsed.data.day,
       offset: parsed.data.offset,
     });
+  } finally {
+    releaseConcurrency();
+  }
+}
+
+export async function listShopProducts(input: {
+  query: ProductsShopQuery;
+  offset: number;
+}): Promise<{
+  items: ShopProduct[];
+  total: number;
+  rateLimited: boolean;
+  timedOut: boolean;
+}> {
+  const params = new URLSearchParams();
+  const query = parseShopQuery(
+    new URLSearchParams({
+      q: input.query.q,
+      aisle: input.query.aisle,
+      market: input.query.market,
+      day: input.query.day,
+      price: input.query.price,
+      diet: input.query.diet.join(","),
+      kind: input.query.kind,
+      sort: input.query.sort,
+      pickup: input.query.pickup ? "1" : "",
+      sold: input.query.sold ? "1" : "",
+      hasPrice: input.query.hasPrice ? "1" : "",
+      hasPhoto: input.query.hasPhoto ? "1" : "",
+      open: input.query.openToday ? "1" : "",
+    }),
+  );
+  void params;
+  if (isInjectionProbe(query.q) || isInjectionProbe(query.market) || isInjectionProbe(query.aisle)) {
+    return { items: [], total: 0, rateLimited: false, timedOut: false };
+  }
+  const offset = Number.isFinite(input.offset)
+    ? Math.max(0, Math.min(Math.trunc(input.offset), MAX_PRODUCT_SEARCH_OFFSET))
+    : 0;
+  const releaseConcurrency = tryAcquireSearchSlot();
+  if (!releaseConcurrency) return { items: [], total: 0, rateLimited: true, timedOut: false };
+  try {
+    if (!(await takeCatalogSlot())) return { items: [], total: 0, rateLimited: true, timedOut: false };
+    const result = await listProducts(query, offset);
+    return { items: result.items, total: result.total, rateLimited: false, timedOut: result.timedOut };
   } finally {
     releaseConcurrency();
   }

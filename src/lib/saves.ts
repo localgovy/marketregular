@@ -224,7 +224,12 @@ export function bootSaves() {
   if (booted || typeof window === "undefined") return;
   booted = true;
   tombstones = readTombstones();
-  const stored = window.localStorage.getItem(KEY) ?? window.localStorage.getItem(LEGACY_KEY);
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(KEY) ?? window.localStorage.getItem(LEGACY_KEY);
+  } catch {
+    stored = null;
+  }
   snapshot = documentHasAuthCookie() ? withoutTombstones(parse(stored)) : clone(EMPTY_SAVES);
   if (!documentHasAuthCookie()) {
     tombstones = new Set();

@@ -2,70 +2,57 @@ import { cookies, headers } from "next/headers";
 import { permanentRedirect } from "next/navigation";
 import { after } from "next/server";
 import type { Metadata } from "next";
-import { ProductsAtlas } from "@/components/products-atlas";
+import { ProductsShop } from "@/components/products-shop";
+import { listMarkets, listStalls } from "@/lib/data/catalog";
 import { productPhoto } from "@/lib/data/product-photos";
-import { listMarkets } from "@/lib/data/catalog";
 import {
-  MIN_PRODUCT_SEARCH_CHARS,
-  normalizeSearchQuery,
-  searchProducts,
-  searchVendorsByName,
-} from "@/lib/data/product-search";
+  loadCachedCategoryListings,
+  loadCategoryCounts,
+  loadLandingRails,
+  listProducts,
+} from "@/lib/data/product-list";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { isPrefetchRequest, LISTING_AUDIENCE_COOKIE } from "@/lib/listing-audience";
 import { recordProductSearch } from "@/lib/record-product-search";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import { parseCatalogueSort, type CatalogueSort } from "@/lib/product-browse-href";
+import { canonicalProductPath, liveFindPages, parseAisle } from "@/lib/product-catalogue";
+import { categoryName, holidaySeason, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
 import {
-  canonicalProductPath,
-  catalogueAisles,
-  liveFindPages,
-  parseAisle,
-  type BrowseGuide,
-} from "@/lib/product-catalogue";
-import { torontoWeekday } from "@/lib/product-sort";
+  isCachedCategoryQuery,
+  isShopBrowse,
+  parseShopQuery,
+} from "@/lib/products-shop-query";
 import { loadProductsHubContext } from "@/lib/products-atlas-data";
 import { tryAcquireSearchSlot } from "@/lib/search-concurrency";
-import { foldSearchText } from "@/lib/search-text";
 import { pageMeta } from "@/lib/seo";
+import { listingMarkSrc } from "@/lib/format";
+import { isMarketOpen } from "@/lib/schedule";
 
-export type ProductQuery = {
-  q?: string | string[];
-  open?: string | string[];
-  market?: string | string[];
-  day?: string | string[];
-  aisle?: string | string[];
-  sort?: string | string[];
-};
+export type ProductQuery = Record<string, string | string[] | undefined>;
 
-function textParam(value: string | string[] | undefined) {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw?.trim() ?? "";
-}
-
-function dayParam(value: string) {
-  if (!value) return null;
-  const day = Number(value);
-  if (!Number.isInteger(day) || day < 0 || day > 6) return null;
-  return day;
+function paramsFromRecord(record: ProductQuery | undefined) {
+  const params = new URLSearchParams();
+  if (!record) return params;
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value === "string") params.set(key, value);
+    else if (Array.isArray(value) && value[0]) params.set(key, value[0]);
+  }
+  return params;
 }
 
 export function readProductQuery(params: ProductQuery) {
-  const q = textParam(params.q);
-  const open = textParam(params.open);
-  const market = textParam(params.market);
-  const dayRaw = textParam(params.day);
-  const aisle = textParam(params.aisle);
-  const sort = textParam(params.sort);
+  const query = parseShopQuery(paramsFromRecord(params));
   return {
-    q,
-    openRaw: open,
-    openToday: open === "1",
-    market,
-    dayRaw,
-    day: dayParam(dayRaw),
-    aisle,
-    sort,
+    q: query.q,
+    openRaw: query.openToday ? "1" : "",
+    openToday: query.openToday,
+    market: query.market,
+    dayRaw: query.day,
+    day: query.day && query.day !== "today" && query.day !== "weekend" ? Number(query.day) : null,
+    aisle: query.aisle,
+    sort: query.sort === "name" ? "name" : "",
+    shop: query,
   };
 }
 
@@ -84,10 +71,52 @@ export async function productsMetadata(input: {
   });
 }
 
-/**
- * Browse is a cached page. Search is the only path that reads a query.
- * A bad URL redirects before either one loads the directory.
- */
+async function categoryTiles(
+  photos: Awaited<ReturnType<typeof loadProductsHubContext>>["photos"],
+): Promise<ShopCategoryCount[]> {
+  const counts = await loadCategoryCounts();
+  return [...counts.entries()]
+    .flatMap(([id, row]) => {
+      const name = categoryName(id);
+      if (!name) return [];
+      return [{
+        id,
+        name,
+        count: row.count,
+        vendors: row.vendors.size,
+        photo: photos.aisle[id]?.url ?? productPhoto(photos, id, id)?.url ?? null,
+      }];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "en-CA"));
+}
+
+async function marketTiles(): Promise<ShopMarketTile[]> {
+  const hub = await loadProductsHubContext(null);
+  const stalls = await listStalls();
+  const vendorsByMarket = new Map<string, Set<string>>();
+  for (const stall of stalls) {
+    const set = vendorsByMarket.get(stall.market_id) ?? new Set<string>();
+    set.add(stall.id);
+    vendorsByMarket.set(stall.market_id, set);
+  }
+  const now = new Date();
+  return hub.markets
+    .map((market) => {
+      const clock = hub.marketClocks.find((item) => item.slug === market.slug);
+      const openToday = clock ? isMarketOpen(clock.schedules, market.province, now) : false;
+      return {
+        slug: market.slug,
+        name: market.name,
+        city: market.city,
+        vendors: vendorsByMarket.get(market.id)?.size ?? 0,
+        logo: listingMarkSrc(market.logo_url),
+        hours: "",
+        openToday,
+      };
+    })
+    .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
+}
+
 export async function ProductsScreen({
   query,
   aisle,
@@ -97,136 +126,98 @@ export async function ProductsScreen({
   aisle: string | null;
   sort: CatalogueSort;
 }) {
-  const parsed = query ? readProductQuery(query) : null;
-  const q = parsed?.q ?? "";
-  const openRaw = parsed?.openRaw ?? "";
-  const openToday = parsed?.openToday ?? false;
-  const market = parsed?.market ?? "";
-  const dayRaw = parsed?.dayRaw ?? "";
-  const day = parsed?.day ?? null;
-  const aisleRaw = parsed?.aisle ?? (aisle ?? "");
-  const sortRaw = parsed?.sort ?? (sort === "name" ? "name" : "");
+  const shop = query
+    ? parseShopQuery(paramsFromRecord(query))
+    : parseShopQuery(new URLSearchParams(aisle ? `aisle=${aisle}${sort === "name" ? "&sort=name" : ""}` : ""));
 
-  const knownMarkets = market ? await listMarkets() : [];
-  const marketKnown = !market || knownMarkets.some((item) => item.slug === market);
-  const canonical = canonicalProductPath({
-    q,
-    openRaw,
-    openToday,
-    market: marketKnown ? market : "",
-    marketRaw: market,
-    dayRaw,
-    day,
-    aisleRaw,
-    sortRaw,
-  });
-  if (canonical) permanentRedirect(canonical);
-
-  const aisleId = parsed ? parseAisle(aisleRaw) : aisle;
-  const catalogueSort = parsed ? parseCatalogueSort(sortRaw) : sort;
-  const marketSlug = marketKnown ? market || null : null;
-
-  const canSearch = foldSearchText(normalizeSearchQuery(q)).length >= MIN_PRODUCT_SEARCH_CHARS;
-  const releaseConcurrency = canSearch ? tryAcquireSearchSlot() : null;
-  let rateLimited = false;
-  let searchAllowed = false;
-  const searchOutcome = { timedOut: false };
-  let products: Awaited<ReturnType<typeof searchProducts>> = [];
-  let vendors: Awaited<ReturnType<typeof searchVendorsByName>> = [];
-  let hubContext: Awaited<ReturnType<typeof loadProductsHubContext>>;
-
-  try {
-    searchAllowed = canSearch
-      ? releaseConcurrency !== null && (await takeCatalogSlot())
-      : true;
-    rateLimited = canSearch && !searchAllowed;
-
-    [products, vendors, hubContext] = await Promise.all([
-      canSearch && searchAllowed
-        ? searchProducts({ q, openToday, marketSlug, day, outcome: searchOutcome })
-        : Promise.resolve([]),
-      canSearch && searchAllowed ? searchVendorsByName(q) : Promise.resolve([]),
-      loadProductsHubContext(aisleId),
-    ]);
-  } finally {
-    releaseConcurrency?.();
+  const knownMarkets = shop.market ? await listMarkets() : [];
+  if (shop.market && !knownMarkets.some((item) => item.slug === shop.market)) {
+    permanentRedirect("/products");
   }
 
-  if (canSearch && searchAllowed && !searchOutcome.timedOut) {
-    const headerList = await headers();
-    const visitorId = (await cookies()).get(LISTING_AUDIENCE_COOKIE)?.value ?? "";
-    const phrase = q;
-    const marketRecorded = marketSlug;
-    const vendorSlugs = [...new Set(products.map((hit) => hit.vendorSlug))];
-    const empty = products.length === 0;
-    const userAgent = headerList.get("user-agent");
-    const prefetch = isPrefetchRequest(headerList);
-    after(() =>
-      recordProductSearch({
-        phrase,
-        marketSlug: marketRecorded,
-        vendorSlugs,
-        empty,
-        visitorId,
-        userAgent,
-        prefetch,
-      }),
+  const hub = await loadProductsHubContext(shop.aisle || aisle);
+  const categories = await categoryTiles(hub.photos);
+  const markets = await marketTiles();
+  const guides = liveFindPages()
+    .filter((page) => ["honey-toronto", "sourdough-toronto", "butter-tarts-toronto", "cheese-toronto", "tea-toronto", "coffee-toronto", "gift-sets-toronto"].includes(page.slug))
+    .map((page) => ({ slug: page.slug, term: page.term }));
+
+  let items = [] as Awaited<ReturnType<typeof listProducts>>["items"];
+  let total = 0;
+  let rateLimited = false;
+  let unavailable = false;
+  const searchOutcome = { timedOut: false };
+
+  const browsing = isShopBrowse(shop);
+  const cachedCategory = isCachedCategoryQuery(shop) || (!query && aisle);
+
+  if (!browsing && !cachedCategory) {
+    const rails = await loadLandingRails();
+    return (
+      <ProductsShop
+        initialQuery={shop}
+        initialItems={[]}
+        initialTotal={0}
+        categories={categories}
+        markets={markets}
+        rails={holidaySeason() ? rails : { ...rails, gifts: [] }}
+        census={hub.census}
+        guides={guides}
+      />
     );
   }
 
-  const {
-    markets,
-    photos,
-    census,
-    renderedAt,
-    marketClocks,
-    spotlight,
-    stallsByAisle,
-    featuredStalls,
-  } = hubContext;
+  if (cachedCategory && shop.aisle) {
+    const listed = await loadCachedCategoryListings(shop.aisle, shop.sort === "name" ? "name" : "match");
+    items = listed.items;
+    total = listed.total;
+  } else {
+    const release = tryAcquireSearchSlot();
+    try {
+      const allowed = release !== null && (await takeCatalogSlot());
+      rateLimited = !allowed;
+      if (allowed) {
+        const listed = await listProducts(shop, 0);
+        items = listed.items;
+        total = listed.total;
+        searchOutcome.timedOut = listed.timedOut;
+        unavailable = listed.timedOut;
+      }
+    } finally {
+      release?.();
+    }
+    if (shop.q && !rateLimited && !searchOutcome.timedOut) {
+      const headerList = await headers();
+      const visitorId = (await cookies()).get(LISTING_AUDIENCE_COOKIE)?.value ?? "";
+      after(() =>
+        recordProductSearch({
+          phrase: shop.q,
+          marketSlug: shop.market || null,
+          vendorSlugs: [...new Set(items.map((item) => item.vendorSlug))],
+          empty: items.length === 0,
+          visitorId,
+          userAgent: headerList.get("user-agent"),
+          prefetch: isPrefetchRequest(headerList),
+        }),
+      );
+    }
+  }
 
-  const filtersNeedQuery = !q && (openToday || Boolean(marketSlug) || day != null);
-  const seen = new Set(products.map((hit) => hit.vendorSlug));
-  const shops = vendors.filter((vendor) => !seen.has(vendor.slug));
-  const halls = [...markets]
-    .sort((a, b) => a.name.localeCompare(b.name, "en-CA"))
-    .map((item) => ({ slug: item.slug, name: item.name }));
-
-  const today = torontoWeekday();
-  const live = liveFindPages();
-  const aisles = catalogueAisles(live);
-  const guides: BrowseGuide[] = live.map((page) => {
-    const photo = productPhoto(photos, page.slug, page.category);
-    return {
-      ...page,
-      imageUrl: photo?.url ?? null,
-      imageAlt: photo?.alt ?? null,
-    };
-  });
-
+  const rails = { weekend: [], gifts: [], handmade: [] };
   return (
-    <ProductsAtlas
-      q={q}
-      openToday={openToday}
-      marketSlug={marketSlug}
-      day={day}
-      aisle={aisleId}
-      sort={catalogueSort}
-      filtersNeedQuery={filtersNeedQuery}
-      today={today}
-      halls={halls}
-      products={products}
-      shops={shops}
+    <ProductsShop
+      initialQuery={shop}
+      initialItems={items}
+      initialTotal={total}
+      categories={categories}
+      markets={markets}
+      rails={rails}
+      census={hub.census}
       guides={guides}
-      aisles={aisles}
-      aislePhotos={photos.aisle}
-      census={census}
-      renderedAt={renderedAt}
-      marketClocks={marketClocks}
-      spotlight={spotlight}
-      stallsByAisle={stallsByAisle}
-      featuredStalls={featuredStalls}
       rateLimited={rateLimited}
+      unavailable={unavailable}
     />
   );
 }
+
+export { parseCatalogueSort, parseAisle, canonicalProductPath };

@@ -81,7 +81,7 @@ test("product filters that the page ignores are dropped from the URL", () => {
       aisleRaw: "vegetables",
       sortRaw: "name",
     }),
-    "/products?q=honey&open=1",
+    "/products?q=honey&open=1&aisle=vegetables&sort=name",
   );
   assert.equal(
     canonicalProductPath({
