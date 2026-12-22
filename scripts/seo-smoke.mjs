@@ -164,10 +164,8 @@ async function checkLogin(path) {
   assert.ok(robots.includes("follow"), `${path} missing follow`);
   assert.equal(linkHref(result.body, "canonical"), `${canonicalOrigin}/login`);
   const xRobots = header(result, "x-robots-tag").toLowerCase();
-  if (xRobots) {
-    assert.match(xRobots, /noindex/);
-    assert.match(xRobots, /follow/);
-  }
+  assert.match(xRobots, /noindex/, `${path} missing X-Robots-Tag noindex`);
+  assert.match(xRobots, /follow/, `${path} missing X-Robots-Tag follow`);
 }
 
 async function checkLanding(path, expected) {
