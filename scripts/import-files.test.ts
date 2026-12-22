@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { deflateRawSync } from "node:zlib";
 import { test } from "node:test";
 import { reviewGrid } from "../src/lib/imports/diff.ts";
 import { columnPicture, inferMarketPurpose, inferPriceLocale } from "../src/lib/imports/present.ts";
@@ -268,6 +269,67 @@ function storedZip(files: Record<string, string>) {
   return out.buffer;
 }
 
+function deflatedZip(files: Record<string, string>) {
+  const encoder = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const nameBytes = encoder.encode(name);
+    const raw = encoder.encode(text);
+    const data = deflateRawSync(raw);
+    const crc = crc32(raw);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(8, 8, true);
+    localView.setUint32(14, crc, true);
+    localView.setUint32(18, data.length, true);
+    localView.setUint32(22, raw.length, true);
+    localView.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    const central = new Uint8Array(46 + nameBytes.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(10, 8, true);
+    centralView.setUint32(16, crc, true);
+    centralView.setUint32(20, data.length, true);
+    centralView.setUint32(24, raw.length, true);
+    centralView.setUint16(28, nameBytes.length, true);
+    centralView.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    locals.push(local);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const eocdView = new DataView(eocd.buffer);
+  eocdView.setUint32(0, 0x06054b50, true);
+  eocdView.setUint16(8, locals.length, true);
+  eocdView.setUint16(10, locals.length, true);
+  eocdView.setUint32(12, centralSize, true);
+  eocdView.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + centralSize + 22);
+  let cursor = 0;
+  for (const part of [...locals, ...centrals, eocd]) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  return out.buffer;
+}
+
+function priceBook(sheet: string, styles?: string) {
+  const files: Record<string, string> = {
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/worksheets/sheet1.xml": sheet,
+  };
+  if (styles) files["xl/styles.xml"] = styles;
+  return deflatedZip(files);
+}
+
 test("an xlsx first sheet reads stored values and leaves a blank formula", async () => {
   const workbook = storedZip({
     "xl/workbook.xml": '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
@@ -287,6 +349,38 @@ test("an xlsx first sheet reads stored values and leaves a blank formula", async
   assert.equal(older.ok, false);
   if (older.ok) return;
   assert.match(older.error, /older Excel file/);
+});
+
+test("a deflated xlsx keeps blank styled cells and currency formats in their columns", async () => {
+  const styles = `<styleSheet>
+    <numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>
+    <cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="1"/><xf numFmtId="164"/></cellXfs>
+  </styleSheet>`;
+  const blank = await parseXlsx(priceBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Notes</t></is></c><c r="C1" t="inlineStr"><is><t>Price</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"/><c r="C2" s="2"><v>12</v></c></row>
+      <row r="3" spans="1:3"/>
+      <row r="4"><c r="A4" t="inlineStr"><is><t>Jam</t></is></c><c r="C4" s="2"><v>8.9900000000000002</v></c></row>
+    </sheetData></worksheet>`,
+    styles,
+  ));
+  assert.equal(blank.ok, true);
+  if (!blank.ok) return;
+  assert.deepEqual(blank.grid[0], ["Name", "Notes", "Price"]);
+  assert.deepEqual(blank.grid[1], ["Honey", "", "12.00"]);
+  assert.deepEqual(blank.grid[2], []);
+  assert.deepEqual(blank.grid[3], ["Jam", "", "8.99"]);
+
+  const whole = await parseXlsx(priceBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Price</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2"><v>12</v></c></row>
+    </sheetData></worksheet>`,
+  ));
+  assert.equal(whole.ok, true);
+  if (!whole.ok) return;
+  assert.equal(whole.grid[1]?.[1], "12");
 });
 
 test("cancellation drops the parse and does not return cells", async () => {

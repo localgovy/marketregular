@@ -117,6 +117,7 @@ export function looksLikeSize(value: string) {
 
 function baseMatchKey(value: string) {
   let key = sizeKey(value);
+  // "&" is already a space after sizeKey. Drop "and" so Salt & Pepper matches Salt and Pepper.
   key = key.replace(/\band\b|\bet\b/g, " ");
   return key.replace(/\s+/g, " ").trim();
 }

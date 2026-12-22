@@ -232,7 +232,7 @@ test("optional older menu columns still load with the price and display normaliz
   assert.ok(requests.length <= 5);
 });
 
-test("an import refreshes a warm find page and typed search without adding a sale", async () => {
+test("a warm find page and typed search keep the short memo after a price write", async () => {
   const previousWrites = process.env.OWNER_IMPORT_PRICE_WRITES;
   process.env.OWNER_IMPORT_PRICE_WRITES = "1";
   rows = [menu(1)];
@@ -248,17 +248,17 @@ test("an import refreshes a warm find page and typed search without adding a sal
   const [find, products] = await Promise.all([
     otherSearch.listFindVendors(findPage), otherSearch.searchProducts({ q: "honey" }),
   ]);
-  assert.equal(find[0]?.items[0]?.priceCents, 750);
+  assert.equal(find[0]?.items[0]?.priceCents, 700);
   assert.equal(find[0]?.items[0]?.saleOffer, null);
-  assert.equal(products[0]?.priceCents, 750);
+  assert.equal(products[0]?.priceCents, 700);
   assert.equal(products[0]?.saleOffer, null);
   if (previousWrites === undefined) delete process.env.OWNER_IMPORT_PRICE_WRITES;
   else process.env.OWNER_IMPORT_PRICE_WRITES = previousWrites;
 });
 
-test("typed search reuses a warm lookup while price writes are off", async () => {
+test("typed search reuses a warm lookup while price writes are on", async () => {
   const previousWrites = process.env.OWNER_IMPORT_PRICE_WRITES;
-  delete process.env.OWNER_IMPORT_PRICE_WRITES;
+  process.env.OWNER_IMPORT_PRICE_WRITES = "1";
   rows = [menu(1)];
   assert.equal((await otherSearch.searchProducts({ q: "honey memo" }))[0]?.priceCents, 700);
   const calls = requests.filter((request) => request.pathname.endsWith("/rpc/search_products")).length;

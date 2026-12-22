@@ -271,7 +271,8 @@ function VendorRow({
   const named = selected ?? suggested;
   const sheet = row.priceCents != null ? formatPrice(row.priceCents) : null;
   const now = named ? formatPrice(named.priceCents) : null;
-  const canChoose = row.reason === "Pick one item for this price." || named != null;
+  const unmatchedPrice = Boolean(!named && row.itemName && row.priceCents != null && row.state === "review");
+  const canChoose = row.reason === "Pick one item for this price." || named != null || unmatchedPrice;
   const choices = menu.filter((item) => priceChangeAllowed(item) || item.id === row.selectedRecordId);
   const showPrice = Boolean(named && sheet && row.state !== "held" && row.state !== "excluded");
   const sheetName = row.itemName?.trim() ?? "";
@@ -321,7 +322,7 @@ function VendorRow({
       ) : null}
       {canChoose && choices.length > 0 && row.state !== "held" && row.state !== "excluded" ? (
         <button type="button" className={importQuiet + " w-fit"} onClick={() => onPick(!picking)}>
-          {picking ? "Hide the menu" : "A different item"}
+          {picking ? "Hide the menu" : named ? "A different item" : "Choose a menu item"}
         </button>
       ) : null}
       {picking && canChoose ? (

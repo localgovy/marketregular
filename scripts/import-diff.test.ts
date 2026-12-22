@@ -497,6 +497,47 @@ test("whole-number prices, large swings, and loose names are not a bulk update",
   assert.equal(andName.rows[0]?.includeInBatch, false);
   assert.equal(Object.keys(suggestedPriceBatch(andName.rows)).length, 0);
 
+  const amp = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey & Jam", "$7.50"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [{ ...honeyVendor().menu[0]!, name: "Honey and Jam" }],
+  });
+  assert.equal(amp.rows[0]?.suggestedRecordId, honeyVendor().menu[0]!.id);
+  assert.equal(amp.rows[0]?.looseMatch, true);
+  assert.equal(amp.rows[0]?.includeInBatch, false);
+
+  const unmatched = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Wildflower jar", "$7.50"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: honeyVendor().menu,
+  });
+  assert.equal(unmatched.rows[0]?.suggestedRecordId, null);
+  assert.match(unmatched.rows[0]?.reason ?? "", /not on the menu/);
+  const picked = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Wildflower jar", "$7.50"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: honeyVendor().menu,
+    selections: new Map([[1, HONEY_SMALL_ID]]),
+  });
+  assert.equal(picked.rows[0]?.selectedRecordId, HONEY_SMALL_ID);
+  assert.equal(picked.rows[0]?.includeInBatch, false);
+  assert.equal(picked.rows[0]?.state, "ready");
+
   const nine = reviewGrid({
     purpose: "menu",
     grid: [

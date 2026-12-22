@@ -149,11 +149,6 @@ const FIND_MENU_TTL_MS = 120_000;
 const FIND_MENU_MEMORY_CAP = 48;
 const findMenuMemory = new Map<string, { at: number; rows: MenuRow[] }>();
 
-/** Price writes are off, so a short process cache cannot hide an imported price. */
-function retainPublicPrices() {
-  return process.env.OWNER_IMPORT_PRICE_WRITES !== "1";
-}
-
 function rememberFindMenus(key: string, rows: MenuRow[]) {
   findMenuMemory.set(key, { at: Date.now(), rows });
   if (findMenuMemory.size <= FIND_MENU_MEMORY_CAP) return;
@@ -175,10 +170,6 @@ async function loadFindMenus(page: FindPageQuery): Promise<MenuRow[]> {
   if (snap) return snap.findMenus(slugs, classifiers) as MenuRow[];
   const slugKey = slugs.join("\n");
   const classifierKey = classifiers.join("\n");
-  if (!retainPublicPrices()) {
-    // Runtime prices must go through the tagged cache after another instance imports a price.
-    return loadCachedFindMenus(slugKey, classifierKey);
-  }
   const memoryKey = `${slugKey}\0${classifierKey}`;
   const hit = findMenuMemory.get(memoryKey);
   if (hit && Date.now() - hit.at < FIND_MENU_TTL_MS) return hit.rows;
@@ -429,7 +420,7 @@ function rememberMapEntry<T>(
 
 /**
  * User-entered queries do not get durable entries. Share simultaneous lookups.
- * While price writes are off, keep a completed lookup in this process for a minute.
+ * Keep a completed lookup in this process for a minute.
  */
 async function loadSearchRows(
   q: string,
@@ -471,15 +462,13 @@ function readSearchRows(
   offset: number,
 ): Promise<RpcRow[]> {
   const key = `${q}\0${openToday ? 1 : 0}\0${marketSlug}\0${day}\0${offset}`;
-  if (retainPublicPrices()) {
-    const hit = searchRowMemory.get(key);
-    if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return Promise.resolve(hit.rows);
-  }
+  const hit = searchRowMemory.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return Promise.resolve(hit.rows);
   const pending = searchRowsInFlight.get(key);
   if (pending) return pending;
   const load = loadSearchRows(q, openToday, marketSlug, day, offset)
     .then((rows) => {
-      if (retainPublicPrices()) rememberMapEntry(searchRowMemory, key, rows);
+      rememberMapEntry(searchRowMemory, key, rows);
       return rows;
     })
     .finally(() => searchRowsInFlight.delete(key));
