@@ -21,6 +21,7 @@ import { extremePriceChange, heldMenuIds, menuProtected, savedFold } from "@/lib
 import { sensitiveCell } from "@/lib/imports/privacy";
 import { isTotalLabel, sameHeaderRow, type CellGrid, type TableRange } from "@/lib/imports/regions";
 import type { ImportKind } from "@/lib/imports/registry";
+import { unsafePriceKind, unsafePriceReason, type CellMeta } from "@/lib/imports/sources/cells";
 
 export type MenuSnapshotItem = {
   id: string;
@@ -70,6 +71,10 @@ export type ReviewRow = {
   needsPriceConfirm: boolean;
   /** The sheet name only lines up after matchKey drops words such as "the" or "co". */
   looseMatch: boolean;
+  matchReason: string;
+  priceSource: string;
+  /** The owner must confirm a formula result before it can be saved. */
+  needsFormulaConfirm: boolean;
 };
 
 export type ReviewResult = {
@@ -115,16 +120,40 @@ function priceFlags(input: {
   priceCents: number | null;
   unitBlocked: boolean;
   confirmed: boolean;
+  formula: boolean;
 }) {
   const loose = input.matched ? looseMenuMatch(input.sheetName, input.matched.name) : false;
   const extreme = Boolean(
     input.matched && input.priceCents != null && extremePriceChange(input.matched.priceCents, input.priceCents),
   );
+  const needsFormulaConfirm = Boolean(input.formula && input.matched && input.priceCents != null && !input.confirmed && !input.unitBlocked);
   return {
     looseMatch: loose,
-    needsPriceConfirm: extreme && !input.confirmed && !input.unitBlocked,
-    includeInBatch: Boolean(input.matched && input.priceCents != null && !loose && !extreme && !input.unitBlocked),
+    needsPriceConfirm: (extreme || input.formula) && !input.confirmed && !input.unitBlocked,
+    needsFormulaConfirm,
+    includeInBatch: Boolean(
+      input.matched && input.priceCents != null && !loose && !extreme && !input.unitBlocked && !input.formula,
+    ),
   };
+}
+
+function matchReasonFor(sheetName: string, size: string | null, menuName: string) {
+  const sheet = size ? `${sheetName} ${size}` : sheetName;
+  if (foldLabel(sheetName) === foldLabel(menuName) || foldLabel(sheet) === foldLabel(menuName)) {
+    return "Same item and size.";
+  }
+  const sheetKey = menuMatchKey(sheet);
+  const nameKey = menuMatchKey(sheetName);
+  const menuKey = menuMatchKey(menuName);
+  if (sheetKey === menuKey || nameKey === menuKey) {
+    const sheetSize = sizeKey(size || sheetName);
+    const menuSize = sizeKey(menuName);
+    if (sheetSize && menuSize && sheetSize === menuSize && foldLabel(sheet) !== foldLabel(menuName)) {
+      return `Size on the sheet matches ${menuName}.`;
+    }
+    return "Same item after matching the size.";
+  }
+  return "";
 }
 
 function confirmReason(current: number | null, next: number) {
@@ -262,7 +291,35 @@ function blankRow(sourceRow: number, range: TableRange, state: ReviewRow["state"
     includeInBatch: false,
     needsPriceConfirm: false,
     looseMatch: false,
+    matchReason: "",
+    priceSource: "",
+    needsFormulaConfirm: false,
   };
+}
+
+function cellMeta(cells: readonly (readonly CellMeta[])[] | undefined, row: number, column: number) {
+  return cells?.[row]?.[column];
+}
+
+function rowHidden(cells: readonly (readonly CellMeta[])[] | undefined, row: number, range: TableRange) {
+  if (!cells?.[row]) return false;
+  for (let column = range.firstColumn; column <= range.lastColumn; column += 1) {
+    if (cells[row]?.[column]?.hidden) return true;
+  }
+  return cells[row]?.some((cell) => cell.hidden) === true;
+}
+
+function columnHidden(
+  cells: readonly (readonly CellMeta[])[] | undefined,
+  column: number,
+  range: TableRange,
+) {
+  if (!cells) return false;
+  for (let row = range.headerRow; row <= range.lastRow; row += 1) {
+    if (rowHidden(cells, row, range)) continue;
+    if (cells[row]?.[column]?.hidden) return true;
+  }
+  return false;
 }
 
 function dollarWarning(headerText: string, values: readonly string[]) {
@@ -298,6 +355,7 @@ export function reviewGrid(input: {
   roster?: readonly RosterSnapshotItem[];
   menu?: readonly MenuSnapshotItem[];
   warnings?: string[];
+  cells?: readonly (readonly CellMeta[])[];
 }): ReviewResult {
   const counts = { ...EMPTY_COUNTS };
   const sourceHeader = input.grid[input.range.headerRow] ?? [];
@@ -307,6 +365,7 @@ export function reviewGrid(input: {
   const inactive: number[] = [...(input.overrides?.skip ?? [])];
   header.forEach((_, index) => {
     if (index < input.range.firstColumn || index > input.range.lastColumn) inactive.push(index);
+    if (columnHidden(input.cells, index, input.range)) inactive.push(index);
   });
   const presence = statusPresence(header, inactive);
   const applications = applicationLike(header);
@@ -363,6 +422,12 @@ export function reviewGrid(input: {
     const source = input.grid[sourceRow] ?? [];
     const inRange = source.slice(input.range.firstColumn, input.range.lastColumn + 1);
     if (!inRange.some((value) => value.trim())) continue;
+    if (rowHidden(input.cells, sourceRow, input.range)) {
+      const row = blankRow(sourceRow, input.range, "excluded", "This row is hidden in the file.");
+      pushCount(counts, row.state);
+      rows.push(row);
+      continue;
+    }
     if (sameHeaderRow(header, source)) continue;
     const occupied = filledValues(input.grid, sourceRow, input.range);
     if (occupied.length > 0 && isTotalLabel(occupied[0]!)) continue;
@@ -407,8 +472,12 @@ export function reviewGrid(input: {
       continue;
     }
 
-    const priceDisplay = retailColumn ? cell(input.grid, sourceRow, retailColumn.index) : "";
-    const priceCents = unitBlocked
+    const priceMeta = retailColumn ? cellMeta(input.cells, sourceRow, retailColumn.index) : undefined;
+    const priceHidden = Boolean(retailColumn && (priceMeta?.hidden || columnHidden(input.cells, retailColumn.index, input.range)));
+    const priceDisplay = retailColumn && !priceHidden ? cell(input.grid, sourceRow, retailColumn.index) : "";
+    const unsafePrice = unsafePriceKind(priceMeta?.kind) ? priceMeta?.kind : undefined;
+    const formulaPrice = priceMeta?.formula === true;
+    const priceCents = unitBlocked || unsafePrice || priceHidden
       ? null
       : readCents
         ? (priceDisplay ? plainCents(priceDisplay) : null)
@@ -454,10 +523,32 @@ export function reviewGrid(input: {
       held,
       unitBlocked,
       confirmed: input.confirmedRows?.has(sourceRow) === true,
+      formulaPrice,
+      unsafePrice,
+      priceHidden,
     });
     pushCount(counts, row.state);
     rows.push(row);
   }
+
+  const suggestionCounts = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.suggestedRecordId || row.selectedRecordId) continue;
+    suggestionCounts.set(row.suggestedRecordId, (suggestionCounts.get(row.suggestedRecordId) ?? 0) + 1);
+  }
+  for (const row of rows) {
+    if (!row.suggestedRecordId || row.selectedRecordId) continue;
+    if ((suggestionCounts.get(row.suggestedRecordId) ?? 0) < 2) continue;
+    row.reason = "Pick one item for this price.";
+    row.includeInBatch = false;
+    row.state = "review";
+  }
+  counts.ready = 0;
+  counts.review = 0;
+  counts.unchanged = 0;
+  counts.excluded = 0;
+  counts.held = 0;
+  for (const row of rows) pushCount(counts, row.state);
 
   return { abstain: null, warnings, rows, counts, amountUnitRequired: unitBlocked };
 }
@@ -484,6 +575,9 @@ function buildRow(args: {
   held: Set<string>;
   unitBlocked: boolean;
   confirmed: boolean;
+  formulaPrice?: boolean;
+  unsafePrice?: CellMeta["kind"];
+  priceHidden?: boolean;
 }): ReviewRow {
   const coordinate = cellRef(args.sourceRow, args.input.range.firstColumn);
   const base = {
@@ -503,6 +597,9 @@ function buildRow(args: {
     includeInBatch: false,
     needsPriceConfirm: false,
     looseMatch: false,
+    matchReason: "",
+    priceSource: args.formulaPrice ? "formula" : args.unsafePrice ?? "",
+    needsFormulaConfirm: false,
   };
 
   if (args.input.purpose === "menu") return menuRow(args, base);
@@ -570,8 +667,15 @@ function menuRow(
   if (!args.itemName) {
     return { ...base, state: "held", reason: "This row has no item name." };
   }
+  if (args.priceHidden) {
+    return { ...base, priceCents: null, state: "held", reason: "The price column is hidden, so it was left out." };
+  }
   if (args.retailCollision || !args.hasRetail) {
     return { ...base, priceCents: null, state: "held", reason: "Choose the price column before reading a price." };
+  }
+  const unsafeReason = unsafePriceReason(args.unsafePrice);
+  if (unsafeReason) {
+    return { ...base, priceCents: null, state: "held", reason: unsafeReason };
   }
   if (args.unitBlocked) {
     const suggestion = suggestionForMenu(menu, args.itemName ?? "", args.size);
@@ -616,16 +720,21 @@ function menuRow(
       priceCents: args.priceCents,
       unitBlocked: args.unitBlocked,
       confirmed: args.confirmed,
+      formula: args.formulaPrice === true,
     });
+    const matchReason = suggestion ? matchReasonFor(args.itemName ?? "", args.size, suggestion.name) : "";
     return {
       ...base,
       ...flags,
       includeInBatch: Boolean(suggestion) && flags.includeInBatch,
       suggestedRecordId: suggestion?.id ?? null,
+      matchReason,
       state: "review",
-      reason: suggestion
-        ? `${suggestion.name} is on the menu. Use it to update the price.`
-        : "This item is not on the menu yet. Add it on Menu.",
+      reason: flags.needsFormulaConfirm
+        ? "This price is a formula result. Check it on this row, or export plain values."
+        : suggestion
+          ? `${suggestion.name} is on the menu. Use it to update the price.`
+          : "This item is not on the menu yet. Add it on Menu.",
     };
   }
   if (args.held.has(target.id)) {
@@ -651,7 +760,21 @@ function menuRow(
     priceCents: args.priceCents,
     unitBlocked: args.unitBlocked,
     confirmed: args.confirmed,
+    formula: args.formulaPrice === true,
   });
+  const matchReason = matchReasonFor(args.itemName ?? "", args.size, target.name);
+  if (flags.needsFormulaConfirm) {
+    return {
+      ...base,
+      ...flags,
+      includeInBatch: false,
+      currentCents: target.priceCents,
+      selectedRecordId: target.id,
+      matchReason,
+      state: "review",
+      reason: "This price is a formula result. Check it on this row, or export plain values.",
+    };
+  }
   if (flags.needsPriceConfirm) {
     return {
       ...base,
@@ -659,6 +782,7 @@ function menuRow(
       includeInBatch: false,
       currentCents: target.priceCents,
       selectedRecordId: target.id,
+      matchReason,
       state: "review",
       reason: confirmReason(target.priceCents, args.priceCents),
     };
@@ -670,6 +794,7 @@ function menuRow(
       includeInBatch: false,
       currentCents: target.priceCents,
       selectedRecordId: target.id,
+      matchReason,
       state: "unchanged",
       publicEffect: "The displayed price stays the same.",
       reason: "This price already matches.",
@@ -681,6 +806,7 @@ function menuRow(
     includeInBatch: false,
     currentCents: target.priceCents,
     selectedRecordId: target.id,
+    matchReason,
     state: "ready",
     publicEffect: "The displayed price can change. Buy and Reserve stay as they are.",
     reason: "This price can be updated.",

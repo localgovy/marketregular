@@ -1,4 +1,5 @@
 import { reviewGrid, type MoneyUnit, type ReviewResult, type ReviewRow } from "@/lib/imports/diff";
+import type { CellMeta } from "@/lib/imports/sources/cells";
 import { extremePriceChange } from "@/lib/imports/prices";
 import type { RosterOrigin } from "@/lib/imports/classify";
 import type { CellGrid, TableRange } from "@/lib/imports/regions";
@@ -19,6 +20,7 @@ export type ImportDesk = {
   moneyUnit: MoneyUnit | null;
   confirmedRows: number[];
   sourceWarning: string | null;
+  cells?: CellMeta[][];
 };
 
 export function emptyDesk(snapshot: ImportSnapshot): ImportDesk {
@@ -49,6 +51,7 @@ export function withGrid(desk: ImportDesk, grid: CellGrid, sourceWarning: string
     selections: {},
     moneyUnit: null,
     confirmedRows: [],
+    cells,
   };
 }
 
@@ -84,6 +87,7 @@ export function reviewDesk(desk: ImportDesk): ReviewResult {
     roster: desk.snapshot.kind === "market" ? desk.snapshot.roster : [],
     menu: desk.snapshot.kind === "vendor" ? desk.snapshot.menu : [],
     warnings,
+    cells: desk.cells,
   });
 }
 

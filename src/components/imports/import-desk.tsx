@@ -19,8 +19,10 @@ import type { CellGrid, TableRange } from "@/lib/imports/regions";
 import { presentGrid } from "@/lib/imports/regions";
 import type { ImportSnapshot } from "@/lib/imports/snapshot";
 import { TEXT_EXPORT_NOTE } from "@/lib/imports/sources/limits";
-import { looksLikeXls, looksLikeXlsx, parseXlsx } from "@/lib/imports/sources/xlsx";
-import { readDelimited } from "@/lib/imports/sources/worker-client";
+import { decodeImportText } from "@/lib/imports/sources/delimited";
+import type { CellMeta, SheetInfo } from "@/lib/imports/sources/cells";
+import { looksLikeXls, looksLikeXlsx } from "@/lib/imports/sources/xlsx";
+import { readDelimited, readXlsx } from "@/lib/imports/sources/worker-client";
 import type { MoneyUnit } from "@/lib/imports/diff";
 import { claimApply, type ImportedMenuPrice } from "@/lib/imports/forms";
 import { priceCheckAttempt, priceSelectionSignature, saveCheckedPrices, type SaveReceipt } from "@/lib/imports/save-client";
@@ -142,8 +144,9 @@ export function ImportDesk({
     next.moneyUnit = moneyUnit;
     next.confirmedRows = confirmedRows;
     next.sourceWarning = note;
+    next.cells = cells;
     return next;
-  }, [snapshot, purpose, locale, grid, range, overrides, selections, moneyUnit, confirmedRows, note]);
+  }, [snapshot, purpose, locale, grid, range, overrides, selections, moneyUnit, confirmedRows, note, cells]);
   const review = useMemo(() => (purpose && range ? reviewDesk(desk) : null), [desk, purpose, range]);
   const ready = review?.counts.ready ?? 0;
   const duplicateSelection = useMemo(() => {
@@ -212,11 +215,16 @@ export function ImportDesk({
         }
         if (looksLikeXlsx(bytes) || source.name.toLowerCase().endsWith(".xlsx")) {
           setPaste("");
-          result = await parseXlsx(bytes.buffer);
+          const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          setXlsxBuffer(buffer);
+          result = await readXlsx(buffer.slice(0), controller.signal);
         } else {
-          const text = new TextDecoder().decode(bytes);
-          setPaste(text);
-          result = await readDelimited(text, controller.signal);
+          const decoded = decodeImportText(bytes);
+          setPaste(decoded.text);
+          result = await readDelimited(decoded.text, controller.signal);
+          if (result.ok && decoded.windows) {
+            result = { ...result, note: `${result.note} This file was read as a Windows spreadsheet export.` };
+          }
         }
       }
     } catch {

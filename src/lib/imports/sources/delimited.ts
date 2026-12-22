@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import { displayCell } from "@/lib/imports/normalize";
+import type { CellMeta, SheetExclusions, SheetInfo } from "@/lib/imports/sources/cells";
 import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_CELL_CHARS,
@@ -14,6 +15,10 @@ export type DelimitedGrid = {
   ok: true;
   grid: string[][];
   note: string;
+  cells?: CellMeta[][];
+  sheets?: SheetInfo[];
+  exclusions?: SheetExclusions;
+  needsSheetChoice?: boolean;
 };
 
 export type DelimitedFailure = {
@@ -85,6 +90,25 @@ function brokenQuote(errors: Papa.ParseError[]) {
   return errors.some((error) => error.type === "Quotes" || error.code === "MissingQuotes" || error.code === "InvalidQuotes");
 }
 
+/** UTF-8 first. Windows-1252 only when the bytes are not valid UTF-8. */
+export function decodeImportText(bytes: Uint8Array) {
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), windows: false };
+  } catch {
+    return { text: new TextDecoder("windows-1252").decode(bytes), windows: true };
+  }
+}
+
+function splitFrenchDecimals(grid: string[][], delimiter: "," | ";" | "\t" | undefined) {
+  if (delimiter !== ",") return false;
+  const width = grid[0]?.length ?? 0;
+  if (width < 2) return false;
+  return grid.slice(1).some((row) => {
+    if (row.length <= width) return false;
+    return row.some((cell) => /^\d{1,2}(?:\s*\$)?$/.test(cell.trim()));
+  });
+}
+
 /** Quoted CSV, TSV, or semicolon text. Values stay strings. Oversized input is rejected, never cut down. */
 export function parseDelimited(text: string, now = () => Date.now()): DelimitedResult {
   if (text.includes("\u0000")) {
@@ -147,5 +171,8 @@ export function parseDelimited(text: string, now = () => Date.now()): DelimitedR
   });
   if (failed) return { ok: false, error: failed };
   if (!grid.length) return { ok: false, error: "That file has no rows." };
+  if (splitFrenchDecimals(grid, delimiter)) {
+    return { ok: false, error: "This file splits French amounts on commas. Save it with semicolons, or copy the cells." };
+  }
   return { ok: true, grid, note: TEXT_EXPORT_NOTE };
 }

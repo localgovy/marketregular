@@ -345,6 +345,9 @@ test("private menu rows expose only their coordinate and exclusion, even if sele
       includeInBatch: false,
       needsPriceConfirm: false,
       looseMatch: false,
+      matchReason: "",
+      priceSource: "",
+      needsFormulaConfirm: false,
     });
   }
   assert.deepEqual(selectedPriceItems(desk), []);

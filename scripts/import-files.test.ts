@@ -5,6 +5,7 @@ import { reviewGrid } from "../src/lib/imports/diff.ts";
 import { columnPicture, inferMarketPurpose, inferPriceLocale } from "../src/lib/imports/present.ts";
 import { presentGrid, suggestRange } from "../src/lib/imports/regions.ts";
 import { abstentionSheets, applicationsSheet, englishMenuSheet, frenchMenuSheet, frenchPlainMenuSheet, plainMenuSheet, shopifyMenuSheet } from "./fixtures/import-accuracy.ts";
+import { suggestedPriceBatch } from "../src/lib/imports/state.ts";
 import { parseXlsx } from "../src/lib/imports/sources/xlsx.ts";
 import {
   bilingualNegativeGrid,
@@ -397,6 +398,168 @@ test("an xlsx yes-or-no cell and a date cell are not read as prices", async () =
   if (!parsed.ok) return;
   assert.equal(parsed.grid[1]?.[1], "Yes");
   assert.match(parsed.grid[2]?.[1] ?? "", /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("excel percentages, fractions, hidden cells, and cached formulas are not ordinary prices", async () => {
+  const honeyMenu = [{
+    id: "honey",
+    name: "Honey",
+    priceCents: 700,
+    revision: "a".repeat(32),
+    forSale: false,
+    containsAlcohol: false,
+    productCategory: null,
+  }];
+
+  async function reviewBook(sheet: string, styles?: string, extra?: Record<string, string>, workbook?: string, rels?: string) {
+    const files: Record<string, string> = {
+      "xl/workbook.xml": workbook ?? '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      "xl/_rels/workbook.xml.rels": rels ?? '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+      "xl/worksheets/sheet1.xml": sheet,
+      ...(extra ?? {}),
+    };
+    if (styles) files["xl/styles.xml"] = styles;
+    const parsed = await parseXlsx(deflatedZip(files));
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const range = suggestRange(parsed.grid);
+    assert.equal(range.ok, true);
+    if (!range.ok) throw new Error(range.abstain);
+    const review = reviewGrid({
+      purpose: "menu",
+      grid: parsed.grid,
+      range: range.range,
+      locale: "en-CA",
+      menu: honeyMenu,
+      cells: parsed.cells,
+    });
+    return { parsed, review };
+  }
+
+  const percentStyles = `<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="10"/></cellXfs></styleSheet>`;
+  const percent = await reviewBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"><v>0.75</v></c></row>
+    </sheetData></worksheet>`,
+    percentStyles,
+  );
+  assert.notEqual(percent.parsed.grid[1]?.[1], "0.75");
+  assert.equal(percent.review.rows[0]?.priceCents, null);
+  assert.equal(percent.review.rows[0]?.includeInBatch, false);
+  assert.match(percent.review.rows[0]?.reason ?? "", /percentage/i);
+  assert.deepEqual(suggestedPriceBatch(percent.review.rows), {});
+
+  const builtinNine = await reviewBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"><v>0.75</v></c></row>
+    </sheetData></worksheet>`,
+    `<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="9"/></cellXfs></styleSheet>`,
+  );
+  assert.equal(builtinNine.review.rows[0]?.priceCents, null);
+
+  const customPercent = await reviewBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"><v>0.75</v></c></row>
+    </sheetData></worksheet>`,
+    `<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="0.00%"/></numFmts><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>`,
+  );
+  assert.equal(customPercent.review.rows[0]?.priceCents, null);
+
+  const fraction = await reviewBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"><v>0.5</v></c></row>
+    </sheetData></worksheet>`,
+    `<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="12"/></cellXfs></styleSheet>`,
+  );
+  assert.equal(fraction.review.rows[0]?.priceCents, null);
+  assert.equal(fraction.review.rows[0]?.includeInBatch, false);
+
+  const currency = `<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>`;
+  const hiddenRow = await parseXlsx(priceBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2" hidden="1"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"><v>9.99</v></c></row>
+      <row r="3"><c r="A3" t="inlineStr"><is><t>Jam</t></is></c><c r="B3" s="1"><v>6.00</v></c></row>
+    </sheetData></worksheet>`,
+    currency,
+  ));
+  assert.equal(hiddenRow.ok, true);
+  if (!hiddenRow.ok) return;
+  const hiddenRange = suggestRange(hiddenRow.grid);
+  assert.equal(hiddenRange.ok, true);
+  if (!hiddenRange.ok) return;
+  const hiddenReview = reviewGrid({
+    purpose: "menu",
+    grid: hiddenRow.grid,
+    range: hiddenRange.range,
+    locale: "en-CA",
+    menu: [
+      ...honeyMenu,
+      { id: "jam", name: "Jam", priceCents: 500, revision: "a".repeat(32), forSale: false, containsAlcohol: false, productCategory: null },
+    ],
+    cells: hiddenRow.cells,
+  });
+  const hiddenHoney = hiddenReview.rows.find((row) => row.itemName === "Honey" || row.reason.toLowerCase().includes("hidden"));
+  assert.ok(hiddenHoney);
+  assert.notEqual(hiddenHoney?.priceCents, 999);
+  assert.equal(hiddenHoney?.includeInBatch, false);
+  assert.equal(hiddenReview.rows.some((row) => row.itemName === "Honey" && row.includeInBatch), false);
+  assert.equal(Object.values(suggestedPriceBatch(hiddenReview.rows)).includes("honey"), false);
+
+  const hiddenCol = await parseXlsx(priceBook(
+    `<worksheet><cols><col min="2" max="2" hidden="1"/></cols><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2" s="1"><v>7.50</v></c></row>
+    </sheetData></worksheet>`,
+    currency,
+  ));
+  assert.equal(hiddenCol.ok, true);
+  if (!hiddenCol.ok) return;
+  const hiddenColRange = suggestRange(hiddenCol.grid.map((row, index) => index === 0 ? ["Product name", "Item description"] : ["Honey", "Raw"]));
+  const priceHidden = reviewGrid({
+    purpose: "menu",
+    grid: hiddenCol.grid,
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: honeyMenu,
+    cells: hiddenCol.cells,
+  });
+  assert.equal(priceHidden.rows[0]?.priceCents, null);
+  assert.equal(priceHidden.rows[0]?.includeInBatch, false);
+  void hiddenColRange;
+
+  const hiddenSheet = await parseXlsx(deflatedZip({
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Secret" sheetId="1" state="hidden" r:id="rId1"/><sheet name="Public" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+    "xl/worksheets/sheet1.xml": `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2"><v>99</v></c></row>
+    </sheetData></worksheet>`,
+    "xl/worksheets/sheet2.xml": `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Jam</t></is></c><c r="B2"><v>6</v></c></row>
+    </sheetData></worksheet>`,
+  }));
+  assert.equal(hiddenSheet.ok, true);
+  if (!hiddenSheet.ok) return;
+  assert.equal(hiddenSheet.grid[1]?.[0], "Jam");
+  assert.notEqual(hiddenSheet.grid[1]?.[0], "Honey");
+
+  const formula = await reviewBook(
+    `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Product name</t></is></c><c r="B1" t="inlineStr"><is><t>Retail price CAD</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Honey</t></is></c><c r="B2"><f>4+5</f><v>7.50</v></c></row>
+    </sheetData></worksheet>`,
+  );
+  assert.equal(formula.parsed.cells?.[1]?.[1]?.formula, true);
+  assert.equal(formula.review.rows[0]?.includeInBatch, false);
+  assert.equal(formula.review.rows[0]?.needsFormulaConfirm, true);
+  assert.match(formula.review.rows[0]?.reason ?? "", /formula/i);
+  assert.deepEqual(suggestedPriceBatch(formula.review.rows), {});
 });
 
 test("cancellation drops the parse and does not return cells", async () => {
