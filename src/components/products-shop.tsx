@@ -603,6 +603,18 @@ function Landing({
           </div>
         ) : null}
       </section>
+      <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3" aria-label={`${SITE_NAME} directory counts`}>
+        {[
+          [census.menus, "menu items"],
+          [census.vendors, "vendors"],
+          [census.markets, "markets"],
+        ].map(([count, label]) => (
+          <div key={String(label)} className="grid gap-1 bg-chalk px-2.5 py-2.5 ring-1 ring-border sm:px-4 sm:py-3">
+            <p className="type-census text-2xl leading-none text-board sm:text-3xl">{formatCensus(Number(count))}</p>
+            <p className="text-sm text-muted-foreground sm:text-base">{label}</p>
+          </div>
+        ))}
+      </div>
       <Rail
         title="At the markets this weekend"
         description={`${weekendDateLabel(now)} · Toronto and the GTA`}
@@ -721,18 +733,6 @@ function Landing({
           ))}
         </nav>
       </section>
-      <div className="mt-8 grid gap-3 sm:grid-cols-3" aria-label={`${SITE_NAME} directory counts`}>
-        {[
-          [census.menus, "menu items"],
-          [census.vendors, "vendors"],
-          [census.markets, "markets"],
-        ].map(([count, label]) => (
-          <div key={String(label)} className="flex items-baseline gap-2 bg-chalk px-4 py-3 ring-1 ring-border">
-            <p className="type-census text-3xl leading-none text-board">{formatCensus(Number(count))}</p>
-            <p className="text-base text-muted-foreground">{label}</p>
-          </div>
-        ))}
-      </div>
     </>
   );
 }
