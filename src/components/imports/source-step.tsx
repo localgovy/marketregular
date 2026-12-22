@@ -55,10 +55,10 @@ export function SourceStep({
             Read the cells
           </button>
           <label className={importSecondary + " cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"}>
-            Choose a CSV
+            Choose a CSV or Excel file
             <input
               type="file"
-              accept=".csv,text/csv,text/plain,text/tab-separated-values"
+              accept=".csv,.xlsx,text/csv,text/plain,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="sr-only"
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];

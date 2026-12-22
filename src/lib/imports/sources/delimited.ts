@@ -4,6 +4,7 @@ import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_CELL_CHARS,
   MAX_IMPORT_CELLS,
+  MAX_IMPORT_COLUMNS,
   MAX_IMPORT_MS,
   MAX_IMPORT_ROWS,
   TEXT_EXPORT_NOTE,
@@ -118,6 +119,11 @@ export function parseDelimited(text: string, now = () => Date.now()): DelimitedR
         return;
       }
       const values = (Array.isArray(result.data) ? result.data : []).map((value) => displayCell(value));
+      if (values.length > MAX_IMPORT_COLUMNS) {
+        failed = "This file has more than 256 columns.";
+        parser.abort();
+        return;
+      }
       if (grid.length >= MAX_IMPORT_ROWS) {
         failed = "This file has more than 10,000 rows.";
         parser.abort();

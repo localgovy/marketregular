@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { reviewGrid } from "../src/lib/imports/diff.ts";
 import { columnPicture, inferMarketPurpose, inferPriceLocale } from "../src/lib/imports/present.ts";
 import { presentGrid, suggestRange } from "../src/lib/imports/regions.ts";
-import { abstentionSheets, applicationsSheet, englishMenuSheet, frenchMenuSheet } from "./fixtures/import-accuracy.ts";
+import { abstentionSheets, applicationsSheet, englishMenuSheet, frenchMenuSheet, frenchPlainMenuSheet, plainMenuSheet, shopifyMenuSheet } from "./fixtures/import-accuracy.ts";
+import { parseXlsx } from "../src/lib/imports/sources/xlsx.ts";
 import {
   bilingualNegativeGrid,
   cedarMarket,
@@ -15,7 +16,7 @@ import {
   vendorStatusGrid,
 } from "./fixtures/imports.ts";
 import { parseDelimited } from "../src/lib/imports/sources/delimited.ts";
-import { MAX_IMPORT_BYTES, MAX_IMPORT_CELL_CHARS, MAX_IMPORT_ROWS } from "../src/lib/imports/sources/limits.ts";
+import { MAX_IMPORT_BYTES, MAX_IMPORT_CELL_CHARS, MAX_IMPORT_COLUMNS, MAX_IMPORT_ROWS } from "../src/lib/imports/sources/limits.ts";
 import { readDelimited } from "../src/lib/imports/sources/worker-client.ts";
 
 test("quoted CSV, semicolons, tabs, and a byte order mark stay strings", () => {
@@ -50,6 +51,8 @@ test("binary files, broken quotes, and oversized input are rejected whole", () =
   assert.match(parseDelimited(`a\n${"y".repeat(MAX_IMPORT_CELL_CHARS + 1)}`).error ?? "", /16 KB/);
   const rows = ["h", ...Array.from({ length: MAX_IMPORT_ROWS + 1 }, () => "v")].join("\n");
   assert.match(parseDelimited(rows).error ?? "", /10,000/);
+  const wide = `${Array.from({ length: MAX_IMPORT_COLUMNS + 1 }, (_, i) => `c${i}`).join(",")}\n`;
+  assert.match(parseDelimited(wide).error ?? "", /256 columns/);
 });
 
 test("a title line does not decide the delimiter, and a mixed delimiter is refused", () => {
@@ -205,6 +208,85 @@ test("held-out exports count wrong matches, misses, held rows, and sheet abstent
   t.diagnostic(JSON.stringify(counts));
   assert.deepEqual(differences, []);
   assert.deepEqual(counts, { correctMatches: 16, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 1, heldRows: 5, excludedRows: 2, abstainedSheets: 2 });
+});
+
+function crc32(bytes: Uint8Array) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function storedZip(files: Record<string, string>) {
+  const encoder = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const nameBytes = encoder.encode(name);
+    const data = encoder.encode(text);
+    const crc = crc32(data);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(8, 0, true);
+    localView.setUint32(14, crc, true);
+    localView.setUint32(18, data.length, true);
+    localView.setUint32(22, data.length, true);
+    localView.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    const central = new Uint8Array(46 + nameBytes.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint32(16, crc, true);
+    centralView.setUint32(20, data.length, true);
+    centralView.setUint32(24, data.length, true);
+    centralView.setUint16(28, nameBytes.length, true);
+    centralView.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    locals.push(local);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const eocdView = new DataView(eocd.buffer);
+  eocdView.setUint32(0, 0x06054b50, true);
+  eocdView.setUint16(8, locals.length, true);
+  eocdView.setUint16(10, locals.length, true);
+  eocdView.setUint32(12, centralSize, true);
+  eocdView.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + centralSize + 22);
+  let cursor = 0;
+  for (const part of [...locals, ...centrals, eocd]) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  return out.buffer;
+}
+
+test("an xlsx first sheet reads stored values and leaves a blank formula", async () => {
+  const workbook = storedZip({
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/sharedStrings.xml": "<sst><si><t>Name</t></si><si><t>Price</t></si><si><t>Honey 250 g</t></si></sst>",
+    "xl/worksheets/sheet1.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><f>1+1</f></c></row></sheetData></worksheet>',
+  });
+  const parsed = await parseXlsx(workbook);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.deepEqual(parsed.grid[0], ["Name", "Price"]);
+  assert.equal(parsed.grid[1]?.[0], "Honey 250 g");
+  assert.equal(parsed.grid[1]?.[1], "");
+  assert.match(parsed.note, /formula with no stored value/i);
+
+  const older = await parseXlsx(Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0).buffer);
+  assert.equal(older.ok, false);
+  if (older.ok) return;
+  assert.match(older.error, /older Excel file/);
 });
 
 test("cancellation drops the parse and does not return cells", async () => {

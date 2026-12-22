@@ -19,6 +19,7 @@ import type { CellGrid, TableRange } from "@/lib/imports/regions";
 import { presentGrid } from "@/lib/imports/regions";
 import type { ImportSnapshot } from "@/lib/imports/snapshot";
 import { TEXT_EXPORT_NOTE } from "@/lib/imports/sources/limits";
+import { looksLikeXls, looksLikeXlsx, parseXlsx } from "@/lib/imports/sources/xlsx";
 import { readDelimited } from "@/lib/imports/sources/worker-client";
 import type { MoneyUnit } from "@/lib/imports/diff";
 import { claimApply, type ImportedMenuPrice } from "@/lib/imports/forms";
@@ -197,18 +198,33 @@ export function ImportDesk({
     setServerCheck(null);
     setReading(true);
     setSourceError(null);
-    let text: string;
+    let result: Awaited<ReturnType<typeof readDelimited>>;
     try {
-      text = typeof source === "string" ? source : await source.text();
+      if (typeof source === "string") {
+        setPaste(source);
+        result = await readDelimited(source, controller.signal);
+      } else {
+        const bytes = new Uint8Array(await source.arrayBuffer());
+        if (looksLikeXls(bytes) || source.name.toLowerCase().endsWith(".xls")) {
+          setReading(false);
+          setSourceError("This is an older Excel file. Export a CSV, or copy the cells.");
+          return;
+        }
+        if (looksLikeXlsx(bytes) || source.name.toLowerCase().endsWith(".xlsx")) {
+          setPaste("");
+          result = await parseXlsx(bytes.buffer);
+        } else {
+          const text = new TextDecoder().decode(bytes);
+          setPaste(text);
+          result = await readDelimited(text, controller.signal);
+        }
+      }
     } catch {
       if (controller.signal.aborted) return;
       setReading(false);
-      setSourceError("That CSV couldn’t be read. Try choosing it again.");
+      setSourceError("That file couldn’t be read. Try choosing it again.");
       return;
     }
-    if (controller.signal.aborted) return;
-    setPaste(text);
-    const result = await readDelimited(text, controller.signal);
     if (controller.signal.aborted) return;
     setReading(false);
     if (!result.ok) {
