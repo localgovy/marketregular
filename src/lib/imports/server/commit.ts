@@ -33,7 +33,6 @@ async function actor(vendorId: string, intent: "preview" | "commit" | "receipt")
   }
   const service = createServiceClient();
   if (!service) return { ok: false as const, response: importJson({ error: "Import is not available." }, 503) };
-  if (intent === "receipt") return { ok: true as const, user, service };
   const slot = await service.rpc("take_import_request", { p_actor: user.id });
   if (slot.error || slot.data !== true) {
     const limited = slot.data === false;
@@ -218,6 +217,5 @@ export async function readImportReceipt(request: Request) {
   if (!items || typeof changed !== "number" || !Number.isInteger(changed) || changed < 1) {
     return importJson({ error: "The save could not be confirmed." }, 503);
   }
-  await refreshPublicPrices(gate.service, body.body.vendorId);
   return importJson({ items, changed });
 }

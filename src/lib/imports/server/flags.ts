@@ -9,9 +9,14 @@ function cohortHas(listingId: string) {
     .includes(listingId.toLowerCase());
 }
 
+/** The preview flag alone. Listing pages still check the cohort. */
+export function importPreviewFlagOn() {
+  return process.env.OWNER_IMPORT_PREVIEW === "1";
+}
+
 /** Off unless the server flag and the listing cohort both allow it. */
 export function importPreviewEnabled(listingId: string) {
-  return process.env.OWNER_IMPORT_PREVIEW === "1" && cohortHas(listingId);
+  return importPreviewFlagOn() && cohortHas(listingId);
 }
 
 export function importPriceWritesEnabled(listingId: string) {

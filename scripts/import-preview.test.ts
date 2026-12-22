@@ -107,7 +107,14 @@ test("a commit needs the signed preview for this exact review attempt", async ()
   assert.equal(rejected.ok, false);
   const commit = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/lib/imports/server/commit.ts"), "utf8");
   assert.match(commit, /export async function commitImport[\s\S]*readCommitRequest/);
-  assert.match(commit, /if \(intent === "receipt"\) return[^\n]*\n\s*const slot = await service\.rpc\("take_import_request"/);
+  assert.match(commit, /const slot = await service\.rpc\("take_import_request"/);
+  assert.doesNotMatch(commit, /if \(intent === "receipt"\) return/);
   const commitHandler = commit.slice(commit.indexOf("export async function commitImport"), commit.indexOf("export async function readImportReceipt"));
   assert.doesNotMatch(commitHandler, /compareOwnedPrices|menuRows/);
+  const receiptHandler = commit.slice(commit.indexOf("export async function readImportReceipt"));
+  assert.doesNotMatch(receiptHandler, /refreshPublicPrices/);
+  const invalidate = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/lib/imports/server/invalidate.ts"), "utf8");
+  assert.match(invalidate, /revalidatePath\("\/find\/\[slug\]", "page"\)/);
+  assert.match(invalidate, /revalidatePath\("\/products"\)/);
+  assert.match(invalidate, /revalidatePath\("\/products\/browse\/\[aisle\]\/\[sort\]", "page"\)/);
 });

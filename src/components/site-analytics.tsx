@@ -23,8 +23,28 @@ export function SiteAnalytics() {
     null,
   );
 
+  const blocked = isAuthAnalyticsPath(pathname) || isImportAnalyticsPath(pathname);
+  const leftBlocked = useRef(false);
+
   useEffect(() => {
-    if (isAuthAnalyticsPath(pathname) || isImportAnalyticsPath(pathname) || started.current) return;
+    const disableKey = `ga-disable-${GA_MEASUREMENT_ID}`;
+    (window as unknown as Record<string, boolean | undefined>)[disableKey] = blocked;
+    if (blocked) {
+      leftBlocked.current = true;
+      return;
+    }
+    if (!leftBlocked.current) return;
+    leftBlocked.current = false;
+    const gtag = (window as Window & { gtag?: (...args: unknown[]) => void }).gtag;
+    if (typeof gtag !== "function") return;
+    const page = new URL(location.href);
+    for (const key of ANALYTICS_REDACT_PARAMS) page.searchParams.delete(key);
+    page.hash = "";
+    gtag("event", "page_view", { page_location: `${page.origin}${page.pathname}${page.search}` });
+  }, [blocked]);
+
+  useEffect(() => {
+    if (blocked || started.current) return;
 
     const start = () => {
       if (started.current) return;
@@ -50,7 +70,7 @@ export function SiteAnalytics() {
         window.cancelIdleCallback(idleId);
       }
     };
-  }, [pathname]);
+  }, [blocked, pathname]);
 
   useEffect(() => {
     if (!ready) return;
@@ -63,11 +83,11 @@ export function SiteAnalytics() {
     };
   }, [ready]);
 
-  if (isAuthAnalyticsPath(pathname) || isImportAnalyticsPath(pathname) || !ready) return null;
+  if (!ready) return null;
 
   return (
     <>
-      {Analytics ? <Analytics beforeSend={beforeSend} /> : null}
+      {!blocked && Analytics ? <Analytics beforeSend={beforeSend} /> : null}
       <Script
         src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
         strategy="afterInteractive"

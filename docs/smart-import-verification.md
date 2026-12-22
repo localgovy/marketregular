@@ -8,7 +8,7 @@ Run verification against a disposable environment with synthetic data. Do not po
 - `OWNER_IMPORT_PREVIEW` and `OWNER_IMPORT_PRICE_WRITES` are off unless set to `1`. A listing id must also be in `OWNER_IMPORT_COHORT`.
 - Vendor price writes update `vendor_menus.price_cents` on existing items that are not for sale and are not alcohol. Markets do not get an Apply button.
 - A new explicit price check uses a fresh operation key. Retries reuse it. A lost response can recover the same receipt without a second write. Receipts contain IDs and an original count, not the sheet or original price history.
-- Signed price checks and commits share a request budget of 30 per actor per 10 minutes. A successful import charges one owner save and counts the actual number of changed prices against the 500/hour and 2,000/day budgets.
+- Signed price checks, commits, and receipt lookups share a request budget of 30 per actor per 10 minutes. A successful import charges one owner save and counts the actual number of changed prices against the 500/hour and 2,000/day budgets. A receipt lookup returns the saved prices and does not refresh public pages.
 
 ## Local evidence
 
@@ -18,7 +18,8 @@ Run verification against a disposable environment with synthetic data. Do not po
 - Held-out English and French menu and roster fixtures: 10 correct suggestions, zero wrong suggestions, one missed match, two unmatched rows, one ambiguous row, five held rows, two excluded rows, and two sheets where the importer declined to infer a range. This is a small synthetic sample; it does not estimate accuracy on owner sheets.
 - Chrome against `next build` / `next start` and a loopback Supabase HTTP fixture: opened the noindex frame from both editors, pasted and saved from the desktop vendor editor, pasted again without closing, recovered a deliberately lost commit response via its receipt, and completed another save using Tab and Enter at 390 px. At 390 px the market CSV review kept the file picker visibly focused, made no writes, and Escape returned focus to the editor trigger.
 - Inspected actual browser POST bodies: the check and commit sent the allowlisted item fields, the receipt sent only listing and operation IDs, and retries reused the original key while a new check used a different key. The synthetic private marker did not appear in requests and no analytics calls were observed from the desk or either editor. Third-party requests were intercepted before transmission.
-- All 532 tests passed, including 81 import tests. TypeScript, importer lint, and the production build passed. The emitted browser chunks contain no `crypto-browserify` or Diffie–Hellman polyfill markers. Whole-repo lint still reports the pre-existing `react-hooks/set-state-in-effect` error in `src/components/markets-floor.tsx`; it is outside this change.
+- All 547 tests passed, including 83 import tests. TypeScript, importer lint, and the production build passed. The emitted browser chunks contain no `crypto-browserify` or Diffie–Hellman polyfill markers. Whole-repo lint still reports the pre-existing `react-hooks/set-state-in-effect` error in `src/components/markets-floor.tsx`, and the later products page reports the same rule in `src/components/products-shop.tsx`; neither is part of this change.
+- After the fix release, a flags-off production build hid `/owner-import` and the spreadsheet privacy paragraph, kept the analytics sentence, and a synthetic owner save left `Saved.` on screen. A flags-on rebuild served `/owner-import` and passed the same browser smoke. Receipt lookups now share the import request budget and no longer refresh public price caches.
 
 ## Release order
 

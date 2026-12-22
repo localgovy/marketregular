@@ -89,6 +89,12 @@ test("the framed desk stays outside the production preview rewrite and has no fi
   const desk = source(`app${IMPORT_DESK_PATH}/page.tsx`);
   assert.match(desk, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false\s*\}/);
   assert.match(desk, /<ImportFrame\s*\/>/);
+  assert.match(desk, /importPreviewFlagOn\(\)/);
+  assert.match(desk, /notFound\(\)/);
+  const privacy = source("app/privacy/page.tsx");
+  assert.match(privacy, /importPreviewFlagOn\(\)/);
+  assert.match(privacy, /left out of analytics/);
+  assert.match(source("components/site-analytics.tsx"), /ga-disable-\$\{GA_MEASUREMENT_ID\}/);
   assert.match(source("components/imports/import-dialog.tsx"), /\$\{IMPORT_DESK_PATH\}\$\{importFrameHash\(snapshot\)\}/);
   assert.match(source(`app${IMPORT_FIXTURE_PATH}/page.tsx`), /NODE_ENV !== "development"\) notFound\(\)/);
 });
