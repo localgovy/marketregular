@@ -145,13 +145,46 @@ const loadCachedFindMenus = unstable_cache(
   { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG, MENU_PRICE_TAG] },
 );
 
+const FIND_MENU_TTL_MS = 120_000;
+const FIND_MENU_MEMORY_CAP = 48;
+const findMenuMemory = new Map<string, { at: number; rows: MenuRow[] }>();
+
+/** Price writes are off, so a short process cache cannot hide an imported price. */
+function retainPublicPrices() {
+  return process.env.OWNER_IMPORT_PRICE_WRITES !== "1";
+}
+
+function rememberFindMenus(key: string, rows: MenuRow[]) {
+  findMenuMemory.set(key, { at: Date.now(), rows });
+  if (findMenuMemory.size <= FIND_MENU_MEMORY_CAP) return;
+  let oldestKey = "";
+  let oldestAt = Infinity;
+  for (const [entryKey, entry] of findMenuMemory) {
+    if (entry.at < oldestAt) {
+      oldestAt = entry.at;
+      oldestKey = entryKey;
+    }
+  }
+  if (oldestKey) findMenuMemory.delete(oldestKey);
+}
+
 async function loadFindMenus(page: FindPageQuery): Promise<MenuRow[]> {
   const { slugs, classifiers } = findMatchKeys(page);
   if (!slugs.length && !classifiers.length) return [];
   const snap = await requireBuildSnapshot();
   if (snap) return snap.findMenus(slugs, classifiers) as MenuRow[];
-  // Runtime prices must go through the tagged cache after another instance imports a price.
-  return loadCachedFindMenus(slugs.join("\n"), classifiers.join("\n"));
+  const slugKey = slugs.join("\n");
+  const classifierKey = classifiers.join("\n");
+  if (!retainPublicPrices()) {
+    // Runtime prices must go through the tagged cache after another instance imports a price.
+    return loadCachedFindMenus(slugKey, classifierKey);
+  }
+  const memoryKey = `${slugKey}\0${classifierKey}`;
+  const hit = findMenuMemory.get(memoryKey);
+  if (hit && Date.now() - hit.at < FIND_MENU_TTL_MS) return hit.rows;
+  const rows = await loadCachedFindMenus(slugKey, classifierKey);
+  rememberFindMenus(memoryKey, rows);
+  return rows;
 }
 
 type FindMenuPage = {
@@ -380,6 +413,7 @@ const SEARCH_MEMORY_TTL_MS = 60_000;
 const SEARCH_MEMORY_CAP = 64;
 
 const searchRowsInFlight = new Map<string, Promise<RpcRow[]>>();
+const searchRowMemory = new Map<string, { at: number; rows: RpcRow[] }>();
 const vendorSearchMemory = new Map<string, { at: number; rows: VendorHit[] }>();
 
 function rememberMapEntry<T>(
@@ -394,8 +428,8 @@ function rememberMapEntry<T>(
 }
 
 /**
- * User-entered queries do not get durable entries. Share simultaneous lookups
- * but don't retain completed prices another worker cannot invalidate.
+ * User-entered queries do not get durable entries. Share simultaneous lookups.
+ * While price writes are off, keep a completed lookup in this process for a minute.
  */
 async function loadSearchRows(
   q: string,
@@ -437,9 +471,17 @@ function readSearchRows(
   offset: number,
 ): Promise<RpcRow[]> {
   const key = `${q}\0${openToday ? 1 : 0}\0${marketSlug}\0${day}\0${offset}`;
+  if (retainPublicPrices()) {
+    const hit = searchRowMemory.get(key);
+    if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return Promise.resolve(hit.rows);
+  }
   const pending = searchRowsInFlight.get(key);
   if (pending) return pending;
   const load = loadSearchRows(q, openToday, marketSlug, day, offset)
+    .then((rows) => {
+      if (retainPublicPrices()) rememberMapEntry(searchRowMemory, key, rows);
+      return rows;
+    })
     .finally(() => searchRowsInFlight.delete(key));
   searchRowsInFlight.set(key, load);
   return load;

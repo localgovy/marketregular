@@ -15,6 +15,9 @@ export function invalidateImportedVendor(
   try {
     revalidateTag(vendorMenuTag(vendorId), { expire: 0 });
     revalidateTag(MENU_PRICE_TAG, { expire: 0 });
+    revalidatePath("/find/[slug]", "page");
+    revalidatePath("/products");
+    revalidatePath("/products/browse/[aisle]/[sort]", "page");
     for (const path of paths) {
       if (path) revalidatePath(path);
     }

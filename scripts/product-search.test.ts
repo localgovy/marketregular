@@ -193,6 +193,9 @@ test("a find page loads its own menus, and a stall page does not rebuild the hom
   const stall = readFileSync(join(root, "src/lib/vendor-atlas-data.ts"), "utf8");
   assert.equal(search.includes("FIND_PAGES"), false);
   assert.match(search, /FIND_MENU_PAGE_CAP/);
+  assert.match(search, /OWNER_IMPORT_PRICE_WRITES !== "1"/);
+  assert.match(search, /findMenuMemory/);
+  assert.match(search, /searchRowMemory/);
   assert.equal(stall.includes("loadHomeAtlasData"), false);
   assert.equal(stall.includes("published_menus"), false);
 });
