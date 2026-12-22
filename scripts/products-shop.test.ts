@@ -56,6 +56,14 @@ test("retired product guides do not link back to the unfiltered catalogue", () =
   assert.match(productHref("honey", "Wildflower honey"), /^\/find\/honey-toronto$/);
 });
 
+test("landing rails render one full-width card, not a two-column grid", () => {
+  const source = readFileSync(new URL("../src/components/products-shop.tsx", import.meta.url), "utf8");
+  const rail = source.slice(source.indexOf("function Rail("), source.indexOf("function Results("));
+  assert.match(rail, /<ProductCard/);
+  assert.doesNotMatch(rail, /ProductGrid/);
+  assert.doesNotMatch(rail, /grid-cols-2/);
+});
+
 test("the shop ignores a late filter reply and restores the address bar", () => {
   const source = readFileSync(new URL("../src/components/products-shop.tsx", import.meta.url), "utf8");
   assert.match(source, /requestId/);

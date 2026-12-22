@@ -125,6 +125,7 @@ export function ProductCard({
   priority = false,
   resultIndex,
   nowMs,
+  className,
   onQuick,
   onSave,
 }: {
@@ -134,6 +135,7 @@ export function ProductCard({
   priority?: boolean;
   resultIndex?: number;
   nowMs?: number;
+  className?: string;
   onQuick: (item: ShopProduct) => void;
   onSave: (item: ShopProduct) => void;
 }) {
@@ -144,7 +146,10 @@ export function ProductCard({
     <li
       data-result-index={resultIndex}
       tabIndex={resultIndex == null ? undefined : -1}
-      className="flex min-w-0 flex-col bg-card ring-1 ring-border outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      className={cn(
+        "flex min-w-0 flex-col bg-card ring-1 ring-border outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        className,
+      )}
     >
       <div className="relative aspect-square border-b border-border bg-secondary">
         <button

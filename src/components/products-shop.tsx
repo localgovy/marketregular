@@ -10,6 +10,7 @@ import { StallEmblem } from "@/components/stall-emblem";
 import { useSaves } from "@/components/save-button";
 import {
   ChipFace,
+  ProductCard,
   ProductGrid,
   QuickView,
   shopChipClass,
@@ -642,11 +643,17 @@ function Rail({
       </div>
       <ul className="grid snap-x snap-mandatory auto-cols-[minmax(168px,180px)] grid-flow-col gap-2.5 overflow-x-auto py-1 sm:auto-cols-[minmax(210px,224px)]">
         {items.map((item, index) => (
-          <li key={item.id} className="min-w-0 snap-start">
-            <ul>
-              <ProductGrid items={[item]} query={query} savedIds={savedIds} nowMs={nowMs} eagerCount={index < 2 ? 1 : 0} columns="four" onQuick={onQuick} onSave={onSave} />
-            </ul>
-          </li>
+          <ProductCard
+            key={item.id}
+            item={item}
+            query={query}
+            saved={savedIds.has(savedProductFromShop(item)?.slug ?? item.id)}
+            priority={index < 2}
+            nowMs={nowMs}
+            className="snap-start"
+            onQuick={onQuick}
+            onSave={onSave}
+          />
         ))}
       </ul>
     </section>
