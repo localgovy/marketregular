@@ -289,6 +289,20 @@ const ownerRpc = {
   awaiting_vendor_portal: () => false,
   awaiting_market_portal: () => false,
   is_admin: () => false,
+  save_owned_menu_item: (body) => {
+    const row = menu.find((item) => item.id === body.p_item_id);
+    if (!row || body.p_vendor_id !== vendorId) return null;
+    if (typeof body.p_expected_revision === "string" && body.p_expected_revision !== revision(row)) {
+      const error = new Error("This item changed");
+      error.code = "P0001";
+      throw error;
+    }
+    if (typeof body.p_name === "string") row.name = body.p_name;
+    if (typeof body.p_description === "string") row.description = body.p_description;
+    if (body.p_price_cents === null || typeof body.p_price_cents === "number") row.price_cents = body.p_price_cents;
+    if (typeof body.p_season === "string") row.season = body.p_season;
+    return null;
+  },
 };
 
 async function handle(req, res) {
@@ -335,11 +349,36 @@ async function handle(req, res) {
     const body = read ? Object.fromEntries(searchParams) : await readJson(req);
     if (!body) return fault(res, 400, "fixture_json", "Expected a small JSON object.");
     if (Object.hasOwn(ownerRpc, rpc)) {
-      return signedIn ? json(res, ownerRpc[rpc](body)) : fault(res, 403, "42501", "Missing fixture session.");
+      if (!signedIn) return fault(res, 403, "42501", "Missing fixture session.");
+      try {
+        return json(res, ownerRpc[rpc](body));
+      } catch (error) {
+        return fault(res, 400, error.code ?? "P0001", error.message ?? "Fixture save failed.");
+      }
     }
     if (rpc === "take_import_request") return json(res, service && body.p_actor === ownerId);
+    if (rpc === "take_mail_slot") return json(res, service);
     if (rpc === "commit_vendor_import_prices" || rpc === "owner_import_receipt") return runImportRpc(res, rpc, body, service);
     if (rpc === "menu_vendor_ids") return json(res, []);
+    if (rpc === "list_products" || rpc === "search_products") {
+      return json(res, menu.map((row) => ({
+        menu_id: row.id,
+        item_name: row.name,
+        product_category: row.product_category,
+        product_slug: "honey",
+        price_cents: row.price_cents,
+        vendor_name: vendor.name,
+        vendor_slug: vendor.slug,
+        vendor_id: vendorId,
+        markets: [],
+        image_url: null,
+        description: null,
+        dietary: [],
+        can_buy: false,
+        contains_alcohol: false,
+        total_count: menu.length,
+      })));
+    }
   }
 
   const resource = pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1];

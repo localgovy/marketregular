@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentType, useActionState, useEffect, useMemo, useState } from "react";
+import { type ComponentType, useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { shrinkLogoInput } from "@/lib/shrink-logo";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -728,21 +728,39 @@ function MenuItemForm({
   item: OwnedPortalMenuItem;
   sections: MenuSectionRef[];
 }) {
-  const [conflict, setConflict] = useState<{ revision: string; priceCents: number | null; draft: Map<string, string> } | null>(null);
+  const [conflict, setConflict] = useState<{
+    revision: string;
+    priceCents: number | null;
+    draft: Map<string, string>;
+    against: string;
+  } | null>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const [state, action, pending] = useActionState(async (_prev: PortalResult | undefined, formData: FormData) => {
     const saved = await saveOwnedMenuItem(formData);
     if (saved.conflict?.itemId === item.id) {
-      setConflict({ ...saved.conflict, draft: retainedMenuFields(formData.entries()) });
+      setConflict({
+        ...saved.conflict,
+        draft: retainedMenuFields(formData.entries()),
+        against: item.revision ?? "",
+      });
+    } else if (!saved.error) {
+      setConflict(null);
     }
     return saved;
   }, undefined);
   const [removeState, remove, removePending] = useActionState(removeItem, undefined);
   usePortalRefresh(state);
   usePortalRefresh(removeState);
+  useEffect(() => {
+    if (state?.message) saveButton.current?.focus();
+  }, [state]);
   const field = `${item.id}`;
-  const liveRevision = conflict?.revision ?? item.revision;
-  const livePrice = dollarsFromCents(conflict ? conflict.priceCents : item.price_cents);
-  const draft = conflict?.draft;
+  const conflictOpen = Boolean(
+    conflict && (item.revision === conflict.against || item.revision === conflict.revision),
+  );
+  const liveRevision = conflictOpen ? conflict!.revision : item.revision;
+  const livePrice = dollarsFromCents(conflictOpen ? conflict!.priceCents : item.price_cents);
+  const draft = conflictOpen ? conflict!.draft : undefined;
   const classifiedAlcohol = item.product_category === "alcohol";
   const origin: [string, string][] = [
     ["vendor_id", vendorId],
@@ -764,7 +782,28 @@ function MenuItemForm({
 
   return (
     <li className="grid gap-3 border-b border-border py-4 last:border-b-0">
-      <form key={liveRevision} action={action} data-mr-menu="1" data-mr-origin={menuFormOrigin(origin)} aria-busy={pending || removePending ? "true" : undefined} className="grid gap-3 sm:grid-cols-2">
+      <form
+        key={JSON.stringify([
+          liveRevision,
+          item.name,
+          livePrice,
+          item.season ?? "",
+          item.description ?? "",
+          item.dietary.join(", "),
+          item.menu_section ?? "",
+          item.for_sale,
+          item.offer_pickup,
+          item.offer_preorder,
+          item.offer_terms ?? "",
+          item.contains_alcohol,
+          draft ? [...draft.entries()] : null,
+        ])}
+        action={action}
+        data-mr-menu="1"
+        data-mr-origin={menuFormOrigin(origin)}
+        aria-busy={pending || removePending ? "true" : undefined}
+        className="grid gap-3 sm:grid-cols-2"
+      >
         <input type="hidden" name="vendor_id" value={vendorId} />
         <input type="hidden" name="item_id" value={item.id} />
         <input type="hidden" name="expected_revision" value={liveRevision ?? ""} />
@@ -818,7 +857,7 @@ function MenuItemForm({
           />
         ) : null}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-          <Button type="submit" disabled={pending}>
+          <Button ref={saveButton} type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save item"}
           </Button>
           <PortalNote state={state} />
@@ -1563,7 +1602,7 @@ export function VendorPortalEditor({
                 <ul className="mt-2">
                   {menus.map((item) => (
                     <MenuItemForm
-                      key={JSON.stringify([item.id, item.revision, item.description, item.season, item.dietary, item.menu_section, item.offer_pickup, item.offer_preorder, item.offer_terms])}
+                      key={item.id}
                       vendorId={listing.id}
                       item={item}
                       sections={menuSections}

@@ -1,7 +1,7 @@
 export function menuFormOrigin(entries: Iterable<[string, FormDataEntryValue]>) {
   return JSON.stringify([...entries]
     .filter(([key]) => key !== "expected_revision")
-    .map(([key, value]) => [key, typeof value === "string" ? value : ""])
+    .map(([key, value]) => [key, typeof value === "string" ? value.replace(/\r\n/g, "\n") : ""])
     .sort(([a], [b]) => a.localeCompare(b)));
 }
 

@@ -90,6 +90,10 @@ test("a conflict keeps other edits dirty and replaces only the price and revisio
     menuFormOrigin([["name", "Honey"], ["season", "Fall"]]),
     menuFormOrigin([["name", "Honey&season=Fall"]]),
   );
+  assert.equal(
+    menuFormOrigin([["offer_terms", "Pickup Friday\r\nBring a bag"]]),
+    menuFormOrigin([["offer_terms", "Pickup Friday\nBring a bag"]]),
+  );
   const pending = { current: false };
   assert.equal(claimApply(pending), true);
   assert.equal(claimApply(pending), false);

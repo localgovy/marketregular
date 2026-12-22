@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   dollarsFromCents,
@@ -203,4 +204,12 @@ test("stall days show each season, and the public page needs a hall", () => {
   assert.equal(vendorPublicPageExists("published", 0, true), true);
   assert.equal(vendorPublicPageExists("published", 1, false), true);
   assert.equal(vendorPublicPageExists("draft", 2, false), false);
+});
+
+test("a menu save keeps the row mounted so Saved can stay on screen", () => {
+  const editor = readFileSync(new URL("../src/components/vendor-portal-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /<MenuItemForm\s+key=\{item\.id\}/);
+  assert.doesNotMatch(editor, /key=\{JSON\.stringify\(\[item\.id, item\.revision/);
+  assert.match(editor, /saveButton\.current\?\.focus\(\)/);
+  assert.match(editor, /item\.revision === conflict\.against \|\| item\.revision === conflict\.revision/);
 });
