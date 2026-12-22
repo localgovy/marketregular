@@ -13,26 +13,19 @@ import {
 import { cookieLooksLikeSupabaseAuth } from "@/lib/supabase/auth-cookie";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import { siteCopy } from "@/content/site-copy";
-import { loginPageIndexable, loginReturnPath, pageMeta } from "@/lib/seo";
+import { loginReturnPath, pageMeta } from "@/lib/seo";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 
 export const maxDuration = 30;
 
-export async function generateMetadata({
-  searchParams,
-}: {
-  searchParams: Promise<{ next?: string; error?: string; reset?: string }>;
-}): Promise<Metadata> {
-  const query = await searchParams;
-  return pageMeta({
-    title: siteCopy["/login"].title,
-    path: "/login",
-    description: siteCopy["/login"].description,
-    index: loginPageIndexable(query),
-    follow: true,
-  });
-}
+export const metadata: Metadata = pageMeta({
+  title: siteCopy["/login"].title,
+  path: "/login",
+  description: siteCopy["/login"].description,
+  index: false,
+  follow: true,
+});
 
 export default async function LoginPage({
   searchParams,

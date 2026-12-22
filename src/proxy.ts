@@ -15,13 +15,12 @@ import { updateSession } from "@/lib/supabase/middleware";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Search engines fetch the sitelinks SearchAction template literally, so
- * `/markets?q={search_term_string}` shows up in Search Console as a real URL.
- * Braces are never part of a genuine filter, so drop those params instead of
- * rendering a second copy of the page behind a canonical.
+ * Search engines may still fetch old SearchAction templates literally, so
+ * `/markets?q={search_term_string}` can show up as a real URL. Braces are never
+ * part of a genuine filter, so drop those params instead of rendering a second
+ * copy of the page behind a canonical.
  *
  * `/markets?q=bread` is a real directory search (canonical still `/markets`).
- * Sitelinks SearchAction itself points at `/products?q={search_term_string}`.
  */
 function templatedParams(searchParams: URLSearchParams) {
   const named: string[] = [];

@@ -106,7 +106,7 @@ Status words used below: **live**, **paused** (built, switched off), **redirect*
 | Path | Status | Who | What |
 | --- | --- | --- | --- |
 | `/signup` | live | Guests. Signed-in people are redirected | Password and Google. Crawlable, noindex |
-| `/login` | live | Guests. Signed-in people are redirected | Password and Google. Bare URL is indexable. `?next=`, `?error=`, and `?reset=` are noindex |
+| `/login` | live | Guests. Signed-in people are redirected | Password and Google. Every login URL is noindex, follow, and stays crawlable |
 | `/onboarding` | live | New shoppers | Handle plus three published markets |
 | `/account` | live | Signed-in, onboarded (or a portal skip) | Profile, saves, week, orders, posts, portal links, delete account |
 | `/account/password` | live | Signed-in | Set or change password. Forced when `must_set_password` |
@@ -335,7 +335,7 @@ When the query is a `search_terms` row, that term is used whole (`sweet corn` st
 
 Each find page matches exact `vendor_menus.product_slug` values on `published_menus`.
 
-Three search layers: directory text (`searchDirectory`, name bands in `src/lib/search-rank.ts`, product and cuisine nouns expand to tags), product search (`/products`), and find pages. JSON-LD `SearchAction` points at `/products?q={search_term_string}`.
+Three search layers: directory text (`searchDirectory`, name bands in `src/lib/search-rank.ts`, product and cuisine nouns expand to tags), product search (`/products`), and find pages.
 
 ### Feed
 
@@ -546,13 +546,13 @@ Tag vocabulary for filters (not all of these have a landing page): `PRODUCT_TAGS
 
 ### SEO
 
-Sitemap (`src/app/sitemap.ts`, `publicSitemapEntries`, revalidate 1h): `/`, `/markets`, `/products`, `/login`, day hub, open today, 7 days, every category, every find page that does not 308 to `/products`, `/events`, `/feed`, `/about`, `/blog` and public posts, each published market, each vendor that `vendorHasSubstance` would index (about, menu, feed, review count, phone, email, or a social/website link). Privacy and terms stay off it. Drops robots-disallowed paths and redirect sources.
+Sitemap (`src/app/sitemap.ts`, `publicSitemapEntries`, revalidate 1h): `/`, `/markets`, `/products`, day hub, open today, 7 days, every category, every find page that does not 308 to `/products`, `/events`, `/feed`, `/about`, `/blog` and public posts, each published market, each vendor that `vendorHasSubstance` would index (about, menu, feed, review count, phone, email, or a social/website link). Privacy, terms, and `/login` stay off it. Drops robots-disallowed paths and redirect sources.
 
-Robots (`src/lib/robots-policy.ts`): allow `/`, `/markets`, `/vendors`. Disallow exact `/admin`, `/account`, `/vendor`, `/market`, `/auth`, `/onboarding`, `/saved`, `/kept` using `$` plus a trailing slash and `?`, so `/vendors` and `/markets` stay open. Signup, privacy, and terms stay crawlable and noindex. The bare `/login` URL is indexable. `?next=`, `?error=`, and `?reset=` are noindex.
+Robots (`src/lib/robots-policy.ts`): allow `/`, `/markets`, `/vendors`. Disallow exact `/admin`, `/account`, `/vendor`, `/market`, `/auth`, `/onboarding`, `/saved`, `/kept` using `$` plus a trailing slash and `?`, so `/vendors` and `/markets` stay open. Signup, login, privacy, and terms stay crawlable and noindex.
 
-`X-Robots-Tag: noindex` from `next.config.ts` on `/admin`, `/account`, `/vendor`, `/signup`, `/onboarding`, `/auth`, `/saved`, `/kept`. `/login` is not in that list. `/market` is noindex via page metadata and robots.txt, not that header list. Privacy and terms use `noindex, follow` from the same header list.
+`X-Robots-Tag: noindex` from `next.config.ts` on `/admin`, `/account`, `/vendor`, `/market`, `/signup`, `/onboarding`, `/auth`, `/saved`, `/kept`, `/owner-import`, `/app/return`. `/login` uses `noindex, follow`. Privacy and terms use `noindex, follow` from the same header list.
 
-JSON-LD: Organization, WebSite, SearchAction, breadcrumbs, ItemList, market LocalBusiness, vendor, BlogPosting. Google site verification when `GOOGLE_SITE_VERIFICATION` is set.
+JSON-LD: Organization, WebSite, homepage WebPage, breadcrumbs, ItemList, market LocalBusiness, vendor, BlogPosting. Google site verification when `GOOGLE_SITE_VERIFICATION` is set.
 
 ### Mail
 

@@ -13,6 +13,7 @@
     "prepare": "sh scripts/install-git-hooks.sh",
     "check:conflicts": "sh scripts/check-conflict-markers.sh",
     "check:google-oauth": "node --experimental-strip-types scripts/check-google-oauth-host.ts",
+    "seo:smoke": "node scripts/seo-smoke.mjs",
     "seed:sql": "node --experimental-strip-types scripts/generate-seed-sql.ts",
     "seed:import": "node --experimental-strip-types scripts/import-toronto-markets.ts"
   },

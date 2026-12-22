@@ -3,7 +3,8 @@ import { EventsCalendar } from "@/components/events-calendar";
 import { EventsWeekList } from "@/components/events-week-list";
 import { loadCalendarHours } from "@/lib/calendar-hours";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { pageMeta } from "@/lib/seo";
+import { breadcrumbJsonLd, EVENTS_CRUMB, pageMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
 import { serverNowMs } from "@/lib/clock";
 import { upcomingByDay } from "@/lib/upcoming";
 import type { Market, MarketSchedule } from "@/types/database";
@@ -11,7 +12,7 @@ import type { Market, MarketSchedule } from "@/types/database";
 export const metadata: Metadata = pageMeta({
   title: copyText(siteCopy["/events"].title),
   path: "/events",
-  description: siteCopy["/events"].description,
+  description: copyText(siteCopy["/events"].description),
 });
 
 export default async function EventsPage({
@@ -33,9 +34,10 @@ export default async function EventsPage({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
+      <JsonLd data={breadcrumbJsonLd([EVENTS_CRUMB])} />
       <h1>{siteCopy["/events"].h1}</h1>
       <p className="type-lede mt-2 mb-8 max-w-2xl text-muted-foreground">
-        {siteCopy["/events"].lede}
+        {copyText(siteCopy["/events"].lede)}
       </p>
       <EventsCalendar
         markets={markets.map((market) => ({

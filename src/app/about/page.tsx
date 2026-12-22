@@ -4,19 +4,25 @@ import { CaretRightMark, MapleMark } from "@/components/marks";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { CONTACT_EMAIL, CONTACT_NAME, SITE_NAME } from "@/lib/constants";
 import { getDirectoryCensus } from "@/lib/data/catalog";
-import { pageMeta } from "@/lib/seo";
+import { ABOUT_CRUMB, breadcrumbJsonLd, pageMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
 import { formatCensus } from "@/lib/stall-plate";
 
-export const metadata: Metadata = pageMeta({
-  title: siteCopy["/about"].title,
-  path: "/about",
-  description: copyText(siteCopy["/about"].description),
-});
+export const metadata: Metadata = {
+  ...pageMeta({
+    title: copyText(siteCopy["/about"].title),
+    path: "/about",
+    description: copyText(siteCopy["/about"].description),
+  }),
+  // The layout template would otherwise render "About MarketRegular · MarketRegular".
+  title: { absolute: copyText(siteCopy["/about"].title) },
+};
 
 export default async function AboutPage() {
   const census = await getDirectoryCensus();
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-10">
+      <JsonLd data={breadcrumbJsonLd([ABOUT_CRUMB])} />
       <h1>{copyText(siteCopy["/about"].h1)}</h1>
       <p className="type-lede mt-2 mb-8">
         {copyText(siteCopy["/about"].lede)}

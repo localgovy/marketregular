@@ -1,4 +1,6 @@
 import { ProductsScreen, productsMetadata } from "@/app/products/screen";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbJsonLd, PRODUCTS_CRUMB } from "@/lib/seo";
 
 /** Cold directory reads can be slow. Past this, kill the function instead of holding it. */
 export const maxDuration = 60;
@@ -14,5 +16,10 @@ export function generateMetadata() {
 }
 
 export default function ProductsPage() {
-  return <ProductsScreen aisle={null} sort="featured" />;
+  return (
+    <>
+      <JsonLd data={breadcrumbJsonLd([PRODUCTS_CRUMB])} />
+      <ProductsScreen aisle={null} sort="featured" />
+    </>
+  );
 }

@@ -1,7 +1,16 @@
 import { AppReturnLink } from "@/components/app-return-link";
 import { SITE_NAME } from "@/lib/constants";
+import { pageMeta } from "@/lib/seo";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = pageMeta({
+  title: "Back to the app",
+  path: "/app/return",
+  description: "Return to the MarketRegular app after checkout.",
+  index: false,
+});
 
 export default async function AppCheckoutReturn({
   searchParams,

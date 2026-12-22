@@ -28,7 +28,7 @@ export const siteCopy = {
   "every page": {
     tagline: "Toronto farmers' markets, all in one place",
     /** Browser tab on the home page, and the default title for the site. */
-    documentTitle: "{brand}: Toronto farmers’ markets and vendors",
+    documentTitle: "{brand} | Farmers’ Markets in Toronto & the GTA",
     searchPlaceholder: "Search anything {brand}",
     searchPlaceholderShort: "Search MR",
     searchLabel: "Search markets and vendors",
@@ -89,10 +89,10 @@ export const siteCopy = {
 
   "/": {
     heading: "{brand}: Toronto farmers’ market vendors",
-    description: "Find vendors and products at Toronto farmers’ markets with {brand}. See what vendors sell, where to find them and when markets are open.",
+    description: "Discover farmers’ markets across Toronto and the GTA. Browse local vendors, explore their products and find out where and when to shop with {brand}.",
     /** First paragraph on the homepage. This is the sentence search should quote for the brand. */
     heroLede:
-      "{brand} is the directory for Toronto farmers’ markets: the vendors, what they sell, and when to go.",
+      "{brand} helps you find farmers’ markets across Toronto and the GTA, discover local vendors and see what they sell.",
     ledeBefore:
       "Find everything from the products you enjoy every weekend to the markets and vendors that sell them,",
     ledeEmphasis: "all in one place",
@@ -264,9 +264,9 @@ export const siteCopy = {
 
   "/events": {
     title: "{city} market calendar",
-    description: "Click on a day, find your market, and start planning your trip.",
-    h1: "Calendar",
-    lede: "Click on a day, find your market, and start planning your trip.",
+    description: "See which {city} and {region} farmers’ markets run each day, with hours and the vendors working that day.",
+    h1: "Market calendar",
+    lede: "See which {city} and {region} farmers’ markets run each day, with hours and the vendors working that day.",
     nextTwoDays: "Next two market days",
     thatDay: "That day",
   },
@@ -284,9 +284,9 @@ export const siteCopy = {
   },
 
   "/products": {
-    title: "Products",
+    title: "Browse products",
     searchTitle: "{query} at {city} farmers' markets",
-    description: "Search products and the vendors who sell them at {city} farmers' markets.",
+    description: "Browse products from {city} and {region} farmers’ market vendors, then open a vendor to see where they sell.",
     h1: "Products",
     lede: "Search what the vendors sell, or start from a category. Each product opens the vendors who list it and the markets where they set up.",
     searchPlaceholder: "Bread, eggs, honey, or a vendor",
@@ -437,7 +437,7 @@ export const siteCopy = {
   },
 
   "/about": {
-    title: "About",
+    title: "About {brand}",
     description: "{brand} is a Canadian company working to make shopping at local markets as convenient as shopping at any major grocery store.",
     h1: "About {brand}",
     lede: "{brand} is a Canadian company working to make shopping at local markets as convenient as shopping at any major grocery store.",

@@ -14,7 +14,7 @@ import {
 } from "../src/lib/robots-policy.ts";
 import { SITE_NAV } from "../src/lib/nav.ts";
 import { publicSitemapEntries } from "../src/lib/sitemap-entries.ts";
-import { loginPageIndexable, loginReturnPath, pageMeta, SITE_DESCRIPTION, websiteJsonLd } from "../src/lib/seo.ts";
+import { loginReturnPath, pageMeta, SITE_DESCRIPTION, webPageJsonLd, websiteJsonLd } from "../src/lib/seo.ts";
 
 const publicPaths = [
   "/",
@@ -111,7 +111,10 @@ test("sitemap listings are public paths robots allows", () => {
   assert.ok(paths.includes("/"));
   assert.ok(paths.includes("/markets"));
   assert.ok(paths.includes("/products"));
-  assert.ok(paths.includes("/login"));
+  assert.ok(paths.includes("/events"));
+  assert.ok(paths.includes("/markets/open-today"));
+  assert.equal(paths.includes("/login"), false);
+  assert.equal(paths.includes("/app/return"), false);
   assert.ok(paths.includes("/markets/wychwood-barns"));
   assert.ok(paths.includes("/vendors/hooked"));
   assert.ok(paths.includes("/blog/in-season"));
@@ -188,33 +191,25 @@ test("primary nav leads with markets and products", () => {
   );
 });
 
-test("the bare sign-in url is indexable and query variants are not", () => {
-  assert.equal(loginPageIndexable({}), true);
-  assert.equal(loginPageIndexable({ next: "/" }), false);
-  assert.equal(loginPageIndexable({ next: "" }), false);
-  assert.equal(loginPageIndexable({ error: "session" }), false);
-  assert.equal(loginPageIndexable({ reset: "1" }), false);
-  const bare = pageMeta({
+test("every sign-in url stays crawlable and asks for noindex, follow", () => {
+  assert.equal(isRobotsDisallowed("/login"), false);
+  assert.equal(isRobotsDisallowed("/login?next=/saved"), false);
+  assert.equal(isRobotsDisallowed("/login?error=session"), false);
+  assert.equal(isRobotsDisallowed("/login?reset=1"), false);
+  assert.equal(isRobotsDisallowed("/login?utm_source=test"), false);
+  const login = pageMeta({
     title: siteCopy["/login"].title,
     description: siteCopy["/login"].description,
     path: "/login",
-    index: loginPageIndexable({}),
+    index: false,
     follow: true,
   });
-  assert.deepEqual(bare.robots, { index: true, follow: true });
-  assert.deepEqual(bare.alternates, { canonical: "/login" });
-  const variant = pageMeta({
-    title: siteCopy["/login"].title,
-    description: siteCopy["/login"].description,
-    path: "/login",
-    index: loginPageIndexable({ next: "/" }),
-    follow: true,
-  });
-  assert.deepEqual(variant.robots, {
+  assert.deepEqual(login.robots, {
     index: false,
     follow: true,
     googleBot: { index: false, follow: true },
   });
+  assert.deepEqual(login.alternates, { canonical: "/login" });
 });
 
 test("sign-in returns to the account, the cookie page, or an explicit next", () => {
@@ -231,7 +226,7 @@ test("the homepage states the brand and the privacy lede does not", () => {
   const hero = copyText(siteCopy["/"].heroLede);
   assert.match(
     hero,
-    /^MarketRegular is the directory for Toronto farmers. markets: the vendors, what they sell, and when to go\.$/,
+    /^MarketRegular helps you find farmers. markets across Toronto and the GTA, discover local vendors and see what they sell\.$/,
   );
   assert.equal(hero.includes("www.marketregular.com"), false);
   const privacy = copyText(siteCopy["/privacy"].lede, {
@@ -266,9 +261,14 @@ test("legal pages stay crawlable and ask for noindex, follow", () => {
 
 test("the homepage keeps the approved brand title and one consistent site name", () => {
   const metadata = pageMeta({ title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/" });
-  assert.deepEqual(metadata.title, { absolute: "MarketRegular: Toronto farmers’ markets and vendors" });
-  assert.equal(metadata.description, "Find vendors and products at Toronto farmers’ markets with MarketRegular. See what vendors sell, where to find them and when markets are open.");
+  assert.deepEqual(metadata.title, { absolute: "MarketRegular | Farmers’ Markets in Toronto & the GTA" });
+  assert.equal(
+    metadata.description,
+    "Discover farmers’ markets across Toronto and the GTA. Browse local vendors, explore their products and find out where and when to shop with MarketRegular.",
+  );
+  assert.equal(String(SITE_TITLE).includes(" · MarketRegular"), false);
   assert.equal(copyText(siteCopy["/"].heading), "MarketRegular: Toronto farmers’ market vendors");
+  assert.equal(copyText(siteCopy["/"].heroLede).includes("Market Regular"), false);
   const graph = websiteJsonLd()["@graph"];
   const organizations = graph.filter((node) => node["@type"] === "Organization");
   const websites = graph.filter((node) => node["@type"] === "WebSite");
@@ -278,11 +278,37 @@ test("the homepage keeps the approved brand title and one consistent site name",
   const website = websites[0];
   assert.equal(website?.name, "MarketRegular");
   assert.equal(organization?.name, "MarketRegular");
-  assert.equal("alternateName" in (website ?? {}), false);
+  assert.equal(website?.alternateName, "Market Regular");
   assert.equal("alternateName" in (organization ?? {}), false);
   assert.equal(organization?.legalName, "MarketRegular");
   assert.equal("sameAs" in (organization ?? {}), false);
   assert.equal("legalName" in (website ?? {}), false);
+  assert.equal("potentialAction" in (website ?? {}), false);
+  assert.equal(website?.publisher?.["@id"], organization?.["@id"]);
+  const page = webPageJsonLd();
+  assert.equal(page["@type"], "WebPage");
+  assert.equal(page.name, SITE_TITLE);
+  assert.equal(page.description, SITE_DESCRIPTION);
+  assert.equal(page.isPartOf["@id"], website?.["@id"]);
+  assert.equal(page.about["@id"], organization?.["@id"]);
+});
+
+test("sitelink landing titles stay unique and keep the brand suffix template", () => {
+  assert.equal(copyText(siteCopy["/markets"].title), "Find Toronto farmers' markets");
+  assert.equal(siteCopy["/products"].title, "Browse products");
+  assert.equal(copyText(siteCopy["/events"].title), "Toronto market calendar");
+  assert.equal(siteCopy["/events"].h1, "Market calendar");
+  assert.equal(copyText(siteCopy["/about"].title), "About MarketRegular");
+  assert.equal(copyText(siteCopy["/about"].h1), "About MarketRegular");
+  for (const title of [
+    copyText(siteCopy["/markets"].title),
+    siteCopy["/products"].title,
+    copyText(siteCopy["/events"].title),
+  ]) {
+    assert.equal(title.includes("MarketRegular"), false, title);
+    const metadata = pageMeta({ title, description: "Example", path: "/example" });
+    assert.equal(metadata.title, title);
+  }
 });
 
 test("vendor snippet overrides affect only the reviewed listings", () => {

@@ -177,8 +177,11 @@ const nextConfig: NextConfig = {
       { source: "/account/:path*", headers: noindex },
       { source: "/vendor", headers: noindex },
       { source: "/vendor/:path*", headers: noindex },
-      // `/login` is not in this list. A header here would noindex the bare
-      // sign-in URL along with `?next=`. The page sets robots itself.
+      { source: "/market", headers: noindex },
+      { source: "/market/:path*", headers: noindex },
+      // Login stays crawlable so Google can read noindex. Follow keeps the
+      // sign-in page from cutting off links back into the directory.
+      { source: "/login", headers: noindexFollow },
       { source: "/signup", headers: noindex },
       { source: "/onboarding", headers: noindex },
       { source: "/auth/:path*", headers: noindex },
@@ -186,6 +189,8 @@ const nextConfig: NextConfig = {
       { source: "/kept", headers: noindex },
       { source: "/preview", headers: noindex },
       { source: "/preview/:path*", headers: noindex },
+      { source: "/owner-import", headers: noindex },
+      { source: "/app/return", headers: noindex },
       { source: "/terms", headers: noindexFollow },
       { source: "/privacy", headers: noindexFollow },
     ];

@@ -70,18 +70,6 @@ export function pageMeta({
   };
 }
 
-/**
- * The bare `/login` URL is the sign-in sitelink. A return path, an error, or a
- * password reset is the same screen with a query, and that URL stays out of the index.
- */
-export function loginPageIndexable(query: {
-  next?: string;
-  error?: string;
-  reset?: string;
-}) {
-  return query.next == null && query.error == null && query.reset == null;
-}
-
 function storedReturn(cookie: string | null | undefined) {
   if (!cookie) return undefined;
   if (cookie.startsWith("/")) return cookie;
@@ -128,6 +116,8 @@ export function websiteJsonLd() {
           "@type": "ImageObject",
           url: `${SITE_URL}${SITE_LOGO}`,
         },
+        description:
+          "MarketRegular helps people find farmers' markets, vendors, and products across Toronto and the GTA.",
         areaServed: { "@type": "AdministrativeArea", name: LAUNCH_REGION_NAME },
         contactPoint: {
           "@type": "ContactPoint",
@@ -141,21 +131,27 @@ export function websiteJsonLd() {
         "@id": `${SITE_URL}/#website`,
         url: SITE_URL,
         name: SITE_NAME,
+        alternateName: "Market Regular",
         description: SITE_DESCRIPTION,
         inLanguage: "en-CA",
         publisher: { "@id": `${SITE_URL}/#org` },
-        potentialAction: {
-          "@type": "SearchAction",
-          target: {
-            "@type": "EntryPoint",
-            // Products search, not `/markets?q=`. Google still fetches this
-            // template literally; proxy.ts strips brace params so that URL 308s.
-            urlTemplate: `${SITE_URL}/products?q={search_term_string}`,
-          },
-          "query-input": "required name=search_term_string",
-        },
       },
     ],
+  };
+}
+
+/** Homepage only. Inner pages keep the sitewide Organization and WebSite graph. */
+export function webPageJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": `${SITE_URL}/#webpage`,
+    url: SITE_URL,
+    name: copyText(siteCopy["every page"].documentTitle),
+    description: SITE_DESCRIPTION,
+    isPartOf: { "@id": `${SITE_URL}/#website` },
+    about: { "@id": `${SITE_URL}/#org` },
+    inLanguage: "en-CA",
   };
 }
 
@@ -378,6 +374,9 @@ export function itemListJsonLd({
 
 export const MARKETS_CRUMB = { name: `${LAUNCH_CITY} farmers' markets`, path: "/markets" };
 export const BLOG_CRUMB = { name: "Blog", path: "/blog" };
+export const PRODUCTS_CRUMB = { name: "Browse products", path: "/products" };
+export const EVENTS_CRUMB = { name: "Market calendar", path: "/events" };
+export const ABOUT_CRUMB = { name: `About ${SITE_NAME}`, path: "/about" };
 
 export function blogPostingJsonLd(post: {
   title: string;
