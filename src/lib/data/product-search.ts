@@ -407,6 +407,13 @@ const searchRowsInFlight = new Map<string, Promise<RpcRow[]>>();
 const searchRowMemory = new Map<string, { at: number; rows: RpcRow[] }>();
 const vendorSearchMemory = new Map<string, { at: number; rows: VendorHit[] }>();
 
+/** Drop short in-process price copies after a menu price write. */
+export function clearPriceSearchMemory() {
+  findMenuMemory.clear();
+  searchRowMemory.clear();
+  vendorSearchMemory.clear();
+}
+
 function rememberMapEntry<T>(
   map: Map<string, { at: number; rows: T }>,
   key: string,

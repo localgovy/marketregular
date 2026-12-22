@@ -252,6 +252,13 @@ test("a warm find page and typed search keep the short memo after a price write"
   assert.equal(find[0]?.items[0]?.saleOffer, null);
   assert.equal(products[0]?.priceCents, 700);
   assert.equal(products[0]?.saleOffer, null);
+  search.clearPriceSearchMemory();
+  otherSearch.clearPriceSearchMemory();
+  const [freshFind, freshProducts] = await Promise.all([
+    otherSearch.listFindVendors(findPage), otherSearch.searchProducts({ q: "honey" }),
+  ]);
+  assert.equal(freshFind[0]?.items[0]?.priceCents, 750);
+  assert.equal(freshProducts[0]?.priceCents, 750);
   if (previousWrites === undefined) delete process.env.OWNER_IMPORT_PRICE_WRITES;
   else process.env.OWNER_IMPORT_PRICE_WRITES = previousWrites;
 });

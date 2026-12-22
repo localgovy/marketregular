@@ -1,5 +1,6 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { MENU_PRICE_TAG, vendorMenuTag } from "@/lib/directory-cache";
+import { clearPriceSearchMemory } from "@/lib/data/product-search";
 import { importedVendorPaths } from "@/lib/imports/server/preview";
 
 /**
@@ -15,6 +16,7 @@ export function invalidateImportedVendor(
   try {
     revalidateTag(vendorMenuTag(vendorId), { expire: 0 });
     revalidateTag(MENU_PRICE_TAG, { expire: 0 });
+    clearPriceSearchMemory();
     revalidatePath("/find/[slug]", "page");
     revalidatePath("/products");
     revalidatePath("/products/browse/[aisle]/[sort]", "page");
