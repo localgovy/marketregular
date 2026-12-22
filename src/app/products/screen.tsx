@@ -18,6 +18,7 @@ import { takeCatalogSlot } from "@/lib/mail-limit";
 import { parseCatalogueSort, type CatalogueSort } from "@/lib/product-browse-href";
 import { canonicalProductPath, liveFindPages, parseAisle } from "@/lib/product-catalogue";
 import { categoryName, type ShopCategoryCount, type ShopMarketClock, type ShopMarketTile } from "@/lib/products-shop";
+import { SHOP_MARKET_PRIORITY } from "@/lib/products-shop-categories";
 import {
   isCachedCategoryQuery,
   isShopBrowse,
@@ -114,7 +115,14 @@ async function marketTiles(): Promise<ShopMarketTile[]> {
         openToday,
       };
     })
-    .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
+    .filter((market) => market.vendors > 0)
+    .sort((a, b) => {
+      const aPriority = SHOP_MARKET_PRIORITY.indexOf(a.slug as (typeof SHOP_MARKET_PRIORITY)[number]);
+      const bPriority = SHOP_MARKET_PRIORITY.indexOf(b.slug as (typeof SHOP_MARKET_PRIORITY)[number]);
+      const aRank = aPriority === -1 ? SHOP_MARKET_PRIORITY.length : aPriority;
+      const bRank = bPriority === -1 ? SHOP_MARKET_PRIORITY.length : bPriority;
+      return aRank - bRank || Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA");
+    });
 }
 
 export async function ProductsScreen({
@@ -171,6 +179,7 @@ export async function ProductsScreen({
         categories={categories}
         markets={markets}
         rails={rails}
+        features={rails.features}
         census={hub.census}
         guides={guides}
         renderedAt={hub.renderedAt}

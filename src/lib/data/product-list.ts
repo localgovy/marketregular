@@ -401,23 +401,86 @@ function railQuery(patch: Partial<ProductsShopQuery>): ProductsShopQuery {
   };
 }
 
+const WEEKEND_RAIL_AISLES = [
+  "bread-and-bakery",
+  "honey",
+  "pies-and-sweets",
+  "cheese-and-dairy",
+  "preserves-and-sauces",
+  "meat-and-turkey",
+  "vegetables",
+  "prepared-foods",
+] as const;
+
+function photoListings(items: ShopProduct[]) {
+  return items.filter((item) => item.imageUrl && !item.containsAlcohol);
+}
+
+function pickRail(items: ShopProduct[], prefer: RegExp, count = 8) {
+  const photo = photoListings(items);
+  const preferred = photo.filter((item) => prefer.test(item.name));
+  const seen = new Set<string>();
+  const picked: ShopProduct[] = [];
+  for (const item of [...preferred, ...photo]) {
+    if (seen.has(item.vendorSlug) || seen.has(item.id)) continue;
+    seen.add(item.vendorSlug);
+    seen.add(item.id);
+    picked.push(item);
+    if (picked.length === count) break;
+  }
+  return picked;
+}
+
+function featuredListing(items: ShopProduct[], prefer?: RegExp) {
+  const photo = photoListings(items);
+  return (
+    (prefer ? photo.find((item) => prefer.test(item.name) && item.priceCents != null) : null) ??
+    photo.find((item) => item.priceCents != null) ??
+    photo[0] ??
+    null
+  );
+}
+
 async function loadLandingRailsUncached() {
-  const [weekend, gifts, handmade] = await Promise.all([
-    listProducts(railQuery({ day: "weekend" })),
+  const [weekendPages, gifts, handmade, bakery] = await Promise.all([
+    Promise.all(WEEKEND_RAIL_AISLES.map((aisle) => listProducts(railQuery({ day: "weekend", aisle })))),
     listProducts(railQuery({ aisle: "gifts-and-sets" })),
     listProducts(railQuery({ aisle: "candles-and-crafts" })),
+    loadCachedCategoryListings("bread-and-bakery", "match"),
   ]);
+  const weekend: ShopProduct[] = [];
+  const weekendSeen = new Set<string>();
+  for (const page of weekendPages) {
+    const item = photoListings(page.items).find((row) => !weekendSeen.has(row.vendorSlug));
+    if (!item) continue;
+    weekend.push(item);
+    weekendSeen.add(item.vendorSlug);
+    weekendSeen.add(item.id);
+  }
+  if (weekend.length < 8) {
+    for (const item of weekendPages.flatMap((page) => photoListings(page.items))) {
+      if (weekendSeen.has(item.id)) continue;
+      weekend.push(item);
+      weekendSeen.add(item.id);
+      if (weekend.length === 8) break;
+    }
+  }
+  const giftItems = pickRail(gifts.items, /gift|box|set|bundle|hamper|basket/i);
   return {
-    weekend: weekend.items.slice(0, 8),
-    gifts: gifts.items.slice(0, 8),
-    handmade: handmade.items.slice(0, 8),
+    weekend: weekend.slice(0, 8),
+    gifts: giftItems,
+    handmade: pickRail(handmade.items, /candle|soap|jewel|ornament|earring|tote/i),
+    features: {
+      bakery: featuredListing(bakery.items, /sourdough|\bloaf\b|croissant/i),
+      gifts: featuredListing(giftItems, /gift|box|set/i),
+    },
   };
 }
 
 export async function loadLandingRails() {
   const snap = await requireBuildSnapshot();
   if (snap) return loadLandingRailsUncached();
-  return unstable_cache(loadLandingRailsUncached, ["products-landing-rails-v1"], LIST_CACHE)();
+  return unstable_cache(loadLandingRailsUncached, ["products-landing-rails-v3"], LIST_CACHE)();
 }
 
 export async function loadCategoryCounts() {

@@ -8,6 +8,7 @@ import {
   productHref,
   resultSummary,
   shopDayLabel,
+  weekendDateLabel,
   type ShopProduct,
 } from "../src/lib/products-shop.ts";
 
@@ -54,6 +55,22 @@ test("each market keeps its own next day, and old day links use the weekday name
 test("retired product guides do not link back to the unfiltered catalogue", () => {
   assert.equal(productHref("oranges", "Oranges"), "/products?q=Oranges");
   assert.match(productHref("honey", "Wildflower honey"), /^\/find\/honey-toronto$/);
+});
+
+test("this weekend is the coming Saturday and Sunday", () => {
+  assert.equal(weekendDateLabel(new Date("2026-12-22T15:00:00-05:00")), "Sat, Dec 26 and Sun, Dec 27");
+});
+
+test("the live landing keeps the preview hero, try chips, and rail controls", () => {
+  const source = readFileSync(new URL("../src/components/products-shop.tsx", import.meta.url), "utf8");
+  assert.match(source, /Honey, sourdough, candles/);
+  assert.match(source, /Holiday gifts/);
+  assert.match(source, /Online Pickup and Preorder are not switched on yet/);
+  assert.match(source, /Previous products in/);
+  assert.match(source, /weekendDateLabel/);
+  assert.match(source, /Shop by market/);
+  assert.match(source, /Related categories/);
+  assert.match(source, /Vendors with/);
 });
 
 test("landing rails render one full-width card, not a two-column grid", () => {

@@ -170,6 +170,16 @@ export function shopDayLabel(day: string) {
   return names[Number(day)] ?? "Market day";
 }
 
+export function weekendDateLabel(now = new Date()) {
+  const weekday = torontoWeekdayNow(now);
+  const toSaturday = weekday === 0 ? 6 : (6 - weekday + 7) % 7;
+  const saturday = new Date(now.getTime() + toSaturday * 86_400_000);
+  const sunday = new Date(saturday.getTime() + 86_400_000);
+  const stamp = (date: Date) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: LAUNCH_TZ, weekday: "short", month: "short", day: "numeric" }).format(date);
+  return `${stamp(saturday)} and ${stamp(sunday)}`;
+}
+
 export function holidaySeason(now = new Date()) {
   const stamp = new Intl.DateTimeFormat("en-CA", {
     timeZone: LAUNCH_TZ,

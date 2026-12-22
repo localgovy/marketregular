@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { listShopProducts } from "@/app/actions/products";
 import { BackButton } from "@/components/back-button";
-import { CaretRightMark, WeekMark } from "@/components/marks";
+import { CaretLeftMark, CaretRightMark, WeekMark } from "@/components/marks";
 import { SearchField } from "@/components/search-field";
 import { StallEmblem } from "@/components/stall-emblem";
 import { useSaves } from "@/components/save-button";
@@ -13,6 +13,7 @@ import {
   ProductCard,
   ProductGrid,
   QuickView,
+  shopChipActiveClass,
   shopChipClass,
   shopPrimaryButtonClass,
 } from "@/components/products-shop-card";
@@ -30,13 +31,22 @@ import { stashPendingSave } from "@/lib/pending-save";
 import { documentHasAuthCookie } from "@/lib/supabase/auth-cookie";
 import { getSaves, restoreSaves, toggleProduct, type Saves } from "@/lib/saves";
 import { persistProductSave } from "@/app/actions/saves";
-import { isMarketOpen } from "@/lib/schedule";
+import { formatHours, isMarketOpen, sessionOnWeekday } from "@/lib/schedule";
+import {
+  categoryIntro,
+  categoryKinds,
+  relatedCategoryIds,
+  SHOP_MARKET_PRIORITY,
+} from "@/lib/products-shop-categories";
 import { useNow } from "@/lib/use-now";
 import { productDetailJson } from "@/lib/product-saves";
 import {
   holidaySeason,
+  priceSticker,
   resultSummary,
   savedProductFromShop,
+  torontoWeekdayNow,
+  weekendDateLabel,
   type ShopCategoryCount,
   type ShopMarketClock,
   type ShopMarketTile,
@@ -104,6 +114,7 @@ export function ProductsShop({
   categories,
   markets,
   rails,
+  features,
   census,
   guides,
   renderedAt,
@@ -118,6 +129,7 @@ export function ProductsShop({
   categories: ShopCategoryCount[];
   markets: ShopMarketTile[];
   rails: { weekend: ShopProduct[]; gifts: ShopProduct[]; handmade: ShopProduct[] };
+  features?: { bakery: ShopProduct | null; gifts: ShopProduct | null };
   census: DirectoryCensus;
   guides: Array<{ slug: string; term: string }>;
   renderedAt: number;
@@ -386,6 +398,7 @@ export function ProductsShop({
           markets={markets}
           clocks={clocks}
           rails={rails}
+          features={features ?? { bakery: null, gifts: null }}
           census={census}
           guides={guides}
           savedIds={savedIds}
@@ -461,7 +474,15 @@ export function ProductsShop({
   );
 }
 
-function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) => void }) {
+function SearchBox({
+  query,
+  onSearch,
+  placeholder = "Honey or candles",
+}: {
+  query: string;
+  onSearch: (q: string) => void;
+  placeholder?: string;
+}) {
   return (
     <form
       role="search"
@@ -472,7 +493,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
         onSearch(typeof value === "string" ? value : "");
       }}
     >
-      <SearchField name="q" key={query} defaultValue={query} size="page" joined aria-label="Search products or vendors" placeholder="Honey or candles" />
+      <SearchField name="q" key={query} defaultValue={query} size="page" joined aria-label="Search products or vendors" placeholder={placeholder} />
       <button type="submit" className="find-go stall-chip h-14 shrink-0 px-4 text-base font-medium text-receipt">Search</button>
     </form>
   );
@@ -483,6 +504,7 @@ function Landing({
   markets,
   clocks,
   rails,
+  features,
   census,
   guides,
   savedIds,
@@ -495,6 +517,7 @@ function Landing({
   markets: ShopMarketTile[];
   clocks: ShopMarketClock[];
   rails: { weekend: ShopProduct[]; gifts: ShopProduct[]; handmade: ShopProduct[] };
+  features: { bakery: ShopProduct | null; gifts: ShopProduct | null };
   census: DirectoryCensus;
   guides: Array<{ slug: string; term: string }>;
   savedIds: ReadonlySet<string>;
@@ -517,28 +540,121 @@ function Landing({
         season_start,
         season_end,
       })) ?? [];
+      const today = torontoWeekdayNow(now);
+      const todaySession = clock ? sessionOnWeekday(schedules, today, clock[1], now) : null;
+      let hours = todaySession ? formatHours(todaySession.opens_at, todaySession.closes_at) : "";
+      if (!hours && clock) {
+        for (let offset = 1; offset < 7; offset += 1) {
+          const session = sessionOnWeekday(schedules, (today + offset) % 7, clock[1], now);
+          if (session) {
+            hours = formatHours(session.opens_at, session.closes_at);
+            break;
+          }
+        }
+      }
       return {
         ...market,
+        hours,
         openToday: clock ? isMarketOpen(schedules, clock[1], now) : false,
       };
     })
-    .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
+    .filter((market) => market.vendors > 0)
+    .sort((a, b) => {
+      const aPriority = SHOP_MARKET_PRIORITY.indexOf(a.slug as (typeof SHOP_MARKET_PRIORITY)[number]);
+      const bPriority = SHOP_MARKET_PRIORITY.indexOf(b.slug as (typeof SHOP_MARKET_PRIORITY)[number]);
+      const aRank = aPriority === -1 ? SHOP_MARKET_PRIORITY.length : aPriority;
+      const bRank = bPriority === -1 ? SHOP_MARKET_PRIORITY.length : bPriority;
+      return aRank - bRank || Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA");
+    });
   return (
     <>
-      <section className="grid gap-4">
-        <h1>Products from Toronto markets.</h1>
-        <p className="type-lede max-w-xl text-muted-foreground">
-          Find fresh food, handmade goods and gifts from Toronto and GTA market vendors.
-        </p>
-        <SearchBox query="" onSearch={onSearch} />
+      <section className="grid items-center gap-6 lg:grid-cols-[1.1fr_1fr] lg:gap-8">
+        <div className="grid gap-4">
+          <h1>Products from Toronto markets.</h1>
+          <p className="type-lede max-w-xl text-muted-foreground">
+            Find fresh food, handmade goods and gifts from Toronto and GTA market vendors.
+          </p>
+          <SearchBox query="" onSearch={onSearch} placeholder="Honey, sourdough, candles" />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-muted-foreground">Try</span>
+            {[
+              ["Honey", "honey"],
+              ["Sourdough", "sourdough"],
+              ["Gluten-free", "gluten-free"],
+              ["Cheese", "cheese"],
+              ["Holiday gifts", "gifts"],
+              ["Candles", "candles"],
+              ["Soap", "soap"],
+            ].map(([label, term]) => (
+              <button key={term} type="button" className={shopChipClass} onClick={() => onSearch(term)}>
+                <ChipFace>{label}</ChipFace>
+              </button>
+            ))}
+          </div>
+        </div>
+        {features.bakery || features.gifts ? (
+          <div className="grid grid-cols-2 gap-3">
+            {features.bakery ? (
+              <FeatureCard item={features.bakery} title="Bread and bakery" href="/products?aisle=bread-and-bakery" />
+            ) : null}
+            {features.gifts ? (
+              <FeatureCard item={features.gifts} title="Holiday gifts" href="/products?aisle=gifts-and-sets" />
+            ) : null}
+          </div>
+        ) : null}
       </section>
-      <Rail title="At the markets this weekend" items={rails.weekend} query={query} savedIds={savedIds} nowMs={nowMs} onQuick={onQuick} onSave={onSave} href="/products?day=weekend" />
-      {holidaySeason(now) ? (
-        <Rail title="Holiday gifts from market stalls" items={rails.gifts} query={query} savedIds={savedIds} nowMs={nowMs} onQuick={onQuick} onSave={onSave} href="/products?aisle=gifts-and-sets" />
+      {![...rails.weekend, ...rails.gifts, ...rails.handmade].some((item) => item.saleOffer) ? (
+        <aside className="mt-6 flex gap-3 bg-card p-4 ring-1 ring-border" aria-label="Online ordering status">
+          <span aria-hidden className="mt-1.5 size-2.5 shrink-0 rounded-full bg-stamp" />
+          <p>
+            <span className="font-medium">Online Pickup and Preorder are not switched on yet.</span> Today every
+            product here is sold at the stall.
+          </p>
+        </aside>
       ) : null}
-      <Rail title="Handmade finds" items={rails.handmade} query={query} savedIds={savedIds} nowMs={nowMs} onQuick={onQuick} onSave={onSave} href="/products?aisle=candles-and-crafts" />
+      <Rail
+        title="At the markets this weekend"
+        description={`${weekendDateLabel(now)} · Toronto and the GTA`}
+        items={rails.weekend}
+        query={query}
+        savedIds={savedIds}
+        nowMs={nowMs}
+        onQuick={onQuick}
+        onSave={onSave}
+        href="/products?day=weekend"
+        weekend
+      />
+      {holidaySeason(now) ? (
+        <Rail
+          title="Holiday gifts from market stalls"
+          description="Gift boxes, tasting sets and seasonal sweets from different vendors."
+          items={rails.gifts}
+          query={query}
+          savedIds={savedIds}
+          nowMs={nowMs}
+          onQuick={onQuick}
+          onSave={onSave}
+          href="/products?aisle=gifts-and-sets"
+        />
+      ) : null}
+      <Rail
+        title="Handmade finds"
+        description="Candles, soap, jewellery and ornaments made by market vendors."
+        items={rails.handmade}
+        query={query}
+        savedIds={savedIds}
+        nowMs={nowMs}
+        onQuick={onQuick}
+        onSave={onSave}
+        href="/products?aisle=candles-and-crafts"
+      />
       <section className="mt-9">
-        <h2>Shop by category</h2>
+        <div className="mb-3.5">
+          <h2>Shop by category</h2>
+          <p className="mt-1 max-w-2xl text-base text-muted-foreground">
+            Food and handmade goods, with item and vendor counts from the directory.
+          </p>
+        </div>
         <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           {tiles.map((category) => (
             <li key={category.id}>
@@ -563,7 +679,19 @@ function Landing({
         </ul>
       </section>
       <section className="mt-9">
-        <h2>Shop by market</h2>
+        <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2>Shop by market</h2>
+            <p className="mt-1 max-w-2xl text-base text-muted-foreground">
+              Some of these markets are open today. Weekend dates are {weekendDateLabel(now)}. Check the vendor
+              menu for stall details.
+            </p>
+          </div>
+          <Link href="/markets" prefetch={false} className="inline-flex items-center gap-1 border-b border-current text-sm font-medium text-board">
+            All markets
+            <CaretRightMark size="chip" />
+          </Link>
+        </div>
         <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {marketTiles.slice(0, 8).map((market) => (
             <li key={market.slug}>
@@ -583,8 +711,14 @@ function Landing({
           ))}
         </ul>
       </section>
-      <section className="mt-9 grid gap-4 bg-card p-5 ring-1 ring-border">
-        <h2>Find a product in Toronto</h2>
+      <section className="mt-9 grid gap-4 bg-card p-5 ring-1 ring-border lg:grid-cols-[1fr_1.4fr] lg:items-center">
+        <div>
+          <h2>Find a product in Toronto</h2>
+          <p className="mt-1 text-base text-muted-foreground">
+            Guides list the vendors who sell local favourites. Vendor and item counts on each guide come from the
+            directory.
+          </p>
+        </div>
         <nav aria-label="Toronto product guides" className="flex flex-wrap gap-2">
           {guides.map((guide) => (
             <Link key={guide.slug} href={`/find/${guide.slug}`} prefetch={false} className={shopChipClass}>
@@ -608,45 +742,128 @@ function Landing({
           </div>
         ))}
       </div>
+      <section className="mt-9 grid gap-6 bg-board p-5 text-chalk sm:p-7 lg:grid-cols-[1fr_1.4fr] lg:items-center">
+        <div className="grid gap-3">
+          <h2 className="text-chalk">Sell on {SITE_NAME}. Free for vendors.</h2>
+          <p className="text-chalk/90">
+            Join the {formatCensus(census.vendors)} vendors already listed. Set up your page at no cost, then add
+            product photos and stall details.
+          </p>
+          <Link href="/vendor" prefetch={false} className="stall-chip inline-flex h-11 w-max items-center gap-1.5 bg-chalk px-3.5 text-sm font-medium text-board lg:h-10">
+            Claim your stall
+            <CaretRightMark size="chip" />
+          </Link>
+        </div>
+        <ol className="grid gap-3 sm:grid-cols-3">
+          {[
+            ["1. Customize your profile", "Logo, market days, stall numbers and product photos."],
+            ["2. Keep the menu current", "Shoppers see what you sell and where to find the stall."],
+            ["3. See market opportunities", "Spot open vendor calls at markets near you."],
+          ].map(([title, line]) => (
+            <li key={title} className="border-t-2 border-dashed border-[#8fb2a5] pt-2.5">
+              <p className="type-column text-chalk">{title}</p>
+              <p className="mt-1 text-sm text-chalk/85">{line}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
     </>
+  );
+}
+
+function FeatureCard({ item, title, href }: { item: ShopProduct; title: string; href: string }) {
+  const sticker = priceSticker(item);
+  return (
+    <Link href={href} prefetch={false} className="relative block bg-card text-left ring-1 ring-border">
+      <span className="relative block aspect-[3/4] overflow-hidden bg-secondary">
+        {item.imageUrl ? (
+          <img src={item.imageUrl} alt="" width={480} height={640} decoding="async" fetchPriority="high" className="size-full object-cover" />
+        ) : null}
+        {sticker?.kind === "price" ? (
+          <span className="type-nums absolute top-2.5 left-2.5 -rotate-2 border border-foreground bg-chalk px-2 py-0.5 text-xl">
+            {sticker.text}
+          </span>
+        ) : null}
+      </span>
+      <span className="grid gap-0.5 bg-board px-3 py-2.5 text-chalk">
+        <span className="inline-flex items-center gap-1 text-base font-medium">
+          {title}
+          <CaretRightMark size="chip" />
+        </span>
+        <span className="text-sm text-chalk/85">{item.name}</span>
+      </span>
+    </Link>
   );
 }
 
 function Rail({
   title,
+  description,
   items,
   query,
   savedIds,
   href,
   nowMs,
+  weekend = false,
   onQuick,
   onSave,
 }: {
   title: string;
+  description: string;
   items: ShopProduct[];
   query: ProductsShopQuery;
   savedIds: ReadonlySet<string>;
   href: string;
   nowMs: number;
+  weekend?: boolean;
   onQuick: (item: ShopProduct) => void;
   onSave: (item: ShopProduct) => void;
 }) {
+  const scroller = useRef<HTMLUListElement>(null);
+  const cardQuery = weekend ? { ...query, day: "weekend" as const } : query;
   if (!items.length) return null;
+  function scroll(direction: number) {
+    const node = scroller.current;
+    if (!node) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollBy({ left: direction * node.clientWidth * 0.85, behavior: reduce ? "auto" : "smooth" });
+  }
   return (
     <section className="mt-9">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <h2>{title}</h2>
-        <Link href={href} prefetch={false} className="inline-flex items-center gap-1 border-b border-current text-sm font-medium text-board">
-          See all
-          <CaretRightMark size="chip" />
-        </Link>
+      <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2>{title}</h2>
+          <p className="mt-1 max-w-2xl text-base text-muted-foreground">{description}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href={href} prefetch={false} className="inline-flex items-center gap-1 border-b border-current text-sm font-medium text-board">
+            See all
+            <CaretRightMark size="chip" />
+          </Link>
+          <button
+            type="button"
+            className="hidden size-10 place-items-center bg-card ring-1 ring-border hover:bg-secondary lg:grid"
+            aria-label={`Previous products in ${title}`}
+            onClick={() => scroll(-1)}
+          >
+            <CaretLeftMark size="row" />
+          </button>
+          <button
+            type="button"
+            className="hidden size-10 place-items-center bg-card ring-1 ring-border hover:bg-secondary lg:grid"
+            aria-label={`Next products in ${title}`}
+            onClick={() => scroll(1)}
+          >
+            <CaretRightMark size="row" />
+          </button>
+        </div>
       </div>
-      <ul className="grid snap-x snap-mandatory auto-cols-[minmax(168px,180px)] grid-flow-col gap-2.5 overflow-x-auto py-1 sm:auto-cols-[minmax(210px,224px)]">
+      <ul ref={scroller} className="grid snap-x snap-mandatory auto-cols-[minmax(168px,180px)] grid-flow-col gap-2.5 overflow-x-auto py-1 sm:auto-cols-[minmax(210px,224px)] sm:gap-3.5">
         {items.map((item, index) => (
           <ProductCard
             key={item.id}
             item={item}
-            query={query}
+            query={cardQuery}
             saved={savedIds.has(savedProductFromShop(item)?.slug ?? item.id)}
             priority={index < 2}
             nowMs={nowMs}
@@ -712,18 +929,73 @@ function Results({
   onSave: (item: ShopProduct) => void;
 }) {
   const title = query.q ? `Results for “${query.q}”` : category ? category.name : query.day === "weekend" ? "Products this weekend" : "Browse Toronto market products";
+  const categoryPage = Boolean(category && !query.q);
+  const kinds = category ? categoryKinds(category.id) : [];
+  const guides = category
+    ? liveFindPages()
+        .filter((page) => page.category === category.id)
+        .slice(0, 4)
+    : [];
+  const vendors = [...new Map(items.map((item) => [item.vendorSlug, item])).values()].slice(0, 8);
+  const related = category
+    ? relatedCategoryIds(category.id).flatMap((id) => categories.filter((item) => item.id === id))
+    : [];
   return (
     <>
-      {category && !query.q ? <BackButton href="/products" /> : null}
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-2xl">
-          <h1>{title}</h1>
-          <p className="mt-2 text-base text-muted-foreground">See what vendors sell and where to find their stalls.</p>
+      {categoryPage ? <BackButton href="/products" /> : null}
+      {categoryPage && category ? (
+        <>
+          <section className="mt-3 grid bg-board text-chalk lg:grid-cols-[1.2fr_1fr]">
+            <div className="grid content-center gap-3 p-5 sm:p-7">
+              <h1 className="text-chalk">{category.name}</h1>
+              <p className="max-w-xl text-base text-chalk/90">{categoryIntro(category.id, category.name)}</p>
+              <p className="text-base font-medium text-chalk">
+                {formatCensus(category.count)} items from {formatCensus(category.vendors)} vendors
+              </p>
+              <SearchBox query={query.q} onSearch={onSearch} />
+            </div>
+            {category.photo ? (
+              <img src={category.photo} alt="" width={800} height={450} decoding="async" className="h-44 w-full object-cover lg:h-full lg:min-h-56" />
+            ) : null}
+          </section>
+          {kinds.length || guides.length ? (
+            <nav aria-label="Kinds and guides" className="mt-3 flex gap-2 overflow-x-auto pb-1">
+              {kinds.map((kind) => {
+                const active = query.kind === kind.term;
+                return (
+                  <button
+                    key={kind.term}
+                    type="button"
+                    aria-pressed={active}
+                    className={cn("shrink-0", active ? shopChipActiveClass : shopChipClass)}
+                    onClick={() => onApply(patchShopQuery(query, { kind: active ? "" : kind.term, page: 1 }))}
+                  >
+                    {active ? kind.label : <ChipFace>{kind.label}</ChipFace>}
+                  </button>
+                );
+              })}
+              {guides.map((guide) => (
+                <Link key={guide.slug} href={`/find/${guide.slug}`} prefetch={false} className={cn(shopChipClass, "shrink-0")}>
+                  <ChipFace>
+                    {guide.term.replace(/^General\s+/i, "")} guide
+                    <CaretRightMark size="chip" />
+                  </ChipFace>
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+        </>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <h1>{title}</h1>
+            <p className="mt-2 text-base text-muted-foreground">See what vendors sell and where to find their stalls.</p>
+          </div>
+          <div className="w-full max-w-xl flex-1">
+            <SearchBox query={query.q} onSearch={onSearch} />
+          </div>
         </div>
-        <div className="w-full max-w-xl flex-1">
-          <SearchBox query={query.q} onSearch={onSearch} />
-        </div>
-      </div>
+      )}
       <div className="mt-3 grid gap-3">
         <QuickFacets query={query} onApply={onApply} />
         <ActiveFilterChips query={query} markets={markets} onApply={onApply} />
@@ -743,6 +1015,28 @@ function Results({
           <FiltersColumn query={query} open={filtersOpen} categories={categories} markets={markets} onApply={onApply} />
           <section aria-label="Products" aria-busy={busy}>
             {limitNote ? <p className="mb-3 bg-card p-4 text-base ring-1 ring-border">{limitNote}</p> : null}
+            {categoryPage && vendors.length ? (
+              <nav aria-label={`Vendors with ${category?.name.toLowerCase() ?? "these products"}`} className="mb-4 grid gap-2 bg-card p-3 ring-1 ring-border">
+                <span className="text-base font-medium text-muted-foreground">
+                  Vendors with {category?.name.toLowerCase()}
+                </span>
+                <div className="flex min-w-0 flex-wrap gap-2">
+                  {vendors.map((vendor) => (
+                    <Link
+                      key={vendor.vendorSlug}
+                      href={`/vendors/${vendor.vendorSlug}#menu`}
+                      prefetch={false}
+                      className="stall-chip-sm relative inline-flex min-h-11 shrink-0 items-center bg-border py-1 pr-3 pl-1 text-sm font-medium hover:bg-foreground/25 lg:min-h-9"
+                    >
+                      <ChipFace fillClass="bg-background">
+                        <StallEmblem src={vendor.logoUrl} name={vendor.vendorName} kind="vendor" size="xs" tone="paper" />
+                        <span>{vendor.vendorName}</span>
+                      </ChipFace>
+                    </Link>
+                  ))}
+                </div>
+              </nav>
+            ) : null}
             {failed ? (
               <div className="bg-card p-6 ring-1 ring-border">
                 <h2>Search is temporarily unavailable</h2>
@@ -782,6 +1076,33 @@ function Results({
           </section>
         </div>
       </div>
+      {categoryPage && related.length ? (
+        <section className="mt-9">
+          <h2>Related categories</h2>
+          <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+            {related.map((item) => (
+              <li key={item.id}>
+                <Link href={`/products?aisle=${item.id}`} prefetch={false} className="flex h-full flex-col bg-card ring-1 ring-border hover:ring-primary">
+                  {item.photo ? (
+                    <span className="block aspect-[16/10] overflow-hidden bg-secondary">
+                      <img src={item.photo} alt="" width={640} height={400} loading="lazy" decoding="async" className="size-full object-cover" />
+                    </span>
+                  ) : null}
+                  <span className="flex items-center justify-between gap-2 p-3">
+                    <span>
+                      <span className="block text-base font-medium">{item.name}</span>
+                      <span className="mt-0.5 block text-sm text-muted-foreground">
+                        {formatCensus(item.count)} items · {formatCensus(item.vendors)} vendors
+                      </span>
+                    </span>
+                    <CaretRightMark size="chip" className="shrink-0" />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }
