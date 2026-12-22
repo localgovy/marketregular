@@ -603,15 +603,6 @@ function Landing({
           </div>
         ) : null}
       </section>
-      {![...rails.weekend, ...rails.gifts, ...rails.handmade].some((item) => item.saleOffer) ? (
-        <aside className="mt-6 flex gap-3 bg-card p-4 ring-1 ring-border" aria-label="Online ordering status">
-          <span aria-hidden className="mt-1.5 size-2.5 shrink-0 rounded-full bg-stamp" />
-          <p>
-            <span className="font-medium">Online Pickup and Preorder are not switched on yet.</span> Today every
-            product here is sold at the stall.
-          </p>
-        </aside>
-      ) : null}
       <Rail
         title="At the markets this weekend"
         description={`${weekendDateLabel(now)} · Toronto and the GTA`}

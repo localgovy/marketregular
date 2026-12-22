@@ -65,7 +65,6 @@ test("the live landing keeps the preview hero, try chips, and rail controls", ()
   const source = readFileSync(new URL("../src/components/products-shop.tsx", import.meta.url), "utf8");
   assert.match(source, /Honey, sourdough, candles/);
   assert.match(source, /Holiday gifts/);
-  assert.match(source, /Online Pickup and Preorder are not switched on yet/);
   assert.match(source, /Previous products in/);
   assert.match(source, /weekendDateLabel/);
   assert.match(source, /Shop by market/);
