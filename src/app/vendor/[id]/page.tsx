@@ -14,6 +14,7 @@ import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
 import { isUuid } from "@/lib/vendor-portal";
 import { SITE_NAME } from "@/lib/constants";
 import { loadListingAudience, loadProductSearchReport } from "@/lib/load-listing-audience";
+import { importPreviewEnabled, importPriceWritesEnabled } from "@/lib/imports/server/flags";
 import { vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import type { Metadata } from "next";
@@ -129,6 +130,8 @@ export default async function VendorEditorPage({
       termsAccepted={termsAccepted}
       audience={audience}
       search={search}
+      importPreview={importPreviewEnabled(id)}
+      importWrites={importPriceWritesEnabled(id)}
     />
   );
 }

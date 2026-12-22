@@ -1,4 +1,5 @@
 import { safePath } from "@/lib/auth-redirect";
+import { isImportDeskPath } from "@/lib/imports/paths";
 import type { Profile } from "@/types/database";
 
 export function needsOnboarding(profile: Pick<Profile, "onboarded_at" | "role"> | null) {
@@ -53,6 +54,7 @@ export function onboardingExemptPath(path: string) {
     path === "/terms" ||
     isVendorPortalPath(path) ||
     isMarketPortalPath(path) ||
+    isImportDeskPath(path) ||
     isStallCheckoutPath(path)
   );
 }

@@ -414,12 +414,16 @@ A pending request for a market-created stall freezes its profile (`stall_request
 
 Shown only when `my_vendor_portal()` includes that id. Otherwise 404.
 
+### Spreadsheet import
+
+The market and vendor editors can open a spreadsheet check when `OWNER_IMPORT_PREVIEW=1` and the listing id is in `OWNER_IMPORT_COHORT`. The cells stay in the noindex `/owner-import` frame; `/preview/smart-import` is a development fixture. Vendor price writes also require `OWNER_IMPORT_PRICE_WRITES=1`. They update the price on an existing item that is not for sale and is not alcohol. They do not add items or change a market roster. See `docs/smart-import-verification.md`.
+
 | Section | Action | Writes | Limits |
 | --- | --- | --- | --- |
 | Updates | `saveOwnedMaintenanceOptOuts` | Upkeep choice. “I update this myself” saves every vendor key, “I pick the sections” saves the picked keys, MarketRegular saves none | — |
 | Profile | `saveOwnedVendor` | Name (1–200, unique case-insensitive), about ≤ 4000, phone, public email, website, Instagram, TikTok, Facebook, tags | Tags cap 24, pattern `[a-z0-9]+(-[a-z0-9]+)*`, each ≤ 40. Slug stays |
 | Logo | `uploadOwnedLogo` / `clearOwnedLogo` | `listing-marks` | JPEG/PNG/WebP, ≤ 5 MB, magic-byte check |
-| Menu | `saveOwnedMenuItem` / `deleteOwnedMenuItem` / `renameOwnedMenuSection` / `moveOwnedMenuSection` | Name ≤ 160, description ≤ 2000, price 0–$10,000 or empty, season ≤ 120, dietary cap 12, section (existing name, new name ≤ 40, or none). Rename and reorder call `set_owned_menu_sections` | Cap 80 items. At most 5 named sections. Sale columns are written while `VENDOR_SALES_OPEN` is true. Delivery is stored false |
+| Menu | `saveOwnedMenuItem` / `deleteOwnedMenuItem` / `renameOwnedMenuSection` / `moveOwnedMenuSection` | Name ≤ 160, description ≤ 2000, price 0–$10,000 or empty, season ≤ 120, dietary cap 12, section (existing name, new name ≤ 40, or none). An existing item also sends the revision loaded in the form. Rename and reorder call `set_owned_menu_sections` | Cap 80 items. At most 5 named sections. Sale columns are written while `VENDOR_SALES_OPEN` is true. Delivery is stored false |
 | Markets | `saveOwnedStall` / `deleteOwnedStall` / `searchPortalMarkets` | Stall label ≤ 80 and days the market is actually open | Cap 40 halls. Removing the last hall hides the public page unless the slug is in `UNAFFILIATED_VENDOR_SLUGS` |
 
 The owner cannot publish, unpublish, change the slug, or set `selling_approved`.

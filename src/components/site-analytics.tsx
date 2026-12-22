@@ -5,7 +5,7 @@ import Script from "next/script";
 import { usePathname } from "next/navigation";
 import type { AnalyticsProps, BeforeSendEvent } from "@vercel/analytics/next";
 import { GA_MEASUREMENT_ID } from "@/lib/constants";
-import { ANALYTICS_REDACT_PARAMS, isAuthAnalyticsPath, sanitizeAnalyticsUrl } from "@/lib/analytics";
+import { ANALYTICS_REDACT_PARAMS, isAuthAnalyticsPath, isImportAnalyticsPath, sanitizeAnalyticsUrl } from "@/lib/analytics";
 
 const FALLBACK_MS = 4000;
 
@@ -24,7 +24,7 @@ export function SiteAnalytics() {
   );
 
   useEffect(() => {
-    if (isAuthAnalyticsPath(pathname) || started.current) return;
+    if (isAuthAnalyticsPath(pathname) || isImportAnalyticsPath(pathname) || started.current) return;
 
     const start = () => {
       if (started.current) return;
@@ -63,7 +63,7 @@ export function SiteAnalytics() {
     };
   }, [ready]);
 
-  if (isAuthAnalyticsPath(pathname) || !ready) return null;
+  if (isAuthAnalyticsPath(pathname) || isImportAnalyticsPath(pathname) || !ready) return null;
 
   return (
     <>

@@ -1205,18 +1205,25 @@ export type PricedMenuSale = {
 
 /**
  * Several menu lines can share a name. Keep the one with this price, and
- * prefer the line that can actually be bought. A different price is left alone.
+ * prefer the line that can actually be bought. Saved items can refresh the price
+ * of one non-offered match; name alone does not establish a sale.
  */
 export function pickNamedSale(
   rows: readonly PricedMenuSale[],
   wanted: { priceCents: number | null; visibleCents: number | null },
+  match: "exact" | "saved" = "exact",
 ): { offer: SaleOffer | null; priceCents: number | null } | null {
   const cents = (value: number | null) => value ?? null;
   const rawHits = rows.filter((row) => cents(row.priceCents) === cents(wanted.priceCents));
   const both = rawHits.filter((row) => cents(row.visibleCents) === cents(wanted.visibleCents));
   const visibleHits = rows.filter((row) => cents(row.visibleCents) === cents(wanted.visibleCents));
   const pool = both.length ? both : rawHits.length ? rawHits : visibleHits;
-  if (!pool.length) return null;
+  if (!pool.length) {
+    if (match !== "saved" || rows.length !== 1) return null;
+    const only = rows[0];
+    if (only.offer) return null;
+    return { offer: null, priceCents: only.visibleCents };
+  }
   const chosen = pool.find((row) => row.offer) ?? pool[0];
   if (!chosen) return null;
   return { offer: chosen.offer, priceCents: chosen.visibleCents };

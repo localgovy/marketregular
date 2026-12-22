@@ -27,19 +27,13 @@ import {
   type MarketBuildSlice,
 } from "@/lib/data/build-snapshot";
 import { selectInChunks } from "@/lib/data/id-chunks";
+import { asPublishedMenus, readPublishedMenus } from "@/lib/data/published-menus";
 import {
   LISTING_REVIEW_CAP,
   MARKET_POST_CAP,
   REVIEW_CHUNK,
   VENDOR_POST_CAP,
 } from "@/lib/data/snapshot-select";
-import {
-  MENU_PUBLIC,
-  MENU_PUBLIC_FLAT,
-  MENU_PUBLIC_PHOTO,
-  stripContainsAlcohol,
-  stripMenuCategory,
-} from "@/lib/data/published-menu-select";
 import { DIRECTORY_CENSUS_ID } from "@/lib/launch";
 import {
   localFeatured,
@@ -84,8 +78,6 @@ import { isSeasonAlias, seasonAliasTarget } from "@/lib/listing-siblings";
 import { scheduleOrigin, type FoldedSchedule } from "@/lib/season-fold";
 import { UNAFFILIATED_VENDOR_SLUGS } from "@/lib/unaffiliated-vendors";
 import { publishesVendorRoster } from "@/lib/vendor-roster";
-import { menuItemPhotoUrl, publishedMenuSelectMissingPhoto } from "@/lib/menu-item-photo-url";
-import { publishedMenuSelectMissingSections } from "@/lib/menu-sections";
 import type {
   FloorItem,
   Market,
@@ -134,94 +126,6 @@ const REVIEW_PUBLIC = "id, user_id, market_id, vendor_id, rating, body, flagged,
 const STALL_PUBLIC = "market_id, vendor_id, stall, days";
 
 type DirectoryClient = NonNullable<ReturnType<typeof createServiceClient>>;
-type PublishedMenuSelect = string;
-
-function menuSelectMissingCategory(error: { message?: string; code?: string } | null | undefined) {
-  if (!error) return false;
-  const message = (error.message ?? "").toLowerCase();
-  if (!message.includes("product_category") && !message.includes("product_slug")) return false;
-  const code = (error.code ?? "").toUpperCase();
-  return (
-    code === "42703" ||
-    code === "PGRST204" ||
-    message.includes("does not exist") ||
-    message.includes("schema cache") ||
-    message.includes("could not find")
-  );
-}
-
-let publishedMenuSelect: PublishedMenuSelect | null = null;
-let publishedMenuSelectProbe: Promise<PublishedMenuSelect> | null = null;
-
-async function probePublishedMenuSelect(supabase: DirectoryClient): Promise<PublishedMenuSelect | null> {
-  try {
-    const photo = await supabase.from("published_menus").select("image_url").limit(1);
-    if (!photo.error) return MENU_PUBLIC_PHOTO;
-    if (!publishedMenuSelectMissingPhoto(photo.error)) return null;
-    const result = await supabase.from("published_menus").select("menu_section").limit(1);
-    if (result.error && !publishedMenuSelectMissingSections(result.error)) return null;
-    return publishedMenuSelectMissingSections(result.error) ? MENU_PUBLIC_FLAT : MENU_PUBLIC;
-  } catch {
-    return null;
-  }
-}
-
-function resolvePublishedMenuSelect(supabase: DirectoryClient) {
-  if (publishedMenuSelect) return Promise.resolve(publishedMenuSelect);
-  if (!publishedMenuSelectProbe) {
-    publishedMenuSelectProbe = probePublishedMenuSelect(supabase).then((columns) => {
-      if (columns) {
-        publishedMenuSelect = columns;
-        return columns;
-      }
-      publishedMenuSelectProbe = null;
-      return MENU_PUBLIC_PHOTO;
-    });
-  }
-  return publishedMenuSelectProbe;
-}
-
-async function selectPublishedMenusForVendor(supabase: DirectoryClient, vendorId: string) {
-  const columns = await resolvePublishedMenuSelect(supabase);
-  const result = await supabase.from("published_menus").select(columns).eq("vendor_id", vendorId);
-  if (result.error && columns === MENU_PUBLIC_PHOTO && publishedMenuSelectMissingPhoto(result.error)) {
-    publishedMenuSelect = MENU_PUBLIC;
-    return selectPublishedMenusForVendor(supabase, vendorId);
-  }
-  if (
-    result.error &&
-    columns === MENU_PUBLIC &&
-    publishedMenuSelectMissingSections(result.error)
-  ) {
-    publishedMenuSelect = MENU_PUBLIC_FLAT;
-    return selectPublishedMenusForVendor(supabase, vendorId);
-  }
-  if (result.error && (result.error.message ?? "").toLowerCase().includes("contains_alcohol")) {
-    publishedMenuSelect = stripContainsAlcohol(columns);
-    return selectPublishedMenusForVendor(supabase, vendorId);
-  }
-  if (result.error && menuSelectMissingCategory(result.error)) {
-    publishedMenuSelect = stripMenuCategory(columns);
-    return supabase.from("published_menus").select(publishedMenuSelect).eq("vendor_id", vendorId);
-  }
-  return result;
-}
-
-function asPublishedMenus(rows: unknown): MenuItem[] {
-  if (!Array.isArray(rows)) return [];
-  return rows.map((row) => {
-    const item = row as MenuItem;
-    return {
-      ...item,
-      menu_section: item.menu_section ?? null,
-      menu_section_order:
-        typeof item.menu_section_order === "number" && Number.isInteger(item.menu_section_order)
-          ? item.menu_section_order
-          : null,
-      image_url: menuItemPhotoUrl(item.image_url, item.id),
-    };
-  });
-}
 
 /** Score, then the tag guesses that keep name-only roster shops inside the filters. */
 function hydrateVendor(vendor: Vendor) {
@@ -552,97 +456,9 @@ const loadCachedStallRows = publishedDirectoryRows<CachedStallRow>({
   sort: byStall,
 });
 
-async function fetchPublishedMenuRange(from: number, to: number): Promise<MenuItem[]> {
-  const supabase = requirePublicDb();
-  const columns = await resolvePublishedMenuSelect(supabase);
-  const { data, error } = await supabase
-    .from("published_menus")
-    .select(columns)
-    .order("vendor_id")
-    .order("id")
-    .range(from, to);
-  if (error) directoryFailed(error);
-  return asPublishedMenus(data);
-}
-
-const loadMenuRowManifest = unstable_cache(
-  async () => {
-    const supabase = requirePublicDb();
-    const { count, error } = await supabase
-      .from("published_menus")
-      .select("id", { count: "exact", head: true });
-    if (error || count == null) directoryFailed(error);
-    const sampleTo = Math.min(DIRECTORY_SAMPLE_ROWS, count) - 1;
-    const sample = sampleTo >= 0 ? await fetchPublishedMenuRange(0, sampleTo) : [];
-    return { count, window: windowFromSample(sample) };
-  },
-  ["published-menus-manifest-v1"],
-  PUBLISHED_ROWS_CACHE,
-);
-
-const loadMenuRowRange = unstable_cache(
-  async (from: number, to: number) => {
-    const rows = await fetchPublishedMenuRange(from, to);
-    return budgetRangeResult(rows, from, to);
-  },
-  ["published-menus-range-v1"],
-  PUBLISHED_ROWS_CACHE,
-);
-
-const loadMenuBounds = unstable_cache(
-  async () => {
-    const { count, window } = await loadMenuRowManifest();
-    const bounds: { from: number; to: number; firstVendor: string; lastVendor: string }[] = [];
-    for (const range of rangesForCount(count, window)) {
-      const rows = await loadBudgetedRange(
-        range.from,
-        range.to,
-        (from, to) => loadMenuRowRange(from, to),
-        DIRECTORY_CACHE_BUDGET,
-        "menus",
-      );
-      if (!rows.length) continue;
-      bounds.push({
-        from: range.from,
-        to: range.to,
-        firstVendor: rows[0]?.vendor_id ?? "",
-        lastVendor: rows[rows.length - 1]?.vendor_id ?? "",
-      });
-    }
-    return bounds;
-  },
-  ["published-menus-bounds-v1"],
-  PUBLISHED_ROWS_CACHE,
-);
-
-/** Menus for these stalls from the shared directory ranges, not one query per stall. */
-export async function cachedMenusForVendors(vendorIds: readonly string[]): Promise<MenuItem[]> {
-  const wanted = [...new Set(vendorIds.filter(Boolean))];
-  if (!wanted.length) return [];
-  const wantedSet = new Set(wanted);
-  const bounds = await readWithRetry("published menus", () => loadMenuBounds());
-  const ranges = bounds.filter((bound) =>
-    wanted.some((id) => id >= bound.firstVendor && id <= bound.lastVendor),
-  );
-  const pages = await Promise.all(
-    ranges.map((range) =>
-      loadBudgetedRange(
-        range.from,
-        range.to,
-        (from, to) => loadMenuRowRange(from, to),
-        DIRECTORY_CACHE_BUDGET,
-        "menus",
-      ),
-    ),
-  );
-  const seen = new Set<string>();
-  const rows: MenuItem[] = [];
-  for (const row of pages.flat()) {
-    if (!wantedSet.has(row.vendor_id) || seen.has(row.id)) continue;
-    seen.add(row.id);
-    rows.push(row);
-  }
-  return rows;
+/** Each cached page is tagged with all vendors in its batch. */
+export function cachedMenusForVendors(vendorIds: readonly string[]): Promise<MenuItem[]> {
+  return readPublishedMenus(vendorIds, (read) => readWithRetry("published menus", read));
 }
 
 const loadCachedSchedules = publishedDirectoryRows<MarketSchedule>({

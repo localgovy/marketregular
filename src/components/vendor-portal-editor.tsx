@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentType, useActionState, useEffect, useState } from "react";
+import { type ComponentType, useActionState, useEffect, useMemo, useState } from "react";
 import { shrinkLogoInput } from "@/lib/shrink-logo";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -33,7 +33,10 @@ import { MenuSectionsBoard } from "@/components/menu-sections-board";
 import { ListingAudiencePanel } from "@/components/listing-audience-panel";
 import { ProductSearchPanel } from "@/components/product-search-panel";
 import { ListingMark } from "@/components/listing-mark";
+import { ImportButton } from "@/components/imports/import-button";
 import { StallEmblem } from "@/components/stall-emblem";
+import { vendorSnapshot } from "@/lib/imports/snapshot";
+import { menuFormOrigin, mergeMenuOverlays, overlayImportedMenu, retainedMenuFields, retainMenuOverlays, type ImportedMenuPrices } from "@/lib/imports/forms";
 import { MaintenanceOptOutForm } from "@/components/maintenance-opt-outs";
 import {
   AccountMark,
@@ -64,6 +67,8 @@ import {
   normalizePortalTag,
   PORTAL_TAG_CAP,
   stallForToday,
+  type OwnedPortalListing,
+  type OwnedPortalMenuItem,
   type PortalHours,
   type PortalListing,
   type PortalMarketHit,
@@ -720,23 +725,52 @@ function MenuItemForm({
   sections,
 }: {
   vendorId: string;
-  item: PortalMenuItem;
+  item: OwnedPortalMenuItem;
   sections: MenuSectionRef[];
 }) {
-  const [state, action, pending] = useActionState(saveItem, undefined);
+  const [conflict, setConflict] = useState<{ revision: string; priceCents: number | null; draft: Map<string, string> } | null>(null);
+  const [state, action, pending] = useActionState(async (_prev: PortalResult | undefined, formData: FormData) => {
+    const saved = await saveOwnedMenuItem(formData);
+    if (saved.conflict?.itemId === item.id) {
+      setConflict({ ...saved.conflict, draft: retainedMenuFields(formData.entries()) });
+    }
+    return saved;
+  }, undefined);
   const [removeState, remove, removePending] = useActionState(removeItem, undefined);
   usePortalRefresh(state);
   usePortalRefresh(removeState);
   const field = `${item.id}`;
+  const liveRevision = conflict?.revision ?? item.revision;
+  const livePrice = dollarsFromCents(conflict ? conflict.priceCents : item.price_cents);
+  const draft = conflict?.draft;
+  const classifiedAlcohol = item.product_category === "alcohol";
+  const origin: [string, string][] = [
+    ["vendor_id", vendorId],
+    ["item_id", item.id],
+    ["name", item.name],
+    ["price", livePrice],
+    ["season", item.season ?? ""],
+    ["description", item.description ?? ""],
+    ["dietary", item.dietary.join(", ")],
+    ["menu_section_choice", item.menu_section?.trim() ?? ""],
+  ];
+  if (VENDOR_SALES_OPEN) {
+    if (item.for_sale) origin.push(["for_sale", "on"]);
+    if (item.offer_pickup) origin.push(["offer_pickup", "on"]);
+    if (item.offer_preorder) origin.push(["offer_preorder", "on"]);
+    if (item.contains_alcohol || classifiedAlcohol) origin.push(["contains_alcohol", "on"]);
+    origin.push(["offer_terms", item.offer_terms ?? ""]);
+  }
 
   return (
     <li className="grid gap-3 border-b border-border py-4 last:border-b-0">
-      <form action={action} className="grid gap-3 sm:grid-cols-2">
+      <form key={liveRevision} action={action} data-mr-menu="1" data-mr-origin={menuFormOrigin(origin)} aria-busy={pending || removePending ? "true" : undefined} className="grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="vendor_id" value={vendorId} />
         <input type="hidden" name="item_id" value={item.id} />
+        <input type="hidden" name="expected_revision" value={liveRevision ?? ""} />
         <div className="grid gap-1.5 sm:col-span-2">
           <Label htmlFor={`${field}-name`}>{stallEditor.item}</Label>
-          <Input id={`${field}-name`} name="name" required maxLength={160} defaultValue={item.name} />
+          <Input id={`${field}-name`} name="name" required maxLength={160} defaultValue={draft?.get("name") ?? item.name} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`${field}-price`}>{stallEditor.price}</Label>
@@ -745,12 +779,12 @@ function MenuItemForm({
             name="price"
             inputMode="decimal"
             placeholder="8.50"
-            defaultValue={dollarsFromCents(item.price_cents)}
+            defaultValue={livePrice}
           />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`${field}-season`}>{stallEditor.season}</Label>
-          <Input id={`${field}-season`} name="season" maxLength={120} defaultValue={item.season ?? ""} />
+          <Input id={`${field}-season`} name="season" maxLength={120} defaultValue={draft?.get("season") ?? item.season ?? ""} />
         </div>
         <div className="grid gap-1.5 sm:col-span-2">
           <Label htmlFor={`${field}-description`}>{stallEditor.descriptionField}</Label>
@@ -758,7 +792,7 @@ function MenuItemForm({
             id={`${field}-description`}
             name="description"
             maxLength={2000}
-            defaultValue={item.description ?? ""}
+            defaultValue={draft?.get("description") ?? item.description ?? ""}
           />
         </div>
         <div className="grid gap-1.5 sm:col-span-2">
@@ -767,20 +801,20 @@ function MenuItemForm({
             id={`${field}-dietary`}
             name="dietary"
             placeholder="vegan, gluten-free"
-            defaultValue={item.dietary.join(", ")}
+            defaultValue={draft?.get("dietary") ?? item.dietary.join(", ")}
           />
           <p className="text-sm text-muted-foreground">Shown on the vendor page. Use tags that match the food.</p>
         </div>
-        <MenuSectionFields id={field} sections={sections} defaultSection={item.menu_section} />
+        <MenuSectionFields id={field} sections={sections} defaultSection={draft?.get("menu_section_choice") ?? item.menu_section} defaultNewSection={draft?.get("menu_section_new")} />
         {VENDOR_SALES_OPEN ? (
           <SaleFields
             id={field}
-            forSale={item.for_sale}
-            pickup={item.offer_pickup}
-            preorder={item.offer_preorder}
-            terms={item.offer_terms ?? ""}
-            containsAlcohol={item.contains_alcohol}
-            classifiedAlcohol={item.product_category === "alcohol"}
+            forSale={draft ? draft.has("for_sale") : item.for_sale}
+            pickup={draft ? draft.has("offer_pickup") : item.offer_pickup}
+            preorder={draft ? draft.has("offer_preorder") : item.offer_preorder}
+            terms={draft?.get("offer_terms") ?? item.offer_terms ?? ""}
+            containsAlcohol={draft ? draft.has("contains_alcohol") : item.contains_alcohol}
+            classifiedAlcohol={classifiedAlcohol}
           />
         ) : null}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
@@ -811,11 +845,18 @@ function AddMenuItem({ vendorId, sections }: { vendorId: string; sections: MenuS
     if (state?.message) setFormKey((key) => key + 1);
   }
   usePortalRefresh(state);
+  const origin: [string, string][] = [
+    ["vendor_id", vendorId],
+    ...["name", "price", "season", "description", "dietary", "menu_section_choice"].map(
+      (key): [string, string] => [key, ""],
+    ),
+  ];
+  if (VENDOR_SALES_OPEN) origin.push(["offer_terms", ""]);
 
   return (
     <div className="mt-4 grid gap-3">
       <h3>{stallEditor.addItem}</h3>
-      <form key={formKey} action={action} className="grid gap-3 sm:grid-cols-2">
+      <form key={formKey} action={action} data-mr-menu="1" data-mr-origin={menuFormOrigin(origin)} aria-busy={pending ? "true" : undefined} className="grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="vendor_id" value={vendorId} />
         <div className="grid gap-1.5 sm:col-span-2">
           <Label htmlFor={`${vendorId}-new-name`}>{stallEditor.item}</Label>
@@ -1075,8 +1116,10 @@ export function VendorPortalEditor({
   termsAccepted = false,
   audience,
   search,
+  importPreview = false,
+  importWrites = false,
 }: {
-  listing: PortalListing;
+  listing: OwnedPortalListing;
   staysWithoutHall: boolean;
   paymentsConfigured: boolean;
   feeNote: string | null;
@@ -1094,8 +1137,18 @@ export function VendorPortalEditor({
   audience?: ListingAudienceReport | null;
   /** Omitted when this desk is not showing search totals. Null means they could not be loaded. */
   search?: ProductSearchReport | null;
+  importPreview?: boolean;
+  importWrites?: boolean;
 }) {
-  const menuSections = menuSectionsFromItems(listing.menus);
+  const [importedPrices, setImportedPrices] = useState<ImportedMenuPrices>({});
+  const retainedPrices = retainMenuOverlays(listing.menus, importedPrices);
+  if (retainedPrices !== importedPrices) setImportedPrices(retainedPrices);
+  const menus = useMemo(() => overlayImportedMenu(listing.menus, retainedPrices), [listing.menus, retainedPrices]);
+  const importSnapshot = useMemo(
+    () => importPreview ? vendorSnapshot({ id: listing.id, name: listing.name, menus }) : null,
+    [importPreview, listing.id, listing.name, menus],
+  );
+  const menuSections = menuSectionsFromItems(menus);
   const full = listing.stalls.length >= 40;
   const [agreeState, agree, agreePending] = useActionState(
     async () => acceptCurrentTerms(),
@@ -1110,9 +1163,9 @@ export function VendorPortalEditor({
   const router = useRouter();
   const hasMarket = listing.stalls.length > 0;
   const marketOnSite = listing.stalls.some((stall) => stall.market_published);
-  const forSale = listing.menus.filter((item) => item.for_sale);
+  const forSale = menus.filter((item) => item.for_sale);
   const alcoholOnly = forSale.length > 0 && forSale.every(reservableAlcoholItem);
-  const hasSellable = listing.menus.some((item) => sellableMenuItem(item) || reservableAlcoholItem(item));
+  const hasSellable = menus.some((item) => sellableMenuItem(item) || reservableAlcoholItem(item));
   const aboutReady = Boolean(listing.name.trim() && (listing.phone?.trim() || listing.email?.trim()));
   const paymentsReady = listing.selling_approved && (listing.card_payments_active || alcoholOnly);
   const pageOnSite = vendorPublicPageExists(listing.status, listing.stalls.length, staysWithoutHall);
@@ -1192,7 +1245,7 @@ export function VendorPortalEditor({
                       hasMarket,
                       marketOnSite,
                       cardPaymentsActive: listing.card_payments_active,
-                      menus: listing.menus.map((item) => ({
+                      menus: menus.map((item) => ({
                         forSale: item.for_sale,
                         priceCents: item.price_cents,
                         pickup: item.offer_pickup,
@@ -1486,16 +1539,31 @@ export function VendorPortalEditor({
         {view === "products" ? (
           <>
             <header className="mb-6 border-b border-border pb-4">
-              <h1>Menu</h1>
-              <p className="type-lede mt-2 text-muted-foreground">What you sell, and what shoppers can only look at.</p>
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="min-w-0">
+                  <h1>Menu</h1>
+                  <p className="type-lede mt-2 text-muted-foreground">What you sell, and what shoppers can only look at.</p>
+                </div>
+                {importSnapshot ? (
+                  <ImportButton
+                    snapshot={importSnapshot}
+                    writesEnabled={importWrites}
+                    label={importWrites ? "Update prices from a spreadsheet" : "Check prices from a spreadsheet"}
+                    onApplied={(items) => {
+                      setImportedPrices((current) => mergeMenuOverlays(listing.menus, current, items));
+                      router.refresh();
+                    }}
+                  />
+                ) : null}
+              </div>
             </header>
             <section className="border border-border bg-card p-4">
               <MenuSectionsBoard vendorId={listing.id} sections={menuSections} rename={renameOwnedMenuSection} move={moveOwnedMenuSection} />
-              {listing.menus.length ? (
+              {menus.length ? (
                 <ul className="mt-2">
-                  {listing.menus.map((item) => (
+                  {menus.map((item) => (
                     <MenuItemForm
-                      key={[item.id, item.price_cents ?? "", item.menu_section ?? "", item.for_sale ? "1" : "0", item.offer_pickup ? "1" : "0", item.offer_preorder ? "1" : "0", item.contains_alcohol ? "1" : "0"].join("\n")}
+                      key={JSON.stringify([item.id, item.revision, item.description, item.season, item.dietary, item.menu_section, item.offer_pickup, item.offer_preorder, item.offer_terms])}
                       vendorId={listing.id}
                       item={item}
                       sections={menuSections}
@@ -1505,7 +1573,7 @@ export function VendorPortalEditor({
               ) : (
                 <p className="mt-3 text-base text-muted-foreground">No items yet. Add one, then select it to edit the details.</p>
               )}
-              {listing.menus.length < 80 ? <AddMenuItem vendorId={listing.id} sections={menuSections} /> : <p className="mt-4 text-base text-muted-foreground">The menu is full.</p>}
+              {menus.length < 80 ? <AddMenuItem vendorId={listing.id} sections={menuSections} /> : <p className="mt-4 text-base text-muted-foreground">The menu is full.</p>}
             </section>
           </>
         ) : null}

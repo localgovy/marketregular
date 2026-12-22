@@ -1,0 +1,665 @@
+import {
+  applicationHeader,
+  applicationLike,
+  attendanceMark,
+  amountOmitsCents,
+  cad,
+  classifyColumns,
+  plainCents,
+  collisionMessages,
+  columnHintMessage,
+  parseRecurringDays,
+  rosterEligibility,
+  statusPresence,
+  weekdayNumber,
+  type ClassifiedColumn,
+  type ColumnOverrides,
+  type RosterOrigin,
+} from "@/lib/imports/classify";
+import { cellRef, displayCell, foldLabel, matchKey } from "@/lib/imports/normalize";
+import { extremePriceChange, heldMenuIds, menuProtected, savedFold } from "@/lib/imports/prices";
+import { sensitiveCell } from "@/lib/imports/privacy";
+import { isTotalLabel, sameHeaderRow, type CellGrid, type TableRange } from "@/lib/imports/regions";
+import type { ImportKind } from "@/lib/imports/registry";
+
+export type MenuSnapshotItem = {
+  id: string;
+  name: string;
+  priceCents: number | null;
+  forSale: boolean;
+  containsAlcohol: boolean;
+  productCategory: string | null;
+  revision: string;
+};
+
+export type RosterSnapshotItem = {
+  id: string;
+  name: string;
+  stall: string | null;
+  days: number[];
+};
+
+export type ReviewState = "ready" | "review" | "unchanged" | "excluded" | "held";
+
+export type ReviewField = {
+  field: string;
+  column: number;
+  coordinate: string;
+  display: string;
+};
+
+export type ReviewRow = {
+  sourceRow: number;
+  coordinate: string;
+  state: ReviewState;
+  reason: string;
+  fields: ReviewField[];
+  priceCents: number | null;
+  currentCents: number | null;
+  weekdays: number[] | null;
+  stall: string | null;
+  itemName: string | null;
+  size: string | null;
+  sourceKey: string | null;
+  suggestedRecordId: string | null;
+  selectedRecordId: string | null;
+  publicEffect: string;
+  /** Unique ordinary matches may be accepted together. Loose names and large swings stay on their own row. */
+  includeInBatch: boolean;
+  /** The owner must confirm this row before it can be saved. */
+  needsPriceConfirm: boolean;
+  /** The sheet name only lines up after matchKey drops words such as "the" or "co". */
+  looseMatch: boolean;
+};
+
+export type ReviewResult = {
+  abstain: string | null;
+  warnings: string[];
+  rows: ReviewRow[];
+  counts: Record<ReviewState, number>;
+  /** Whole-number or cent-labelled prices stay unread until the owner chooses dollars or cents. */
+  amountUnitRequired: boolean;
+};
+
+export type MoneyUnit = "dollars" | "cents";
+
+const EMPTY_COUNTS: Record<ReviewState, number> = {
+  ready: 0,
+  review: 0,
+  unchanged: 0,
+  excluded: 0,
+  held: 0,
+};
+
+function kindFor(purpose: RosterOrigin | "menu"): ImportKind {
+  return purpose === "menu" ? "menu" : "roster";
+}
+
+function cell(grid: CellGrid, row: number, column: number) {
+  return displayCell(grid[row]?.[column] ?? "");
+}
+
+function pushCount(counts: Record<ReviewState, number>, state: ReviewState) {
+  counts[state] += 1;
+}
+
+function looseMenuMatch(sheetName: string, menuName: string) {
+  if (!sheetName.trim() || foldLabel(sheetName) === foldLabel(menuName)) return false;
+  const sheetKey = matchKey(sheetName);
+  return Boolean(sheetKey) && sheetKey === matchKey(menuName);
+}
+
+function priceFlags(input: {
+  sheetName: string;
+  matched: { name: string; priceCents: number | null } | null;
+  priceCents: number | null;
+  unitBlocked: boolean;
+  confirmed: boolean;
+}) {
+  const loose = input.matched ? looseMenuMatch(input.sheetName, input.matched.name) : false;
+  const extreme = Boolean(
+    input.matched && input.priceCents != null && extremePriceChange(input.matched.priceCents, input.priceCents),
+  );
+  return {
+    looseMatch: loose,
+    needsPriceConfirm: extreme && !input.confirmed && !input.unitBlocked,
+    includeInBatch: Boolean(input.matched && input.priceCents != null && !loose && !extreme && !input.unitBlocked),
+  };
+}
+
+function confirmReason(current: number | null, next: number) {
+  if (current == null || current < 1) return "This item has no price yet. Confirm it on this row.";
+  if (next > current) return "This price is much higher than the menu. Confirm it on this row.";
+  return "This price is much lower than the menu. Confirm it on this row.";
+}
+
+function namedRecords<T extends { name: string }>(records: readonly T[], key: string) {
+  return records.filter((record) => matchKey(record.name) === key);
+}
+
+function suggestionForMenu(records: readonly MenuSnapshotItem[], name: string, size: string | null) {
+  const nameKey = matchKey(name);
+  if (!nameKey) return null;
+  const sizeKey = size && !["each", "unit", "regular"].includes(matchKey(size)) ? matchKey(size) : "";
+  if (!sizeKey) {
+    const hits = namedRecords(records, nameKey);
+    return hits.length === 1 ? hits[0]! : null;
+  }
+  const sizeInName = ` ${nameKey} `.includes(` ${sizeKey} `);
+  const combinedKey = matchKey(`${name} ${size ?? ""}`);
+  const hits = records.filter((record) => {
+    const key = matchKey(record.name);
+    return key === combinedKey || (sizeInName && key === nameKey);
+  });
+  return hits.length === 1 ? hits[0]! : null;
+}
+
+function suggestionForRoster(records: readonly RosterSnapshotItem[], name: string, stall: string | null) {
+  const wanted = matchKey(name);
+  if (!wanted) return null;
+  const hits = records.filter((record) => matchKey(record.name) === wanted);
+  if (hits.length === 1) return hits[0]!;
+  if (hits.length < 2 || !stall?.trim()) return null;
+  const stallKey = foldLabel(stall);
+  const stalls = hits.filter((record) => stallKey && foldLabel(record.stall ?? "") === stallKey);
+  return stalls.length === 1 ? stalls[0]! : null;
+}
+
+function filledValues(grid: CellGrid, row: number, range: TableRange) {
+  const values: string[] = [];
+  for (let column = range.firstColumn; column <= range.lastColumn; column += 1) {
+    const value = (grid[row]?.[column] ?? "").trim();
+    if (value) values.push(value);
+  }
+  return values;
+}
+
+type HeadingCache = { key: string; headings: Set<number> };
+
+const headingCache = new WeakMap<CellGrid, HeadingCache>();
+
+/**
+ * A one-cell section label with a real row under it.
+ * One pass from the bottom. A later checkbox reuses the set for this grid.
+ */
+function sectionHeadings(
+  grid: CellGrid,
+  range: TableRange,
+  header: readonly string[],
+  names: readonly string[],
+) {
+  const key = [
+    range.headerRow,
+    range.firstRow,
+    range.lastRow,
+    range.firstColumn,
+    range.lastColumn,
+    header.join("\0"),
+    names.join("\0"),
+  ].join("\n");
+  const cached = headingCache.get(grid);
+  if (cached?.key === key) return cached.headings;
+  const foldedNames = new Set(names.map((name) => foldLabel(name)));
+  const headings = new Set<number>();
+  let contentBelow = false;
+  for (let row = range.lastRow; row >= range.firstRow; row -= 1) {
+    if (sameHeaderRow(header, grid[row] ?? [])) continue;
+    const values = filledValues(grid, row, range);
+    if (
+      values.length === 1 &&
+      contentBelow &&
+      !isTotalLabel(values[0]!) &&
+      !foldedNames.has(foldLabel(values[0]!))
+    ) {
+      headings.add(row);
+    }
+    if (values.length >= 2) contentBelow = true;
+  }
+  headingCache.set(grid, { key, headings });
+  return headings;
+}
+
+function contentEnd(row: readonly string[]) {
+  let end = -1;
+  row.forEach((cell, index) => {
+    if (cell.trim()) end = index;
+  });
+  return end;
+}
+
+const WEEKDAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function outsideDayClause(days: readonly number[]) {
+  const names = days.flatMap((day) => {
+    const name = WEEKDAY_NAME[day];
+    return name ? [name] : [];
+  });
+  if (names.length === 0) return "";
+  if (names.length === 1) return ` ${names[0]} is not on this market's hours.`;
+  if (names.length === 2) return ` ${names[0]} and ${names[1]} are not on this market's hours.`;
+  const last = names[names.length - 1];
+  return ` ${names.slice(0, -1).join(", ")}, and ${last} are not on this market's hours.`;
+}
+
+function blankRow(sourceRow: number, range: TableRange, state: ReviewRow["state"], reason: string): ReviewRow {
+  return {
+    sourceRow,
+    coordinate: cellRef(sourceRow, range.firstColumn),
+    state,
+    reason,
+    fields: [],
+    priceCents: null,
+    currentCents: null,
+    weekdays: null,
+    stall: null,
+    itemName: null,
+    size: null,
+    sourceKey: null,
+    suggestedRecordId: null,
+    selectedRecordId: null,
+    publicEffect: "",
+    includeInBatch: false,
+    needsPriceConfirm: false,
+    looseMatch: false,
+  };
+}
+
+function dollarWarning(headerText: string, values: readonly string[]) {
+  if (/\bcent(?:s|ime|imes)?\b/i.test(headerText)) return "These amounts look like cents. They were read as dollars.";
+  if (values.some((value) => value.trim() && amountOmitsCents(value))) {
+    return "These amounts have no cents written. They were read as dollars.";
+  }
+  return null;
+}
+
+function markedDays(grid: CellGrid, row: number, columns: readonly ClassifiedColumn[], header: readonly string[]) {
+  const days: number[] = [];
+  for (const column of columns) {
+    const mark = attendanceMark(grid[row]?.[column.index] ?? "");
+    if (mark === "other") return "unresolved" as const;
+    if (mark !== "yes") continue;
+    const day = weekdayNumber(header[column.index] ?? "");
+    if (day != null && !days.includes(day)) days.push(day);
+  }
+  return days.length ? days.sort((a, b) => a - b) : ("unresolved" as const);
+}
+
+export function reviewGrid(input: {
+  purpose: RosterOrigin | "menu";
+  grid: CellGrid;
+  range: TableRange;
+  locale: "en-CA" | "fr-CA" | null;
+  overrides?: ColumnOverrides;
+  selections?: ReadonlyMap<number, string>;
+  moneyUnit?: MoneyUnit | null;
+  confirmedRows?: ReadonlySet<number>;
+  openDays?: readonly number[];
+  roster?: readonly RosterSnapshotItem[];
+  menu?: readonly MenuSnapshotItem[];
+  warnings?: string[];
+}): ReviewResult {
+  const counts = { ...EMPTY_COUNTS };
+  const sourceHeader = input.grid[input.range.headerRow] ?? [];
+  const parsedWidth = sourceHeader.length;
+  const header = sourceHeader.slice();
+  while (header.length <= input.range.lastColumn) header.push("");
+  const inactive: number[] = [...(input.overrides?.skip ?? [])];
+  header.forEach((_, index) => {
+    if (index < input.range.firstColumn || index > input.range.lastColumn) inactive.push(index);
+  });
+  const presence = statusPresence(header, inactive);
+  const applications = applicationLike(header);
+  const namedApplication = applicationHeader(header);
+  const columns = classifyColumns(kindFor(input.purpose), header, input.overrides, {
+    grid: input.grid,
+    firstRow: input.range.firstRow,
+    lastRow: input.range.lastRow,
+  });
+  const visible = columns.filter(
+    (column) => column.index >= input.range.firstColumn && column.index <= input.range.lastColumn,
+  );
+  const warnings = [...(input.warnings ?? []), ...collisionMessages(header, visible)];
+  for (const column of visible) {
+    if (!column.hint || (column.action !== "unmapped" && column.action !== "skip")) continue;
+    warnings.push(columnHintMessage(column.index, header[column.index] ?? "", column.hint));
+  }
+  const retailColumn = visible.find((column) => column.field === "retail" && column.action === "review");
+  let unitCaution: string | null = null;
+  if (retailColumn) {
+    const samples: string[] = [];
+    for (let row = input.range.firstRow; row <= input.range.lastRow; row += 1) {
+      samples.push(cell(input.grid, row, retailColumn.index));
+    }
+    unitCaution = dollarWarning(header[retailColumn.index] ?? "", samples);
+    if (unitCaution && input.moneyUnit !== "cents") {
+      warnings.push(
+        input.moneyUnit == null
+          ? "These amounts have no cents written. Choose dollars or cents before updating a price."
+          : unitCaution,
+      );
+    }
+  }
+  const unitBlocked = unitCaution != null && input.moneyUnit == null;
+  const readCents = unitCaution != null && input.moneyUnit === "cents";
+  const hasDaysField = visible.some((column) => column.field === "days");
+  const dayColumns = visible.filter(
+    (column) => column.action === "unmapped" && !column.field && weekdayNumber(header[column.index] ?? "") != null,
+  );
+  const useMarks = !hasDaysField && dayColumns.length >= 1;
+  const existingNames = (input.purpose === "menu" ? input.menu ?? [] : input.roster ?? []).map((record) => record.name);
+  const headings = sectionHeadings(input.grid, input.range, header, existingNames);
+  const held = heldMenuIds(input.menu ?? []);
+  const rows: ReviewRow[] = [];
+
+  for (let sourceRow = input.range.firstRow; sourceRow <= input.range.lastRow; sourceRow += 1) {
+    const source = input.grid[sourceRow] ?? [];
+    const inRange = source.slice(input.range.firstColumn, input.range.lastColumn + 1);
+    if (!inRange.some((value) => value.trim())) continue;
+    if (sameHeaderRow(header, source)) continue;
+    const occupied = filledValues(input.grid, sourceRow, input.range);
+    if (occupied.length > 0 && isTotalLabel(occupied[0]!)) continue;
+    if (parsedWidth > 0 && contentEnd(source) >= parsedWidth) {
+      const row = blankRow(sourceRow, input.range, "held", "This row does not line up with the header.");
+      pushCount(counts, row.state);
+      rows.push(row);
+      continue;
+    }
+    if (headings.has(sourceRow)) {
+      const row = blankRow(sourceRow, input.range, "held", "This row is a heading.");
+      pushCount(counts, row.state);
+      rows.push(row);
+      continue;
+    }
+
+    const fields: ReviewField[] = [];
+    let sensitive = false;
+    const values = new Map<string, string>();
+    for (const column of visible) {
+      if (!column.field || column.action === "collision" || column.action === "skip" || column.action === "unmapped") {
+        continue;
+      }
+      const display = cell(input.grid, sourceRow, column.index);
+      if (!display.trim()) continue;
+      if (sensitiveCell(display, column.field, header[column.index] ?? "")) {
+        sensitive = true;
+        break;
+      }
+      fields.push({
+        field: column.field,
+        column: column.index,
+        coordinate: cellRef(sourceRow, column.index),
+        display,
+      });
+      values.set(column.field, display);
+    }
+    if (sensitive || (useMarks && dayColumns.some((column) => sensitiveCell(cell(input.grid, sourceRow, column.index))))) {
+      const row = blankRow(sourceRow, input.range, "excluded", "A private cell was left out.");
+      pushCount(counts, row.state);
+      rows.push(row);
+      continue;
+    }
+
+    const priceDisplay = retailColumn ? cell(input.grid, sourceRow, retailColumn.index) : "";
+    const priceCents = unitBlocked
+      ? null
+      : readCents
+        ? (priceDisplay ? plainCents(priceDisplay) : null)
+        : input.locale && priceDisplay
+          ? cad(priceDisplay, input.locale)
+          : null;
+    const daysRaw = values.get("days") ?? "";
+    const parsedDays = useMarks ? markedDays(input.grid, sourceRow, dayColumns, header) : daysRaw ? parseRecurringDays(daysRaw) : "unresolved";
+    const weekdays = Array.isArray(parsedDays) ? parsedDays : null;
+    const selected = input.selections?.get(sourceRow) ?? null;
+    const row = buildRow({
+      input,
+      sourceRow,
+      fields,
+      presence,
+      applications,
+      applicationHeader: namedApplication,
+      priceDisplay,
+      priceCents,
+      retailCollision: visible.some((column) => column.action === "collision" && !column.field) && Boolean(priceDisplay),
+      hasRetail: Boolean(retailColumn),
+      weekdays,
+      dayOutcome: parsedDays,
+      stall: values.get("stall") ?? null,
+      itemName: values.get("item") ?? null,
+      size: values.get("variantHint") ?? null,
+      sourceKey: values.get("sourceKey") ?? null,
+      status: values.get("statusFilter") ?? "",
+      selected,
+      held,
+      unitBlocked,
+      confirmed: input.confirmedRows?.has(sourceRow) === true,
+    });
+    pushCount(counts, row.state);
+    rows.push(row);
+  }
+
+  return { abstain: null, warnings, rows, counts, amountUnitRequired: unitBlocked };
+}
+
+function buildRow(args: {
+  input: Parameters<typeof reviewGrid>[0];
+  sourceRow: number;
+  fields: ReviewField[];
+  presence: ReturnType<typeof statusPresence>;
+  applications: boolean;
+  applicationHeader: string | null;
+  priceDisplay: string;
+  priceCents: number | null;
+  retailCollision: boolean;
+  hasRetail: boolean;
+  weekdays: number[] | null;
+  dayOutcome: number[] | "one-off" | "unresolved";
+  stall: string | null;
+  itemName: string | null;
+  size: string | null;
+  sourceKey: string | null;
+  status: string;
+  selected: string | null;
+  held: Set<string>;
+  unitBlocked: boolean;
+  confirmed: boolean;
+}): ReviewRow {
+  const coordinate = cellRef(args.sourceRow, args.input.range.firstColumn);
+  const base = {
+    sourceRow: args.sourceRow,
+    coordinate,
+    fields: args.fields,
+    priceCents: args.priceCents,
+    currentCents: null as number | null,
+    weekdays: args.weekdays,
+    stall: args.stall,
+    itemName: args.itemName,
+    size: args.size,
+    sourceKey: args.sourceKey,
+    suggestedRecordId: null as string | null,
+    selectedRecordId: null as string | null,
+    publicEffect: "",
+    includeInBatch: false,
+    needsPriceConfirm: false,
+    looseMatch: false,
+  };
+
+  if (args.input.purpose === "menu") return menuRow(args, base);
+  return rosterRow(args, base);
+}
+
+function rosterRow(
+  args: Parameters<typeof buildRow>[0],
+  base: Omit<ReviewRow, "state" | "reason">,
+): ReviewRow {
+  if (args.input.purpose === "confirmed-roster" && (args.applications || args.presence !== "absent")) {
+    return {
+      ...base,
+      state: "held",
+      reason: args.applicationHeader
+        ? `This list has ${args.applicationHeader}, so it is everyone who applied, not the people who are coming.`
+        : "This list still has an application or status column, so it is not the people who are coming.",
+    };
+  }
+  if (args.presence === "unresolved") {
+    return { ...base, state: "held", reason: "The status column needs a clear decision." };
+  }
+  if (args.dayOutcome === "one-off") {
+    return { ...base, state: "held", reason: "This is a single date, so it is not a weekly day." };
+  }
+  if (args.input.purpose === "applications" && args.presence === "absent") {
+    return { ...base, state: "held", reason: "A decision column is missing." };
+  }
+  const eligibility = rosterEligibility({
+    origin: args.input.purpose === "confirmed-roster" ? "confirmed-roster" : "applications",
+    status: args.presence === "resolved" ? args.status : "",
+    confirmedWeekly: Array.isArray(args.dayOutcome) && args.dayOutcome.length > 0,
+  });
+  if (eligibility === "exclude" || eligibility === "blocked") {
+    return { ...base, state: "excluded", reason: "This row is not on the roster." };
+  }
+  if (eligibility === "resolve-status") {
+    return { ...base, state: "held", reason: "This status needs a clearer decision." };
+  }
+  const name = args.fields.find((field) => field.field === "vendorCandidate")?.display ?? "";
+  const suggestion = name ? suggestionForRoster(args.input.roster ?? [], name, args.stall) : null;
+  const outside = (args.weekdays ?? []).filter((day) => !(args.input.openDays ?? []).includes(day));
+  const dayReason = outsideDayClause(outside);
+  if (!suggestion) {
+    return {
+      ...base,
+      state: "review",
+      reason: `Not on this market.${dayReason}`,
+    };
+  }
+  const daysNote = eligibility === "resolve-days" || !args.weekdays?.length ? " The weekly days need a look." : dayReason;
+  return {
+    ...base,
+    suggestedRecordId: suggestion.id,
+    state: "review",
+    reason: `Already on this market as ${suggestion.name}.${daysNote}`,
+  };
+}
+
+function menuRow(
+  args: Parameters<typeof buildRow>[0],
+  base: Omit<ReviewRow, "state" | "reason">,
+): ReviewRow {
+  const menu = args.input.menu ?? [];
+  if (!args.itemName) {
+    return { ...base, state: "held", reason: "This row has no item name." };
+  }
+  if (args.retailCollision || !args.hasRetail) {
+    return { ...base, priceCents: null, state: "held", reason: "Choose the price column before reading a price." };
+  }
+  if (args.unitBlocked) {
+    return {
+      ...base,
+      priceCents: null,
+      includeInBatch: false,
+      state: "review",
+      reason: "Choose dollars or cents before updating this price.",
+    };
+  }
+  if (!args.input.locale) {
+    return { ...base, priceCents: null, state: "review", reason: "Confirm whether these prices are in Canadian dollars." };
+  }
+  if (args.priceDisplay && args.priceCents == null) {
+    return {
+      ...base,
+      priceCents: null,
+      state: "held",
+      reason: "This price is blank, zero, bundled, per weight, or not a single Canadian amount.",
+    };
+  }
+  const suggestion = suggestionForMenu(menu, args.itemName, args.size);
+  const selected = args.selected ? menu.find((item) => item.id === args.selected) ?? null : null;
+  const target = selected;
+  if (!target) {
+    if (suggestion && menuProtected(suggestion)) {
+      return { ...base, state: "held", reason: "Change this price on the item. Items for sale, and alcohol, stay on the item." };
+    }
+    if (suggestion && args.held.has(suggestion.id)) {
+      return { ...base, state: "held", reason: "Another item shares this name." };
+    }
+    const nameKey = matchKey(args.itemName);
+    const hits = nameKey ? menu.filter((item) => matchKey(item.name) === nameKey) : [];
+    if (!suggestion && hits.length > 0) {
+      return { ...base, state: "review", reason: "Pick one item for this price." };
+    }
+    const flags = priceFlags({
+      sheetName: args.itemName,
+      matched: suggestion,
+      priceCents: args.priceCents,
+      unitBlocked: args.unitBlocked,
+      confirmed: args.confirmed,
+    });
+    return {
+      ...base,
+      ...flags,
+      includeInBatch: Boolean(suggestion) && flags.includeInBatch,
+      suggestedRecordId: suggestion?.id ?? null,
+      state: "review",
+      reason: suggestion
+        ? `${suggestion.name} is on the menu. Use it to update the price.`
+        : "This item is not on the menu yet. Add it on Menu.",
+    };
+  }
+  if (args.held.has(target.id)) {
+    return {
+      ...base,
+      state: "held",
+      reason: "Another item shares this name, or the saved name would match at 120 characters.",
+    };
+  }
+  if (menuProtected(target)) {
+    return { ...base, state: "held", reason: "Change this price on the item. Items for sale, and alcohol, stay on the item." };
+  }
+  const sameName = menu.filter((item) => foldLabel(item.name) === foldLabel(target.name) || savedFold(item.name) === savedFold(target.name));
+  if (sameName.length > 1) {
+    return { ...base, state: "held", reason: "Another item shares this name." };
+  }
+  if (args.priceCents == null) {
+    return { ...base, state: "review", reason: "This row has no price." };
+  }
+  const flags = priceFlags({
+    sheetName: args.itemName,
+    matched: target,
+    priceCents: args.priceCents,
+    unitBlocked: args.unitBlocked,
+    confirmed: args.confirmed,
+  });
+  if (flags.needsPriceConfirm) {
+    return {
+      ...base,
+      ...flags,
+      includeInBatch: false,
+      currentCents: target.priceCents,
+      selectedRecordId: target.id,
+      state: "review",
+      reason: confirmReason(target.priceCents, args.priceCents),
+    };
+  }
+  if (target.priceCents === args.priceCents) {
+    return {
+      ...base,
+      ...flags,
+      includeInBatch: false,
+      currentCents: target.priceCents,
+      selectedRecordId: target.id,
+      state: "unchanged",
+      publicEffect: "The displayed price stays the same.",
+      reason: "This price already matches.",
+    };
+  }
+  return {
+    ...base,
+    ...flags,
+    includeInBatch: false,
+    currentCents: target.priceCents,
+    selectedRecordId: target.id,
+    state: "ready",
+    publicEffect: "The displayed price can change. Buy and Reserve stay as they are.",
+    reason: "This price can be updated.",
+  };
+}

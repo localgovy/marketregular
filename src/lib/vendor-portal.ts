@@ -112,6 +112,9 @@ export type PortalListing = {
   stalls: PortalStall[];
 };
 
+export type OwnedPortalMenuItem = PortalMenuItem & { revision: string | null };
+export type OwnedPortalListing = Omit<PortalListing, "menus"> & { menus: OwnedPortalMenuItem[] };
+
 export type PortalMarketHit = {
   id: string;
   name: string;
@@ -121,7 +124,13 @@ export type PortalMarketHit = {
   hours: PortalHours[];
 };
 
-export type PortalResult = { error: string | null; message?: string };
+export type MenuConflict = {
+  itemId: string;
+  priceCents: number | null;
+  revision: string;
+};
+
+export type PortalResult = { error: string | null; message?: string; conflict?: MenuConflict };
 
 export function isUuid(value: string) {
   return UUID.test(value);

@@ -1,5 +1,6 @@
 "use server";
 
+import { chunkIds } from "@/lib/data/id-chunks";
 import { dbPublicError } from "@/lib/public-error";
 import { takeOwnerSaveSlot } from "@/lib/mail-limit";
 import { refreshStallCapabilities, syncStallPublicProfile } from "@/lib/stall-payments";
@@ -22,10 +23,12 @@ import {
   portalListingHref,
   portalSocialHref,
   priceCents,
+  type OwnedPortalListing,
   type PortalListing,
   type PortalMarketHit,
   type PortalResult,
 } from "@/lib/vendor-portal";
+import { projectOwnedMenuItem } from "@/lib/vendor-portal-revisions";
 import { mustSetPassword } from "@/lib/password-gate";
 import { recordTermsAcceptance, vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { saleReady, VENDOR_SALES_OPEN } from "@/lib/selling";
@@ -57,6 +60,32 @@ async function loadOwned(
   const { data, error } = await supabase.rpc("my_vendor_portal");
   if (error) return { listing: null, error };
   return { listing: parseVendorPortal(data).find((row) => row.id === id) ?? null, error: null };
+}
+
+async function loadOwnedAlcoholFlags(actorId: string, ids: readonly string[]) {
+  const flags = new Map<string, boolean>();
+  if (!ids.length) return flags;
+  const service = createServiceClient();
+  if (!service) return flags;
+  // The owner projection combines the stored flag and classification. Only
+  // those classified items need an additional read to recover the raw bit.
+  await Promise.all(chunkIds(ids).map(async (batch) => {
+    try {
+      const { data, error } = await service.from("vendor_menus")
+        .select("id,contains_alcohol,vendors!inner(claimed_by)")
+        .eq("vendors.claimed_by", actorId)
+        .in("id", batch);
+      if (error) console.error("owner menu alcohol flags", error.code || "read failed");
+      for (const row of data ?? []) {
+        if (typeof row.id === "string" && typeof row.contains_alcohol === "boolean") {
+          flags.set(row.id, row.contains_alcohol);
+        }
+      }
+    } catch {
+      console.error("owner menu alcohol flags", "read failed");
+    }
+  }));
+  return flags;
 }
 
 function revalidateListing(listing: PortalListing, extra: string[] = []) {
@@ -187,6 +216,11 @@ export async function saveOwnedMenuItem(formData: FormData): Promise<PortalResul
     current ? { name: current.menu_section, order: current.menu_section_order } : null,
   );
   if (!section.ok) return { error: section.error };
+  const existingItem = itemId && isUuid(itemId);
+  const expectedRevision = text(formData, "expected_revision").trim();
+  if (existingItem && !/^[a-f0-9]{32}$/.test(expectedRevision)) {
+    return { error: "Reload this item and try again." };
+  }
   const { error } = await gate.supabase.rpc(
     "save_owned_menu_item",
     VENDOR_SALES_OPEN
@@ -206,6 +240,7 @@ export async function saveOwnedMenuItem(formData: FormData): Promise<PortalResul
           p_menu_section: section.section,
           p_menu_section_order: section.order,
           p_contains_alcohol: formData.get("contains_alcohol") === "on",
+          p_expected_revision: expectedRevision,
         }
       : {
           p_vendor_id: vendorId,
@@ -217,9 +252,29 @@ export async function saveOwnedMenuItem(formData: FormData): Promise<PortalResul
           p_dietary: dietary,
           p_menu_section: section.section,
           p_menu_section_order: section.order,
+          p_expected_revision: expectedRevision,
         },
   );
-  if (error) return portalError(error, "Could not save that item.");
+  if (error) {
+    if ((error.message ?? "").includes("This item changed") && itemId && isUuid(itemId)) {
+      const again = await loadOwned(gate.supabase, vendorId);
+      const row = again.listing?.menus.find((item) => item.id === itemId);
+      if (row) {
+        const flags = await loadOwnedAlcoholFlags(gate.user.id, row.product_category === "alcohol" ? [row.id] : []);
+        const { revision } = projectOwnedMenuItem(row, flags.get(row.id));
+        if (!revision) return { error: "Reload this item and try again." };
+        return {
+          error: "This item changed. The price shown is the current one. Your other edits are still here.",
+          conflict: {
+            itemId: row.id,
+            priceCents: row.price_cents,
+            revision,
+          },
+        };
+      }
+    }
+    return portalError(error, "Could not save that item.");
+  }
   const saved = await loadOwned(gate.supabase, vendorId);
   if (saved.listing) revalidateListing(saved.listing);
   return { error: null, message: itemId ? "Saved." : "Added." };
@@ -481,10 +536,17 @@ export async function searchPortalMarkets(
 
 export async function loadVendorPortal() {
   const { supabase, user } = await session();
-  if (!supabase || !user) return { listings: [] as PortalListing[], signedIn: false };
+  if (!supabase || !user) return { listings: [] as OwnedPortalListing[], signedIn: false };
   const { data, error } = await supabase.rpc("my_vendor_portal");
-  if (error) return { listings: [] as PortalListing[], signedIn: true, error: true as const };
-  const listings = parseVendorPortal(data);
+  if (error) return { listings: [] as OwnedPortalListing[], signedIn: true, error: true as const };
+  const parsed = parseVendorPortal(data);
+  const flags = await loadOwnedAlcoholFlags(user.id, parsed.flatMap((listing) => (
+    listing.menus.filter((item) => item.product_category === "alcohol").map((item) => item.id)
+  )));
+  const listings: OwnedPortalListing[] = parsed.map((listing) => ({
+    ...listing,
+    menus: listing.menus.map((item) => projectOwnedMenuItem(item, flags.get(item.id))),
+  }));
   for (const listing of listings) {
     if (!listing.selling_approved || !listing.payments_started || listing.card_payments_active) continue;
     try {

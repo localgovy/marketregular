@@ -1,6 +1,14 @@
 /** Data-cache tag for the published markets, vendors, stalls, schedules, and menu ids. */
 export const DIRECTORY_TAG = "directory";
 
+/** Prices shown in search and on the home page. A price edit expires this, not the roster tag. */
+export const MENU_PRICE_TAG = "menu-prices";
+
+/** One vendor's published menu. A price edit expires this id only. */
+export function vendorMenuTag(vendorId: string) {
+  return `vendor-menu:${vendorId.toLowerCase()}`;
+}
+
 /**
  * Published rows change on an edit, which drops this tag.
  * An hourly lifetime keeps a quiet day from rewriting the same rows.

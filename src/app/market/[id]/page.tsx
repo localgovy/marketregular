@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BackButton } from "@/components/back-button";
 import { MarketPortalEditor } from "@/components/market-portal-editor";
+import { importPreviewEnabled } from "@/lib/imports/server/flags";
 import { loadMarketPortal } from "@/app/actions/market-portal";
 import { loadListingAudience, loadProductSearchReport } from "@/lib/load-listing-audience";
 import { openMarketApplyHref } from "@/lib/open-market-apply";
@@ -62,6 +63,7 @@ export default async function MarketEditorPage({
           audience={audience}
           search={search}
           applyOpen={applyHref != null}
+          importPreview={importPreviewEnabled(id)}
         />
       </Suspense>
     </div>

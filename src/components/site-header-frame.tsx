@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { copyText, siteCopy } from "@/content/site-copy";
+import { isImportDeskPath } from "@/lib/imports/paths";
 import { PORTAL_NAV_LABEL, SITE_NAV, SITE_PORTAL_NAV } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -188,9 +189,13 @@ function HeaderQuery({ pathname }: { pathname: string }) {
 
 export function SiteHeaderFrame() {
   const pathname = usePathname() || "/";
+  if (pathname === "/preview/homepage" || isImportDeskPath(pathname)) return null;
+  return <SiteHeaderBar pathname={pathname} />;
+}
+
+function SiteHeaderBar({ pathname }: { pathname: string }) {
   const headerRef = useRef<HTMLElement>(null);
   useHeaderOffset(headerRef);
-  if (pathname === "/preview/homepage") return null;
 
   return (
     <header ref={headerRef} className="sticky top-0 z-40 bg-board text-chalk">

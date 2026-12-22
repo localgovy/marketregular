@@ -3,7 +3,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { getDirectoryCensus, getVendorBySlug, listMarketHours } from "@/lib/data/catalog";
 import { listProductPhotos } from "@/lib/data/product-photos";
-import { DIRECTORY_TAG, PUBLISHED_ROWS_REVALIDATE_SECONDS } from "@/lib/directory-cache";
+import { DIRECTORY_TAG, MENU_PRICE_TAG, PUBLISHED_ROWS_REVALIDATE_SECONDS } from "@/lib/directory-cache";
 import { formatPrice } from "@/lib/format";
 import { LAUNCH_TZ } from "@/lib/launch";
 import { withListingStats } from "@/lib/listing-score";
@@ -756,7 +756,7 @@ async function readHomeDaySlice(day: string): Promise<HomeDaySlice> {
 
 const loadCachedHomeSlice = unstable_cache(readHomeDaySlice, ["home-day-slice-v2"], {
   revalidate: PUBLISHED_ROWS_REVALIDATE_SECONDS,
-  tags: [DIRECTORY_TAG],
+  tags: [DIRECTORY_TAG, MENU_PRICE_TAG],
 });
 
 async function loadOfflineHomeSlice(): Promise<HomeDaySlice> {

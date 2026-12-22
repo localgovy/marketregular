@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache";
-import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG } from "@/lib/directory-cache";
+import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG, MENU_PRICE_TAG } from "@/lib/directory-cache";
 import { cache } from "react";
 import { listMarkets, listSchedules, listStalls, listVendors } from "@/lib/data/catalog";
 import { requireBuildSnapshot } from "@/lib/data/build-snapshot";
@@ -134,9 +134,6 @@ const MENU_FIND_PHOTO_SELECT = `${MENU_FIND_SELECT}, image_url`;
  * A shared index of every find slug kept each render running until the
  * function was killed, so the page cache never stored.
  */
-const FIND_MENU_TTL_MS = 120_000;
-const FIND_MENU_MEMORY_CAP = 48;
-
 const loadCachedFindMenus = unstable_cache(
   async (slugKey: string, classifierKey: string): Promise<MenuRow[]> => {
     return readFindMenus(
@@ -145,42 +142,16 @@ const loadCachedFindMenus = unstable_cache(
     );
   },
   ["find-page-menus-v3"],
-  { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] },
+  { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG, MENU_PRICE_TAG] },
 );
-
-const findMenuMemory = new Map<string, { at: number; rows: MenuRow[] }>();
-
-function rememberFindMenus(key: string, rows: MenuRow[]) {
-  findMenuMemory.set(key, { at: Date.now(), rows });
-  if (findMenuMemory.size <= FIND_MENU_MEMORY_CAP) return;
-  let oldestKey = "";
-  let oldestAt = Infinity;
-  for (const [entryKey, entry] of findMenuMemory) {
-    if (entry.at < oldestAt) {
-      oldestAt = entry.at;
-      oldestKey = entryKey;
-    }
-  }
-  if (oldestKey) findMenuMemory.delete(oldestKey);
-}
 
 async function loadFindMenus(page: FindPageQuery): Promise<MenuRow[]> {
   const { slugs, classifiers } = findMatchKeys(page);
   if (!slugs.length && !classifiers.length) return [];
-  const slugKey = slugs.join("\n");
-  const classifierKey = classifiers.join("\n");
-  const memoryKey = `${slugKey}\0${classifierKey}`;
-  const hit = findMenuMemory.get(memoryKey);
-  if (hit && Date.now() - hit.at < FIND_MENU_TTL_MS) return hit.rows;
   const snap = await requireBuildSnapshot();
-  if (snap) {
-    const rows = snap.findMenus(slugs, classifiers) as MenuRow[];
-    rememberFindMenus(memoryKey, rows);
-    return rows;
-  }
-  const rows = await loadCachedFindMenus(slugKey, classifierKey);
-  rememberFindMenus(memoryKey, rows);
-  return rows;
+  if (snap) return snap.findMenus(slugs, classifiers) as MenuRow[];
+  // Runtime prices must go through the tagged cache after another instance imports a price.
+  return loadCachedFindMenus(slugs.join("\n"), classifiers.join("\n"));
 }
 
 type FindMenuPage = {
@@ -408,7 +379,7 @@ export const listFindVendors = cache(async function listFindVendors(
 const SEARCH_MEMORY_TTL_MS = 60_000;
 const SEARCH_MEMORY_CAP = 64;
 
-const searchRowMemory = new Map<string, { at: number; rows: RpcRow[] }>();
+const searchRowsInFlight = new Map<string, Promise<RpcRow[]>>();
 const vendorSearchMemory = new Map<string, { at: number; rows: VendorHit[] }>();
 
 function rememberMapEntry<T>(
@@ -423,8 +394,8 @@ function rememberMapEntry<T>(
 }
 
 /**
- * One lookup, held in this process for a minute. A durable entry per query
- * string would be rewritten on every distinct search.
+ * User-entered queries do not get durable entries. Share simultaneous lookups
+ * but don't retain completed prices another worker cannot invalidate.
  */
 async function loadSearchRows(
   q: string,
@@ -458,7 +429,7 @@ async function loadSearchRows(
   return (data ?? []) as RpcRow[];
 }
 
-async function readSearchRows(
+function readSearchRows(
   q: string,
   openToday: boolean,
   marketSlug: string,
@@ -466,11 +437,12 @@ async function readSearchRows(
   offset: number,
 ): Promise<RpcRow[]> {
   const key = `${q}\0${openToday ? 1 : 0}\0${marketSlug}\0${day}\0${offset}`;
-  const hit = searchRowMemory.get(key);
-  if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return hit.rows;
-  const rows = await loadSearchRows(q, openToday, marketSlug, day, offset);
-  rememberMapEntry(searchRowMemory, key, rows);
-  return rows;
+  const pending = searchRowsInFlight.get(key);
+  if (pending) return pending;
+  const load = loadSearchRows(q, openToday, marketSlug, day, offset)
+    .finally(() => searchRowsInFlight.delete(key));
+  searchRowsInFlight.set(key, load);
+  return load;
 }
 
 /** Set when the lookup did not finish. The returned list is still empty. */

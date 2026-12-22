@@ -16,10 +16,12 @@ export function MenuSectionFields({
   id,
   sections,
   defaultSection,
+  defaultNewSection,
 }: {
   id: string;
   sections: MenuSectionRef[];
   defaultSection?: string | null;
+  defaultNewSection?: string;
 }) {
   const [choice, setChoice] = useState(defaultSection?.trim() ?? "");
   const atCap = sections.length >= MENU_SECTION_CAP;
@@ -54,6 +56,7 @@ export function MenuSectionFields({
             id={`${id}-section-new`}
             name="menu_section_new"
             maxLength={MENU_SECTION_NAME_MAX}
+            defaultValue={defaultNewSection}
           />
         </div>
       ) : null}

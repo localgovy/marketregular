@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { FIND_PAGES } from "@/data/find-pages";
-import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG } from "@/lib/directory-cache";
+import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG, MENU_PRICE_TAG } from "@/lib/directory-cache";
 import { FLOOR_TAXONOMY_PAGE, FLOOR_TAXONOMY_PAGE_CAP, fitFloorTaxonomy } from "@/lib/markets-floor-budget";
 import { floorSchedules } from "@/lib/markets-floor-clock";
 import { FIND_AREAS } from "@/lib/find-paths";
@@ -276,7 +276,7 @@ async function scanFloorTaxonomy(): Promise<Record<string, FloorTaxonomy>> {
 
 const loadCachedFloorTaxonomy = unstable_cache(scanFloorTaxonomy, ["markets-floor-taxonomy-v3"], {
   revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS,
-  tags: [DIRECTORY_TAG],
+  tags: [DIRECTORY_TAG, MENU_PRICE_TAG],
 });
 
 let taxonomyInflight: Promise<Record<string, FloorTaxonomy>> | null = null;

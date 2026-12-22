@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { SignOutForm } from "@/components/sign-out-form";
 import { deleteAccount } from "@/app/actions/auth";
+import { clearImportDeskStorage } from "@/lib/imports/desk-channel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,7 +12,10 @@ type Result = { error: string | null; reauthenticate?: boolean } | void;
 
 export function DeleteAccountForm({ hasPassword, recentSignIn }: { hasPassword: boolean; recentSignIn: boolean }) {
   const [state, action, pending] = useActionState(
-    async (_prev: Result, formData: FormData) => deleteAccount(formData),
+    async (_prev: Result, formData: FormData) => {
+      clearImportDeskStorage();
+      return deleteAccount(formData);
+    },
     undefined,
   );
 

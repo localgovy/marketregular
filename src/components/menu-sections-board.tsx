@@ -6,6 +6,7 @@ import { CaretDownMark, CaretUpMark } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { menuFormOrigin } from "@/lib/imports/forms";
 import type { MenuSectionRef } from "@/lib/menu-sections";
 import type { PortalResult } from "@/lib/vendor-portal";
 
@@ -54,7 +55,7 @@ export function MenuSectionsBoard({
             key={section.name}
             className="grid gap-2 border-b border-border py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
           >
-            <form action={renameAction} className="grid gap-1.5 min-w-0">
+            <form action={renameAction} data-mr-section="1" data-mr-origin={menuFormOrigin([["vendor_id", vendorId], ["from", section.name], ["name", section.name]])} aria-busy={renamePending ? "true" : undefined} className="grid gap-1.5 min-w-0">
               <input type="hidden" name="vendor_id" value={vendorId} />
               <input type="hidden" name="from" value={section.name} />
               <Label htmlFor={`${vendorId}-section-${index}`}>Name</Label>
@@ -73,7 +74,7 @@ export function MenuSectionsBoard({
               </div>
             </form>
             <div className="flex items-center gap-1">
-              <form action={moveAction}>
+              <form action={moveAction} data-mr-section="1" data-mr-origin={menuFormOrigin([["vendor_id", vendorId], ["section", section.name], ["direction", "up"]])} aria-busy={movePending ? "true" : undefined}>
                 <input type="hidden" name="vendor_id" value={vendorId} />
                 <input type="hidden" name="section" value={section.name} />
                 <input type="hidden" name="direction" value="up" />
@@ -87,7 +88,7 @@ export function MenuSectionsBoard({
                   <CaretUpMark size="control" />
                 </Button>
               </form>
-              <form action={moveAction}>
+              <form action={moveAction} data-mr-section="1" data-mr-origin={menuFormOrigin([["vendor_id", vendorId], ["section", section.name], ["direction", "down"]])} aria-busy={movePending ? "true" : undefined}>
                 <input type="hidden" name="vendor_id" value={vendorId} />
                 <input type="hidden" name="section" value={section.name} />
                 <input type="hidden" name="direction" value="down" />

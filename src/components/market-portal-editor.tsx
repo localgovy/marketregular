@@ -25,7 +25,9 @@ import { AccountMark, BangMark, CaretRightMark, ChalkTallyMark, SearchMark, Sign
 import { SearchField } from "@/components/search-field";
 import { ListingAudiencePanel } from "@/components/listing-audience-panel";
 import { ProductSearchPanel } from "@/components/product-search-panel";
+import { ImportButton } from "@/components/imports/import-button";
 import { StallEmblem } from "@/components/stall-emblem";
+import { marketSnapshot } from "@/lib/imports/snapshot";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -1067,6 +1069,7 @@ export function MarketPortalEditor({
   audience,
   search,
   applyOpen = false,
+  importPreview = false,
 }: {
   listing: MarketPortalListing;
   /** Where the rail keeps this desk. Defaults to the live market editor. */
@@ -1081,6 +1084,8 @@ export function MarketPortalEditor({
   search?: ProductSearchReport | null;
   /** The public page has an open https apply link. */
   applyOpen?: boolean;
+  /** Server flag. The button stays off unless this listing is in the cohort. */
+  importPreview?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1195,7 +1200,7 @@ export function MarketPortalEditor({
           <HoursScreen listing={listing} notice={notice} onAdd={() => setDialog({ kind: "hours", id: null })} onEdit={(id) => setDialog({ kind: "hours", id })} />
         ) : null}
         {view === "vendors" ? (
-          <VendorsScreen listing={listing} openDays={openDays} notice={notice} onAdd={() => setDialog({ kind: "add", mode: "choose" })} onEdit={(id) => setDialog({ kind: "vendor", id })} />
+          <VendorsScreen listing={listing} openDays={openDays} notice={notice} importPreview={importPreview} onAdd={() => setDialog({ kind: "add", mode: "choose" })} onEdit={(id) => setDialog({ kind: "vendor", id })} />
         ) : null}
         {view === "find" ? (
           <MarketVendorSearch
@@ -1543,12 +1548,14 @@ function VendorsScreen({
   listing,
   openDays,
   notice,
+  importPreview,
   onAdd,
   onEdit,
 }: {
   listing: MarketPortalListing;
   openDays: number[];
   notice: string | null;
+  importPreview: boolean;
   onAdd: () => void;
   onEdit: (id: string) => void;
 }) {
@@ -1572,7 +1579,14 @@ function VendorsScreen({
         title="Vendors"
         lede="Who stands at this market, and where shoppers find them."
         notice={notice}
-        action={<Button type="button" className={actionButton} disabled={full} onClick={onAdd}>Add a vendor</Button>}
+        action={
+          <div className="flex flex-wrap items-center gap-3">
+            {importPreview ? (
+              <ImportButton snapshot={marketSnapshot(listing)} writesEnabled={false} label="Check a vendor list" />
+            ) : null}
+            <Button type="button" className={actionButton} disabled={full} onClick={onAdd}>Add a vendor</Button>
+          </div>
+        }
       />
       <div className="grid gap-4">
         {full ? <p className="text-base text-muted-foreground">The vendor list is full.</p> : null}

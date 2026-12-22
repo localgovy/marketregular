@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
-import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG } from "@/lib/directory-cache";
+import { DIRECTORY_DATA_REVALIDATE_SECONDS, DIRECTORY_TAG, MENU_PRICE_TAG } from "@/lib/directory-cache";
 import {
   getDirectoryCensus,
   getFloorTape,
@@ -486,7 +486,7 @@ const loadCachedVendorMenuSample = unstable_cache(
     return out;
   },
   ["home-atlas-vendor-menu-sample-v3"],
-  { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG] },
+  { revalidate: DIRECTORY_DATA_REVALIDATE_SECONDS, tags: [DIRECTORY_TAG, MENU_PRICE_TAG] },
 );
 
 export async function loadHomeAtlasData(): Promise<HomeAtlasSource> {

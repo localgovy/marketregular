@@ -124,6 +124,15 @@ export default function PrivacyPage() {
           browser or Google&apos;s ads settings if you do not want it.
         </p>
         <p className={body}>
+          Spreadsheet import, when it is turned on for your listing, reads a paste or CSV in your
+          browser. The cells are not stored on our servers. Saving a price sends the vendor id,
+          item id, price in cents, revision, a confirmation flag, and a request key for the rows
+          you accept. A receipt keeps those item ids, a count, and the time for 14 days, then it
+          is deleted. It does not keep the sheet or the old price. Market and vendor editors, and
+          the import window, are left out of analytics. A displayed price can change after you
+          apply it. The import does not add items, change who is at a market, or turn selling on.
+        </p>
+        <p className={body}>
           Market and vendor pages also count a visit, and a click on a website, Instagram,
           directions, apply, phone, or email link. Those counts are daily totals for that listing.
           We do not store an IP address or a name with them. A random cookie in this browser keeps
