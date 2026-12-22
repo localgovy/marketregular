@@ -36,8 +36,10 @@ function signalKeys(cell: string) {
   return bits.map((bit) => headerKey(bit)).filter(Boolean);
 }
 
+const CURRENCY_VALUE = /^(?:cad|usd|eur|gbp|aud|nzd)$/;
+
 function isSignal(cell: string) {
-  return signalKeys(cell).some((key) => SIGNALS.has(key));
+  return signalKeys(cell).some((key) => SIGNALS.has(key) && !CURRENCY_VALUE.test(key));
 }
 
 function headerScore(row: readonly string[]) {

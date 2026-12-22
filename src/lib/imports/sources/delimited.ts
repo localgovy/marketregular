@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import { displayCell } from "@/lib/imports/normalize";
-import type { CellMeta, SheetExclusions, SheetInfo } from "@/lib/imports/sources/cells";
+import type { CellMeta, SheetExclusions, SheetInfo, SheetVisibility } from "@/lib/imports/sources/cells";
 import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_CELL_CHARS,
@@ -18,6 +18,7 @@ export type DelimitedGrid = {
   cells?: CellMeta[][];
   sheets?: SheetInfo[];
   exclusions?: SheetExclusions;
+  visibility?: SheetVisibility;
   needsSheetChoice?: boolean;
 };
 

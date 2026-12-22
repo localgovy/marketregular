@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { columnPicture, inferMarketPurpose, inferPriceLocale } from "../src/lib/imports/present.ts";
 import { suggestRange } from "../src/lib/imports/regions.ts";
@@ -118,4 +119,15 @@ test("changing locale or money unit clears chosen prices", () => {
   assert.equal(nextUnit.moneyUnit, "cents");
   assert.deepEqual(nextUnit.selections, {});
   assert.deepEqual(nextUnit.confirmedRows, []);
+});
+
+test("selected prices come from the same review result", () => {
+  const vendor = withGrid(emptyDesk(honeyVendor()), honeyGrid);
+  vendor.locale = "en-CA";
+  vendor.selections = { 1: HONEY_SMALL_ID };
+  const review = reviewDesk(vendor);
+  assert.deepEqual(selectedPriceItems(vendor, review), selectedPriceItems(vendor));
+  const deskSource = readFileSync(new URL("../src/components/imports/import-desk.tsx", import.meta.url), "utf8");
+  assert.match(deskSource, /selectedPriceItems\(desk, review \?\? undefined\)/);
+  assert.equal(deskSource.includes("selectedPriceItems(desk)"), false);
 });

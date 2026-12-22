@@ -7,7 +7,7 @@ import {
   MAX_IMPORT_ROWS,
 } from "@/lib/imports/sources/limits";
 import type { DelimitedResult } from "@/lib/imports/sources/delimited";
-import type { CellKind, CellMeta, SheetExclusions, SheetInfo } from "@/lib/imports/sources/cells";
+import type { CellKind, CellMeta, SheetExclusions, SheetInfo, SheetVisibility } from "@/lib/imports/sources/cells";
 
 const XLSX_NOTE =
   "Formulas are not calculated here. Hidden rows, columns, and sheets are left out. Copy just the cells you mean to check.";
@@ -242,7 +242,7 @@ function percentText(raw: string) {
   return `${Number.isInteger(pct) ? String(pct) : String(pct)}%`;
 }
 
-function cellValue(cell: string, strings: string[], styles: CellStyle[], hidden: boolean) {
+function cellValue(cell: string, strings: string[], styles: CellStyle[], rowHidden: boolean, columnHidden: boolean) {
   const type = cell.match(/\bt="([^"]+)"/)?.[1] ?? "";
   const formula = /<f[\s>]/.test(cell);
   const raw = cell.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
@@ -250,7 +250,14 @@ function cellValue(cell: string, strings: string[], styles: CellStyle[], hidden:
   const finish = (value: string, kind: CellKind, missingFormula = false): { value: string; missingFormula: boolean; meta: CellMeta } => ({
     value,
     missingFormula,
-    meta: { text: value, kind: formula ? "formula" : kind, formula, hidden },
+    meta: {
+      text: value,
+      kind: formula ? "formula" : kind,
+      formula,
+      hidden: rowHidden || columnHidden,
+      rowHidden,
+      columnHidden,
+    },
   });
   if (type === "inlineStr" && inline) return finish(xmlText(inline), "plain");
   if (type === "s" && raw != null) return finish(strings[Number(raw)] ?? "", "plain");
@@ -361,12 +368,19 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
         const cellRow = rowIndex(ref);
         if (column < 0 || cellRow < 0) continue;
         if (column >= MAX_IMPORT_COLUMNS) return fail("This file has more than 256 columns.");
-        const parsed = cellValue(`<c ${attrs}>${cellBody}</c>`, strings, styles, rowHidden || hiddenCols.has(column));
+        const parsed = cellValue(`<c ${attrs}>${cellBody}</c>`, strings, styles, rowHidden, hiddenCols.has(column));
         if (parsed.missingFormula) missingFormula = true;
         if (parsed.value.length > MAX_IMPORT_CELL_CHARS) return fail("A cell is longer than 16 KB.");
         while (row.length <= column) {
           row.push("");
-          meta.push({ text: "", kind: "blank", formula: false, hidden: rowHidden || hiddenCols.has(row.length) });
+          meta.push({
+            text: "",
+            kind: "blank",
+            formula: false,
+            hidden: rowHidden || hiddenCols.has(row.length),
+            rowHidden,
+            columnHidden: hiddenCols.has(row.length),
+          });
         }
         row[column] = parsed.value;
         meta[column] = parsed.meta;
@@ -379,6 +393,11 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       if (grid.length > MAX_IMPORT_ROWS) return fail("This file has more than 10,000 rows.");
     }
     if (!grid.length) return fail("That file has no rows.");
+    const hiddenRowIndexes = cells.flatMap((row, index) => (row?.some((cell) => cell.rowHidden) ? [index] : []));
+    const visibility: SheetVisibility = {
+      hiddenRows: hiddenRowIndexes,
+      hiddenColumns: [...hiddenCols].sort((a, b) => a - b),
+    };
     const exclusions: SheetExclusions = {
       hiddenRows,
       hiddenColumns: hiddenCols.size,
@@ -400,6 +419,7 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       cells,
       sheets: sheets.map(({ name, hidden, index }) => ({ name, hidden, index })),
       exclusions,
+      visibility,
       needsSheetChoice: visible.length > 1 && requested == null,
     };
   } catch {

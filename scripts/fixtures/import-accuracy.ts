@@ -153,8 +153,8 @@ export const shopifyMenuSheet = {
     item("wildflower", "Honey Wildflower", 900),
   ],
   expected: [
-    [2, "match", "honey-250"],
-    [3, "match", "honey-500"],
+    [2, "ambiguous"],
+    [3, "ambiguous"],
   ] satisfies ExpectedRow[],
 };
 

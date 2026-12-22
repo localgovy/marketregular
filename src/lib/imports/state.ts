@@ -21,6 +21,7 @@ export type ImportDesk = {
   confirmedRows: number[];
   sourceWarning: string | null;
   cells?: CellMeta[][];
+  visibility?: import("@/lib/imports/sources/cells").SheetVisibility;
 };
 
 export function emptyDesk(snapshot: ImportSnapshot): ImportDesk {
@@ -51,7 +52,13 @@ export function withMoneyUnit(desk: ImportDesk, moneyUnit: MoneyUnit | null): Im
   return { ...clearDeskChoices(desk), moneyUnit };
 }
 
-export function withGrid(desk: ImportDesk, grid: CellGrid, sourceWarning: string | null = null, cells?: CellMeta[][]): ImportDesk {
+export function withGrid(
+  desk: ImportDesk,
+  grid: CellGrid,
+  sourceWarning: string | null = null,
+  cells?: CellMeta[][],
+  visibility?: import("@/lib/imports/sources/cells").SheetVisibility,
+): ImportDesk {
   const presented = presentGrid(grid);
   return {
     ...desk,
@@ -64,6 +71,7 @@ export function withGrid(desk: ImportDesk, grid: CellGrid, sourceWarning: string
     moneyUnit: null,
     confirmedRows: [],
     cells,
+    visibility,
   };
 }
 
@@ -100,12 +108,12 @@ export function reviewDesk(desk: ImportDesk): ReviewResult {
     menu: desk.snapshot.kind === "vendor" ? desk.snapshot.menu : [],
     warnings,
     cells: desk.cells,
+    visibility: desk.visibility,
   });
 }
 
-export function selectedPriceItems(desk: ImportDesk) {
+export function selectedPriceItems(desk: ImportDesk, review = reviewDesk(desk)) {
   if (desk.snapshot.kind !== "vendor") return [];
-  const review = reviewDesk(desk);
   return review.rows.flatMap((row) => {
     if (row.state !== "ready" || !row.selectedRecordId || row.priceCents == null) return [];
     const item = desk.snapshot.kind === "vendor"

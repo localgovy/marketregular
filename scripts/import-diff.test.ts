@@ -658,7 +658,9 @@ test("sheet variants suggest the named item and do not borrow a neighbour", () =
     locale: "en-CA",
     menu: [flavour, jar],
   });
-  assert.equal(shopify.rows[0]?.suggestedRecordId, HONEY_LARGE_ID);
+  assert.equal(shopify.rows[0]?.suggestedRecordId, null);
+  assert.equal(shopify.rows[0]?.includeInBatch, false);
+  assert.match(shopify.rows[0]?.reason ?? "", /flavour or variant/i);
   assert.equal(shopify.rows[0]?.size, "250 g");
 
   const continued = reviewGrid({

@@ -148,15 +148,17 @@ export function columnPicture(
   grid: CellGrid,
   range: TableRange | null,
   overrides?: ColumnOverrides,
+  visibility?: { hiddenColumns: number[] },
 ): ColumnPicture {
   if (!range) return EMPTY_PICTURE;
+  const hiddenColumns = new Set(visibility?.hiddenColumns ?? []);
   const header = [...(grid[range.headerRow] ?? [])];
   while (header.length <= range.lastColumn) header.push("");
   const columns = classifyColumns(kind, header, overrides, {
     grid,
     firstRow: range.firstRow,
     lastRow: range.lastRow,
-  }).filter((column) => column.index >= range.firstColumn && column.index <= range.lastColumn);
+  }).filter((column) => column.index >= range.firstColumn && column.index <= range.lastColumn && !hiddenColumns.has(column.index));
   const hasDays = columns.some((column) => column.field === "days" && column.action !== "skip" && column.action !== "collision");
   const dayColumns = columns.filter(
     (column) => column.action === "unmapped" && !column.field && weekdayNumber(header[column.index] ?? "") != null,

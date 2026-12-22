@@ -193,7 +193,9 @@ test("held-out exports count wrong matches, misses, held rows, and sheet abstent
       else if (expectedId) counts.missedMatches += 1;
       else if (row.state === "review" && outcome === "ambiguous") {
         counts.ambiguousRows += 1;
-        if (!row.reason.startsWith("Pick one item")) differences.push(`${sheet.label} row ${sheetRow}: expected an ambiguous match`);
+        if (!row.reason.startsWith("Pick one item") && !/flavour or variant/i.test(row.reason)) {
+          differences.push(`${sheet.label} row ${sheetRow}: expected an ambiguous match`);
+        }
       } else if (row.state === "review") counts.unmatchedRows += 1;
       else if (row.state === "held") counts.heldRows += 1;
       else if (row.state === "excluded") counts.excludedRows += 1;
@@ -209,7 +211,7 @@ test("held-out exports count wrong matches, misses, held rows, and sheet abstent
   }
   t.diagnostic(JSON.stringify(counts));
   assert.deepEqual(differences, []);
-  assert.deepEqual(counts, { correctMatches: 16, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 1, heldRows: 5, excludedRows: 2, abstainedSheets: 2 });
+  assert.deepEqual(counts, { correctMatches: 14, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 3, heldRows: 5, excludedRows: 2, abstainedSheets: 2 });
 });
 
 function crc32(bytes: Uint8Array) {

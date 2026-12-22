@@ -21,7 +21,8 @@ import { extremePriceChange, heldMenuIds, menuProtected, savedFold } from "@/lib
 import { sensitiveCell } from "@/lib/imports/privacy";
 import { isTotalLabel, sameHeaderRow, type CellGrid, type TableRange } from "@/lib/imports/regions";
 import type { ImportKind } from "@/lib/imports/registry";
-import { unsafePriceKind, unsafePriceReason, type CellMeta } from "@/lib/imports/sources/cells";
+import { collectOptionSize, interpretCrossColumns } from "@/lib/imports/cross-column";
+import { unsafePriceKind, unsafePriceReason, visibilityFromCells, type CellMeta, type SheetVisibility } from "@/lib/imports/sources/cells";
 
 export type MenuSnapshotItem = {
   id: string;
@@ -162,25 +163,56 @@ function confirmReason(current: number | null, next: number) {
   return "This price is much lower than the menu. Confirm it on this row.";
 }
 
-function namedRecords<T extends { name: string }>(records: readonly T[], key: string) {
-  return records.filter((record) => menuMatchKey(record.name) === key);
+type IndexedMenuItem = MenuSnapshotItem & { key: string; fold: string; saved: string };
+
+type MenuIndex = {
+  items: IndexedMenuItem[];
+  byId: Map<string, IndexedMenuItem>;
+  byKey: Map<string, IndexedMenuItem[]>;
+  held: Set<string>;
+  protectedIds: Set<string>;
+};
+
+function buildMenuIndex(records: readonly MenuSnapshotItem[]): MenuIndex {
+  const items = records.map((record) => ({
+    ...record,
+    key: menuMatchKey(record.name),
+    fold: foldLabel(record.name),
+    saved: savedFold(record.name),
+  }));
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const byKey = new Map<string, IndexedMenuItem[]>();
+  for (const item of items) {
+    if (!item.key) continue;
+    const list = byKey.get(item.key) ?? [];
+    list.push(item);
+    byKey.set(item.key, list);
+  }
+  return {
+    items,
+    byId,
+    byKey,
+    held: heldMenuIds(records),
+    protectedIds: new Set(records.filter((record) => menuProtected(record)).map((record) => record.id)),
+  };
 }
 
-function suggestionForMenu(records: readonly MenuSnapshotItem[], name: string, size: string | null) {
+function namedRecords(index: MenuIndex, key: string) {
+  return index.byKey.get(key) ?? [];
+}
+
+function suggestionForMenu(index: MenuIndex, name: string, size: string | null) {
   const nameKey = menuMatchKey(name);
   if (!nameKey) return null;
   const ignoredSize = size && ["each", "unit", "regular", "default title"].includes(menuMatchKey(size));
   const packedSize = size && !ignoredSize ? sizeKey(size) : "";
   if (!packedSize) {
-    const hits = namedRecords(records, nameKey);
+    const hits = namedRecords(index, nameKey);
     return hits.length === 1 ? hits[0]! : null;
   }
   const sizeInName = ` ${nameKey} `.includes(` ${packedSize} `);
   const combinedKey = menuMatchKey(`${name} ${size ?? ""}`);
-  const hits = records.filter((record) => {
-    const key = menuMatchKey(record.name);
-    return key === combinedKey || (sizeInName && key === nameKey);
-  });
+  const hits = index.items.filter((record) => record.key === combinedKey || (sizeInName && record.key === nameKey));
   return hits.length === 1 ? hits[0]! : null;
 }
 
@@ -301,25 +333,15 @@ function cellMeta(cells: readonly (readonly CellMeta[])[] | undefined, row: numb
   return cells?.[row]?.[column];
 }
 
-function rowHidden(cells: readonly (readonly CellMeta[])[] | undefined, row: number, range: TableRange) {
-  if (!cells?.[row]) return false;
-  for (let column = range.firstColumn; column <= range.lastColumn; column += 1) {
-    if (cells[row]?.[column]?.hidden) return true;
-  }
-  return cells[row]?.some((cell) => cell.hidden) === true;
-}
-
-function columnHidden(
+function sheetVisibility(
   cells: readonly (readonly CellMeta[])[] | undefined,
-  column: number,
-  range: TableRange,
+  visibility?: SheetVisibility,
 ) {
-  if (!cells) return false;
-  for (let row = range.headerRow; row <= range.lastRow; row += 1) {
-    if (rowHidden(cells, row, range)) continue;
-    if (cells[row]?.[column]?.hidden) return true;
-  }
-  return false;
+  const source = visibility ?? visibilityFromCells(cells);
+  return {
+    hiddenRows: new Set(source.hiddenRows),
+    hiddenColumns: new Set(source.hiddenColumns),
+  };
 }
 
 function dollarWarning(headerText: string, values: readonly string[]) {
@@ -356,16 +378,18 @@ export function reviewGrid(input: {
   menu?: readonly MenuSnapshotItem[];
   warnings?: string[];
   cells?: readonly (readonly CellMeta[])[];
+  visibility?: SheetVisibility;
 }): ReviewResult {
   const counts = { ...EMPTY_COUNTS };
   const sourceHeader = input.grid[input.range.headerRow] ?? [];
   const parsedWidth = sourceHeader.length;
   const header = sourceHeader.slice();
   while (header.length <= input.range.lastColumn) header.push("");
+  const visibility = sheetVisibility(input.cells, input.visibility);
   const inactive: number[] = [...(input.overrides?.skip ?? [])];
   header.forEach((_, index) => {
     if (index < input.range.firstColumn || index > input.range.lastColumn) inactive.push(index);
-    if (columnHidden(input.cells, index, input.range)) inactive.push(index);
+    if (visibility.hiddenColumns.has(index)) inactive.push(index);
   });
   const presence = statusPresence(header, inactive);
   const applications = applicationLike(header);
@@ -376,7 +400,10 @@ export function reviewGrid(input: {
     lastRow: input.range.lastRow,
   });
   const visible = columns.filter(
-    (column) => column.index >= input.range.firstColumn && column.index <= input.range.lastColumn,
+    (column) =>
+      column.index >= input.range.firstColumn &&
+      column.index <= input.range.lastColumn &&
+      !visibility.hiddenColumns.has(column.index),
   );
   const warnings = [...(input.warnings ?? []), ...collisionMessages(header, visible)];
   for (const column of visible) {
@@ -408,7 +435,8 @@ export function reviewGrid(input: {
   const useMarks = !hasDaysField && dayColumns.length >= 1;
   const existingNames = (input.purpose === "menu" ? input.menu ?? [] : input.roster ?? []).map((record) => record.name);
   const headings = sectionHeadings(input.grid, input.range, header, existingNames);
-  const held = heldMenuIds(input.menu ?? []);
+  const menuIndex = buildMenuIndex(input.menu ?? []);
+  const held = menuIndex.held;
   const rows: ReviewRow[] = [];
   const handleColumn = header.findIndex((label) => headerKey(label) === "handle");
   const option2Column = header.findIndex((label) => {
@@ -421,13 +449,13 @@ export function reviewGrid(input: {
   for (let sourceRow = input.range.firstRow; sourceRow <= input.range.lastRow; sourceRow += 1) {
     const source = input.grid[sourceRow] ?? [];
     const inRange = source.slice(input.range.firstColumn, input.range.lastColumn + 1);
-    if (!inRange.some((value) => value.trim())) continue;
-    if (rowHidden(input.cells, sourceRow, input.range)) {
+    if (visibility.hiddenRows.has(sourceRow)) {
       const row = blankRow(sourceRow, input.range, "excluded", "This row is hidden in the file.");
       pushCount(counts, row.state);
       rows.push(row);
       continue;
     }
+    if (!inRange.some((value, offset) => !visibility.hiddenColumns.has(input.range.firstColumn + offset) && value.trim())) continue;
     if (sameHeaderRow(header, source)) continue;
     const occupied = filledValues(input.grid, sourceRow, input.range);
     if (occupied.length > 0 && isTotalLabel(occupied[0]!)) continue;
@@ -451,6 +479,7 @@ export function reviewGrid(input: {
       if (!column.field || column.action === "collision" || column.action === "skip" || column.action === "unmapped") {
         continue;
       }
+      if (visibility.hiddenColumns.has(column.index)) continue;
       const display = cell(input.grid, sourceRow, column.index);
       if (!display.trim()) continue;
       if (sensitiveCell(display, column.field, header[column.index] ?? "")) {
@@ -473,7 +502,7 @@ export function reviewGrid(input: {
     }
 
     const priceMeta = retailColumn ? cellMeta(input.cells, sourceRow, retailColumn.index) : undefined;
-    const priceHidden = Boolean(retailColumn && (priceMeta?.hidden || columnHidden(input.cells, retailColumn.index, input.range)));
+    const priceHidden = Boolean(retailColumn && visibility.hiddenColumns.has(retailColumn.index));
     const priceDisplay = retailColumn && !priceHidden ? cell(input.grid, sourceRow, retailColumn.index) : "";
     const unsafePrice = unsafePriceKind(priceMeta?.kind) ? priceMeta?.kind : undefined;
     const formulaPrice = priceMeta?.formula === true;
@@ -488,7 +517,7 @@ export function reviewGrid(input: {
     const parsedDays = useMarks ? markedDays(input.grid, sourceRow, dayColumns, header) : daysRaw ? parseRecurringDays(daysRaw) : "unresolved";
     const weekdays = Array.isArray(parsedDays) ? parsedDays : null;
     const selected = input.selections?.get(sourceRow) ?? null;
-    const handle = handleColumn >= 0 ? cell(input.grid, sourceRow, handleColumn).trim() : "";
+    const handle = handleColumn >= 0 && !visibility.hiddenColumns.has(handleColumn) ? cell(input.grid, sourceRow, handleColumn).trim() : "";
     let itemName = values.get("item") ?? null;
     if (!itemName && handle && handle === lastHandle && lastTitle) itemName = lastTitle;
     if (itemName && handle) {
@@ -499,8 +528,11 @@ export function reviewGrid(input: {
       lastTitle = itemName ?? "";
     }
     let size = values.get("variantHint") ?? null;
-    const option2 = option2Column >= 0 ? cell(input.grid, sourceRow, option2Column).trim() : "";
+    const option2 = option2Column >= 0 && !visibility.hiddenColumns.has(option2Column) ? cell(input.grid, sourceRow, option2Column).trim() : "";
     if (option2 && looksLikeSize(option2) && (!size || !looksLikeSize(size))) size = option2;
+    const optionSize = collectOptionSize(header, source, visibility.hiddenColumns);
+    if (optionSize && (!size || !looksLikeSize(size))) size = optionSize;
+    const rowValues = header.map((_, index) => (visibility.hiddenColumns.has(index) ? "" : cell(input.grid, sourceRow, index)));
     const row = buildRow({
       input,
       sourceRow,
@@ -526,6 +558,10 @@ export function reviewGrid(input: {
       formulaPrice,
       unsafePrice,
       priceHidden,
+      rowValues,
+      header,
+      hiddenColumns: visibility.hiddenColumns,
+      menuIndex,
     });
     pushCount(counts, row.state);
     rows.push(row);
@@ -578,6 +614,10 @@ function buildRow(args: {
   formulaPrice?: boolean;
   unsafePrice?: CellMeta["kind"];
   priceHidden?: boolean;
+  rowValues?: string[];
+  header?: string[];
+  hiddenColumns?: Set<number>;
+  menuIndex?: MenuIndex;
 }): ReviewRow {
   const coordinate = cellRef(args.sourceRow, args.input.range.firstColumn);
   const base = {
@@ -664,8 +704,17 @@ function menuRow(
   base: Omit<ReviewRow, "state" | "reason">,
 ): ReviewRow {
   const menu = args.input.menu ?? [];
+  const index = args.menuIndex ?? buildMenuIndex(menu);
   if (!args.itemName) {
     return { ...base, state: "held", reason: "This row has no item name." };
+  }
+  const cross = interpretCrossColumns({
+    headers: args.header ?? [],
+    values: args.rowValues ?? [],
+    hiddenColumns: args.hiddenColumns,
+  });
+  if (cross?.blockManual) {
+    return { ...base, priceCents: args.priceCents, state: "held", reason: cross.reason };
   }
   if (args.priceHidden) {
     return { ...base, priceCents: null, state: "held", reason: "The price column is hidden, so it was left out." };
@@ -678,7 +727,7 @@ function menuRow(
     return { ...base, priceCents: null, state: "held", reason: unsafeReason };
   }
   if (args.unitBlocked) {
-    const suggestion = suggestionForMenu(menu, args.itemName ?? "", args.size);
+    const suggestion = suggestionForMenu(index, args.itemName ?? "", args.size);
     return {
       ...base,
       priceCents: null,
@@ -699,18 +748,18 @@ function menuRow(
       reason: "This price is blank, zero, bundled, per weight, or not a single Canadian amount.",
     };
   }
-  const suggestion = suggestionForMenu(menu, args.itemName, args.size);
-  const selected = args.selected ? menu.find((item) => item.id === args.selected) ?? null : null;
+  const suggestion = suggestionForMenu(index, args.itemName, args.size);
+  const selected = args.selected ? index.byId.get(args.selected) ?? null : null;
   const target = selected;
   if (!target) {
-    if (suggestion && menuProtected(suggestion)) {
+    if (suggestion && index.protectedIds.has(suggestion.id)) {
       return { ...base, state: "held", reason: "Change this price on the item. Items for sale, and alcohol, stay on the item." };
     }
     if (suggestion && args.held.has(suggestion.id)) {
       return { ...base, state: "held", reason: "Another item shares this name." };
     }
     const nameKey = menuMatchKey(args.itemName);
-    const hits = nameKey ? menu.filter((item) => menuMatchKey(item.name) === nameKey) : [];
+    const hits = nameKey ? namedRecords(index, nameKey) : [];
     if (!suggestion && hits.length > 0) {
       return { ...base, state: "review", reason: "Pick one item for this price." };
     }
@@ -722,6 +771,22 @@ function menuRow(
       confirmed: args.confirmed,
       formula: args.formulaPrice === true,
     });
+    const flavour = suggestion
+      ? interpretCrossColumns({
+          headers: args.header ?? [],
+          values: args.rowValues ?? [],
+          hiddenColumns: args.hiddenColumns,
+          matchedName: suggestion.name,
+        })
+      : interpretCrossColumns({
+          headers: args.header ?? [],
+          values: args.rowValues ?? [],
+          hiddenColumns: args.hiddenColumns,
+          matchedName: "",
+        });
+    if (flavour) {
+      return { ...base, suggestedRecordId: null, includeInBatch: false, state: "review", reason: flavour.reason };
+    }
     const matchReason = suggestion ? matchReasonFor(args.itemName ?? "", args.size, suggestion.name) : "";
     return {
       ...base,
@@ -744,12 +809,21 @@ function menuRow(
       reason: "Another item shares this name, or the saved name would match at 120 characters.",
     };
   }
-  if (menuProtected(target)) {
+  if (index.protectedIds.has(target.id) || menuProtected(target)) {
     return { ...base, state: "held", reason: "Change this price on the item. Items for sale, and alcohol, stay on the item." };
   }
-  const sameName = menu.filter((item) => foldLabel(item.name) === foldLabel(target.name) || savedFold(item.name) === savedFold(target.name));
+  const sameName = index.items.filter((item) => item.fold === foldLabel(target.name) || item.saved === savedFold(target.name));
   if (sameName.length > 1) {
     return { ...base, state: "held", reason: "Another item shares this name." };
+  }
+  const selectedCross = interpretCrossColumns({
+    headers: args.header ?? [],
+    values: args.rowValues ?? [],
+    hiddenColumns: args.hiddenColumns,
+    matchedName: target.name,
+  });
+  if (selectedCross) {
+    return { ...base, priceCents: selectedCross.blockManual ? null : args.priceCents, state: selectedCross.blockManual ? "held" : "review", reason: selectedCross.reason };
   }
   if (args.priceCents == null) {
     return { ...base, state: "review", reason: "This row has no price." };

@@ -20,7 +20,7 @@ import { presentGrid } from "@/lib/imports/regions";
 import type { ImportSnapshot } from "@/lib/imports/snapshot";
 import { TEXT_EXPORT_NOTE } from "@/lib/imports/sources/limits";
 import { decodeImportText } from "@/lib/imports/sources/delimited";
-import type { CellMeta, SheetInfo } from "@/lib/imports/sources/cells";
+import { blankHiddenCells, type CellMeta, type SheetInfo, type SheetVisibility } from "@/lib/imports/sources/cells";
 import { looksLikeXls, looksLikeXlsx } from "@/lib/imports/sources/xlsx";
 import { readDelimited, readXlsx } from "@/lib/imports/sources/worker-client";
 import type { MoneyUnit } from "@/lib/imports/diff";
@@ -103,6 +103,7 @@ export function ImportDesk({
   const [paste, setPaste] = useState("");
   const [grid, setGrid] = useState<CellGrid>([]);
   const [cells, setCells] = useState<CellMeta[][] | undefined>(undefined);
+  const [visibility, setVisibility] = useState<SheetVisibility | undefined>(undefined);
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
   const [sheetIndex, setSheetIndex] = useState<number | null>(null);
   const [xlsxBuffer, setXlsxBuffer] = useState<ArrayBuffer | null>(null);
@@ -122,8 +123,8 @@ export function ImportDesk({
   const [serverCheck, setServerCheck] = useState<ServerCheck | null>(null);
 
   const picture = useMemo(
-    () => columnPicture(snapshot.kind === "vendor" ? "menu" : "roster", grid, range, overrides),
-    [snapshot.kind, grid, range, overrides],
+    () => columnPicture(snapshot.kind === "vendor" ? "menu" : "roster", grid, range, overrides, visibility),
+    [snapshot.kind, grid, range, overrides, visibility],
   );
   const inferredPurpose = useMemo(
     () => (snapshot.kind === "market" ? inferMarketPurpose(grid, range, overrides.skip ?? []) : null),
@@ -149,8 +150,9 @@ export function ImportDesk({
     next.confirmedRows = confirmedRows;
     next.sourceWarning = note;
     next.cells = cells;
+    next.visibility = visibility;
     return next;
-  }, [snapshot, purpose, locale, grid, range, overrides, selections, moneyUnit, confirmedRows, note, cells]);
+  }, [snapshot, purpose, locale, grid, range, overrides, selections, moneyUnit, confirmedRows, note, cells, visibility]);
   const review = useMemo(() => (purpose && range ? reviewDesk(desk) : null), [desk, purpose, range]);
   const ready = review?.counts.ready ?? 0;
   const duplicateSelection = useMemo(() => {
@@ -166,7 +168,7 @@ export function ImportDesk({
     snapshot.kind === "vendor" && writesEnabled
       ? "The sheet stays in this browser. Only the prices you update are saved."
       : "The sheet stays in this browser. This check does not change your listing.";
-  const priced = useMemo(() => selectedPriceItems(desk), [desk]);
+  const priced = useMemo(() => selectedPriceItems(desk, review ?? undefined), [desk, review]);
   const signature = useMemo(
     () => (snapshot.kind === "vendor" && priced.length > 0 ? priceSelectionSignature(snapshot.listingId, priced) : null),
     [priced, snapshot.kind, snapshot.listingId],
@@ -245,8 +247,9 @@ export function ImportDesk({
       return;
     }
     const presented = presentGrid(result.grid);
-    setGrid(presented.grid);
+    setGrid(blankHiddenCells(presented.grid, result.visibility));
     setCells(result.cells);
+    setVisibility(result.visibility);
     setSheets(result.sheets ?? []);
     setSheetIndex(result.sheets?.find((sheet) => !sheet.hidden)?.index ?? null);
     setNote(result.note);
@@ -276,8 +279,9 @@ export function ImportDesk({
     }
     const presented = presentGrid(result.grid);
     setSheetIndex(index);
-    setGrid(presented.grid);
+    setGrid(blankHiddenCells(presented.grid, result.visibility));
     setCells(result.cells);
+    setVisibility(result.visibility);
     setNote(result.note);
     setRange(presented.suggestion.ok ? presented.suggestion.range : null);
     setOverrides({});
@@ -441,6 +445,7 @@ export function ImportDesk({
             setPaste("");
             setGrid([]);
             setCells(undefined);
+            setVisibility(undefined);
             setSheets([]);
             setSheetIndex(null);
             setXlsxBuffer(null);
@@ -472,7 +477,7 @@ export function ImportDesk({
               ))}
             </fieldset>
           ) : null}
-          {range ? <SheetPreview grid={grid} range={range} /> : null}
+          {range ? <SheetPreview grid={grid} range={range} visibility={visibility} /> : null}
           {range || sheets.filter((sheet) => !sheet.hidden).length <= 1 ? (
           <SheetAdjustments
             kind={snapshot.kind === "vendor" ? "menu" : "roster"}

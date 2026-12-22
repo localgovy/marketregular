@@ -18,11 +18,16 @@ const UNICODE_FRACTIONS: Record<string, string> = {
 
 const SIZE_UNIT =
   "(?:kg|g|ml|l|oz|lb|grams?|grammes?|kilograms?|kilogrammes?|millilit(?:re|er)s?|litres?|liters?)";
+const MIXED_FRACTION = new RegExp(String.raw`(\d+)\s+(\d+)\s*/\s*(\d+)(?=\s*${SIZE_UNIT}\b)`, "gi");
+const SIMPLE_FRACTION = new RegExp(String.raw`(\d+)\s*/\s*(\d+)(?=\s*${SIZE_UNIT}\b)`, "gi");
+const FRACTION_MARK = /[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞\u2044\/]/;
+const UNICODE_FRACTION_MARK = /[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞\u2044]/;
 
 function expandUnicodeFractions(value: string) {
+  if (!UNICODE_FRACTION_MARK.test(value)) return value;
   let text = value;
   for (const [glyph, ascii] of Object.entries(UNICODE_FRACTIONS)) {
-    text = text.replaceAll(glyph, ` ${ascii} `);
+    if (text.includes(glyph)) text = text.replaceAll(glyph, ` ${ascii} `);
   }
   return text.replace(/\u2044/g, "/");
 }
@@ -37,20 +42,17 @@ function fractionAmount(numerator: string, denominator: string) {
 
 /** Convert fractions that sit next to a size unit. Leave other slashes alone. */
 export function expandUnitFractions(value: string) {
-  let text = expandUnicodeFractions(String(value ?? ""));
-  const unit = SIZE_UNIT;
-  text = text.replace(
-    new RegExp(String.raw`(\d+)\s+(\d+)\s*/\s*(\d+)(?=\s*${unit}\b)`, "gi"),
-    (match, whole: string, numerator: string, denominator: string) => {
-      const amount = fractionAmount(numerator, denominator);
-      if (amount == null) return match;
-      return String(Math.round((Number(whole) + Number(amount)) * 1000) / 1000);
-    },
-  );
-  text = text.replace(
-    new RegExp(String.raw`(\d+)\s*/\s*(\d+)(?=\s*${unit}\b)`, "gi"),
-    (match, numerator: string, denominator: string) => fractionAmount(numerator, denominator) ?? match,
-  );
+  const source = String(value ?? "");
+  if (!FRACTION_MARK.test(source)) return source;
+  let text = expandUnicodeFractions(source);
+  MIXED_FRACTION.lastIndex = 0;
+  SIMPLE_FRACTION.lastIndex = 0;
+  text = text.replace(MIXED_FRACTION, (match, whole: string, numerator: string, denominator: string) => {
+    const amount = fractionAmount(numerator, denominator);
+    if (amount == null) return match;
+    return String(Math.round((Number(whole) + Number(amount)) * 1000) / 1000);
+  });
+  text = text.replace(SIMPLE_FRACTION, (match, numerator: string, denominator: string) => fractionAmount(numerator, denominator) ?? match);
   return text;
 }
 
@@ -60,8 +62,10 @@ function preserveLeadingDecimals(value: string) {
 
 /** Comparison key. Display text stays untouched, including accents and leading zeros. */
 export function foldLabel(value: string) {
+  const source = String(value ?? "");
+  const expanded = UNICODE_FRACTION_MARK.test(source) ? expandUnicodeFractions(source) : source;
   return preserveLeadingDecimals(
-    expandUnicodeFractions(String(value ?? ""))
+    expanded
       .normalize("NFKD")
       .replace(/\p{M}/gu, "")
       .toLowerCase(),

@@ -86,14 +86,27 @@ export function SourceStep({
   );
 }
 
-export function SheetPreview({ grid, range }: { grid: CellGrid; range: TableRange | null }) {
+export function SheetPreview({
+  grid,
+  range,
+  visibility,
+}: {
+  grid: CellGrid;
+  range: TableRange | null;
+  visibility?: { hiddenRows: number[]; hiddenColumns: number[] };
+}) {
   const start = range ? range.headerRow : 0;
   const end = range ? Math.min(grid.length, range.headerRow + 6) : Math.min(grid.length, 8);
-  const rows = grid.slice(start, end);
+  const hiddenRows = new Set(visibility?.hiddenRows ?? []);
+  const hiddenColumns = new Set(visibility?.hiddenColumns ?? []);
+  const rows = grid.slice(start, end).flatMap((row, offset) => (hiddenRows.has(start + offset) ? [] : [{ row, index: start + offset }]));
   if (!rows.length) return null;
   const firstColumn = range?.firstColumn ?? 0;
-  const lastColumn = range?.lastColumn ?? Math.max(0, ...rows.map((row) => row.length)) - 1;
-  const hidden = range ? range.lastRow > end - 1 : grid.length > rows.length;
+  const lastColumn = range?.lastColumn ?? Math.max(0, ...grid.map((row) => row.length)) - 1;
+  const columns = Array.from({ length: lastColumn - firstColumn + 1 }, (_, offset) => firstColumn + offset).filter(
+    (column) => !hiddenColumns.has(column),
+  );
+  const hidden = range ? range.lastRow > end - 1 : grid.length > end;
 
   return (
     <div className="grid gap-2">
@@ -102,20 +115,20 @@ export function SheetPreview({ grid, range }: { grid: CellGrid; range: TableRang
           <thead>
             <tr>
               <th scope="col" className="px-3 py-2 font-medium text-muted-foreground">Row</th>
-              {Array.from({ length: lastColumn - firstColumn + 1 }, (_, offset) => (
-                <th key={offset} scope="col" className="px-3 py-2 font-medium">
-                  {columnLabel(firstColumn + offset)}
+              {columns.map((column) => (
+                <th key={column} scope="col" className="px-3 py-2 font-medium">
+                  {columnLabel(column)}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, offset) => (
-              <tr key={start + offset} className="border-t border-border">
-                <th scope="row" className="px-3 py-2 font-medium text-muted-foreground">{start + offset + 1}</th>
-                {Array.from({ length: lastColumn - firstColumn + 1 }, (_, columnOffset) => (
-                  <td key={columnOffset} className="max-w-64 px-3 py-2 whitespace-pre-wrap break-words">
-                    {row[firstColumn + columnOffset] || " "}
+            {rows.map(({ row, index }) => (
+              <tr key={index} className="border-t border-border">
+                <th scope="row" className="px-3 py-2 font-medium text-muted-foreground">{index + 1}</th>
+                {columns.map((column) => (
+                  <td key={column} className="max-w-64 px-3 py-2 whitespace-pre-wrap break-words">
+                    {row[column] || " "}
                   </td>
                 ))}
               </tr>
