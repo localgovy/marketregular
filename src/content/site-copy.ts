@@ -438,14 +438,16 @@ export const siteCopy = {
 
   "/about": {
     title: "About",
-    description: "Why {brand} exists: so people in {coverage} can buy Canadian food from the vendor that grew it.",
-    h1: "About",
-    lede: "{brand} is the totally free all-in-one guide to shop local markets in {city}. Find a market, see who is selling, and save the ones you actually go to.",
+    description: "{brand} is a Canadian company working to make shopping at local markets as convenient as shopping at any major grocery store.",
+    h1: "About {brand}",
+    lede: "{brand} is a Canadian company working to make shopping at local markets as convenient as shopping at any major grocery store.",
     buyCanadian: "Buy Canadian",
-    why: "Why {brand}?",
-    findAMarket: "Find a market",
-    thisMonthsDays: "This month's days",
-    team: "The Team",
+    buyCanadianBody:
+      "Canada produces some of the best food in the world. With the current state of international trade and the rising cost of groceries, I think it's more important than ever that Canadians have the ability to purchase goods directly from the people who grow and produce them.",
+    goal: "Our Goal",
+    goalBody:
+      "We're building the technology to give Canadian farmers, small businesses and independent markets the same online visibility and commercial capabilities as major retailers, at a fraction of the cost.",
+    goalClose: "Our goal is to make shopping local a regular part of every Canadian's life.",
     founder: "Founder of {brand}",
   },
 

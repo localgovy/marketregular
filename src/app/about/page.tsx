@@ -17,7 +17,7 @@ export default async function AboutPage() {
   const census = await getDirectoryCensus();
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-10">
-      <h1>{siteCopy["/about"].h1}</h1>
+      <h1>{copyText(siteCopy["/about"].h1)}</h1>
       <p className="type-lede mt-2 mb-8">
         {copyText(siteCopy["/about"].lede)}
       </p>
@@ -28,34 +28,23 @@ export default async function AboutPage() {
           {siteCopy["/about"].buyCanadian}
         </h2>
         <p className="mt-2 text-base leading-relaxed">
-          Grocery stores fill with whatever is cheapest to ship. Buying Canadian keeps the next
-          season in Canadian dirt, paid in Canadian wages. That is more important now than it has
-          been in a long time: trade is a fight, grocery bills already are, and Canadians deserve
-          a simple way to purchase goods grown on our own soil.
+          {siteCopy["/about"].buyCanadianBody}
         </p>
       </section>
 
       <section className="mt-10">
-        <h2>{copyText(siteCopy["/about"].why)}</h2>
+        <h2>{siteCopy["/about"].goal}</h2>
         <p className="mt-2 text-base leading-relaxed">
-          The directory lists the markets, the vendors, and the hours, so you can see what is
-          selling and go. That keeps the money with the farms and businesses at the market.
+          {siteCopy["/about"].goalBody}
         </p>
-        <p className="mt-4 text-base">
-          <Link href="/markets" className="font-medium hover:underline">
-            {siteCopy["/about"].findAMarket}
-          </Link>
-          {" · "}
-          <Link href="/events" className="font-medium hover:underline">
-            {siteCopy["/about"].thisMonthsDays}
-          </Link>
+        <p className="mt-4 text-base leading-relaxed">
+          {siteCopy["/about"].goalClose}
         </p>
       </section>
 
       <section className="mt-10">
-        <h2>{siteCopy["/about"].team}</h2>
-        <p className="mt-2 text-base font-medium">{CONTACT_NAME}</p>
-        <p className="mt-1 text-base">{copyText(siteCopy["/about"].founder)}</p>
+        <h2>{CONTACT_NAME}</h2>
+        <p className="mt-2 text-base">{copyText(siteCopy["/about"].founder)}</p>
         <p className="mt-3 text-base">
           <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium hover:underline">
             {CONTACT_EMAIL}
