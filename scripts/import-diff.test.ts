@@ -755,6 +755,134 @@ test("a total leaves the later products out and says so", () => {
   assert.match(suggested.warnings.join(" "), /Rows below row 2 were left out/);
 });
 
+test("leading decimal sizes never match the integer size", () => {
+  const five = { ...honeyVendor().menu[0]!, id: "five", name: "Honey 5 kg", priceCents: 1800 };
+  const half = { ...honeyVendor().menu[0]!, id: "half", name: "Honey 500 g", priceCents: 1000 };
+  const fifty = { ...honeyVendor().menu[0]!, id: "fifty", name: "Honey 50 kg", priceCents: 4000 };
+  const modelFive = { ...honeyVendor().menu[0]!, id: "model-5", name: "Soap Model 5", priceCents: 900 };
+
+  const againstFive = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey .5 kg", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [five],
+  });
+  assert.equal(againstFive.rows[0]?.suggestedRecordId, null);
+  assert.equal(againstFive.rows[0]?.includeInBatch, false);
+  assert.deepEqual(suggestedPriceBatch(againstFive.rows), {});
+
+  const againstHalf = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey .5 kg", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [half],
+  });
+  assert.equal(againstHalf.rows[0]?.suggestedRecordId, "half");
+  assert.match(againstHalf.rows[0]?.matchReason ?? againstHalf.rows[0]?.reason ?? "", /500 g|\.5 kg|0\.5 kg/);
+
+  for (const name of ["Honey ,5 kg", "Honey 0,5 kg", "Honey 0.50 kg", "Honey 500g", "Honey 1/2 kg", "Honey ½ kg"]) {
+    const review = reviewGrid({
+      purpose: "menu",
+      grid: [
+        ["Product name", "Retail price CAD"],
+        [name, "$12.00"],
+      ],
+      range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+      locale: "en-CA",
+      menu: [half, five],
+    });
+    assert.equal(review.rows[0]?.suggestedRecordId, "half", name);
+    assert.notEqual(review.rows[0]?.suggestedRecordId, "five", name);
+  }
+
+  const pointFiveZero = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey .50 kg", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [fifty, half],
+  });
+  assert.notEqual(pointFiveZero.rows[0]?.suggestedRecordId, "fifty");
+  assert.equal(pointFiveZero.rows[0]?.suggestedRecordId, "half");
+
+  const model = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Soap Model .5", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [modelFive],
+  });
+  assert.equal(model.rows[0]?.suggestedRecordId, null);
+  assert.equal(model.rows[0]?.includeInBatch, false);
+
+  const comma = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey ,5 kg", "$12.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 1, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [five],
+  });
+  assert.equal(comma.rows[0]?.suggestedRecordId, null);
+});
+
+test("units, pack counts, and dimensions stay distinct", () => {
+  const review = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Cider 500 ml", "$9.00"],
+      ["Cider 1 L", "$12.00"],
+      ["Honey 2 x 250 g", "$12.00"],
+      ["Print 8x10", "$20.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 4, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [
+      { ...honeyVendor().menu[0]!, id: "g", name: "Cider 500 g", priceCents: 900 },
+      { ...honeyVendor().menu[0]!, id: "lb", name: "Cider 1 lb", priceCents: 1200 },
+      { ...honeyVendor().menu[0]!, id: "half", name: "Honey 500 g", priceCents: 1000 },
+      { ...honeyVendor().menu[0]!, id: "print", name: "Print 8 x 10", priceCents: 2000 },
+    ],
+  });
+  assert.deepEqual(review.rows.map((row) => row.suggestedRecordId), [null, null, null, null]);
+});
+
+test("two sheet rows that suggest the same item ask the owner to pick", () => {
+  const review = reviewGrid({
+    purpose: "menu",
+    grid: [
+      ["Product name", "Retail price CAD"],
+      ["Honey", "$7.50"],
+      ["Honey", "$8.00"],
+    ],
+    range: { headerRow: 0, firstRow: 1, lastRow: 2, firstColumn: 0, lastColumn: 1 },
+    locale: "en-CA",
+    menu: [{ ...honeyVendor().menu[0]!, id: "honey", name: "Honey", priceCents: 700 }],
+  });
+  assert.equal(review.rows[0]?.reason, "Pick one item for this price.");
+  assert.equal(review.rows[1]?.reason, "Pick one item for this price.");
+  assert.equal(review.rows[0]?.includeInBatch, false);
+  assert.equal(review.rows[1]?.includeInBatch, false);
+  assert.deepEqual(suggestedPriceBatch(review.rows), {});
+});
+
 test("cutting the status column out of the range does not admit the row", () => {
   const range = ranged(cedarGrid);
   const review = reviewGrid({

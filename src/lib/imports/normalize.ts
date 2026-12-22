@@ -1,9 +1,71 @@
+const UNICODE_FRACTIONS: Record<string, string> = {
+  "½": "1/2",
+  "⅓": "1/3",
+  "⅔": "2/3",
+  "¼": "1/4",
+  "¾": "3/4",
+  "⅕": "1/5",
+  "⅖": "2/5",
+  "⅗": "3/5",
+  "⅘": "4/5",
+  "⅙": "1/6",
+  "⅚": "5/6",
+  "⅛": "1/8",
+  "⅜": "3/8",
+  "⅝": "5/8",
+  "⅞": "7/8",
+};
+
+const SIZE_UNIT =
+  "(?:kg|g|ml|l|oz|lb|grams?|grammes?|kilograms?|kilogrammes?|millilit(?:re|er)s?|litres?|liters?)";
+
+function expandUnicodeFractions(value: string) {
+  let text = value;
+  for (const [glyph, ascii] of Object.entries(UNICODE_FRACTIONS)) {
+    text = text.replaceAll(glyph, ` ${ascii} `);
+  }
+  return text.replace(/\u2044/g, "/");
+}
+
+function fractionAmount(numerator: string, denominator: string) {
+  const den = Number(denominator);
+  if (!den) return null;
+  const value = Number(numerator) / den;
+  if (!Number.isFinite(value)) return null;
+  return String(Math.round(value * 1000) / 1000);
+}
+
+/** Convert fractions that sit next to a size unit. Leave other slashes alone. */
+export function expandUnitFractions(value: string) {
+  let text = expandUnicodeFractions(String(value ?? ""));
+  const unit = SIZE_UNIT;
+  text = text.replace(
+    new RegExp(String.raw`(\d+)\s+(\d+)\s*/\s*(\d+)(?=\s*${unit}\b)`, "gi"),
+    (match, whole: string, numerator: string, denominator: string) => {
+      const amount = fractionAmount(numerator, denominator);
+      if (amount == null) return match;
+      return String(Math.round((Number(whole) + Number(amount)) * 1000) / 1000);
+    },
+  );
+  text = text.replace(
+    new RegExp(String.raw`(\d+)\s*/\s*(\d+)(?=\s*${unit}\b)`, "gi"),
+    (match, numerator: string, denominator: string) => fractionAmount(numerator, denominator) ?? match,
+  );
+  return text;
+}
+
+function preserveLeadingDecimals(value: string) {
+  return value.replace(/(^|[^\d.,])([.,])(?=\d)/g, "$10$2");
+}
+
 /** Comparison key. Display text stays untouched, including accents and leading zeros. */
 export function foldLabel(value: string) {
-  return String(value ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
+  return preserveLeadingDecimals(
+    expandUnicodeFractions(String(value ?? ""))
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase(),
+  )
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
@@ -80,10 +142,12 @@ export function headerKey(value: string) {
 }
 
 function foldKeepingDecimals(value: string) {
-  return String(value ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
+  return preserveLeadingDecimals(
+    expandUnitFractions(String(value ?? ""))
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase(),
+  )
     .replace(/(\d)[.,](\d)/g, "$1.$2")
     .replace(/[^\p{L}\p{N}.]+/gu, " ")
     .replace(/\.(?!\d)/g, " ")
@@ -112,7 +176,13 @@ export function sizeKey(value: string) {
 
 /** True when the text is a pack size, not a flavour or a bare name. */
 export function looksLikeSize(value: string) {
-  return /\d/.test(value) && /\b(?:\d+(?:[.,]\d+)?\s*)?(?:kg|g|ml|l|oz|lb|grams?|grammes?|millilit(?:re|er)s?|kilograms?|litres?|liters?)\b/i.test(value);
+  const text = expandUnitFractions(value);
+  return (
+    /(?:\d|[.,]\d)/.test(text) &&
+    /\b(?:(?:\d+(?:[.,]\d+)?|[.,]\d+)\s*)?(?:kg|g|ml|l|oz|lb|grams?|grammes?|millilit(?:re|er)s?|kilograms?|litres?|liters?)\b/i.test(
+      text,
+    )
+  );
 }
 
 function baseMatchKey(value: string) {
