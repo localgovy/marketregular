@@ -53,15 +53,14 @@ export type ShopMarketTile = {
   logo: string | null;
   hours: string;
   openToday: boolean;
-  province: string;
-  schedules: Array<{
-    weekday: number;
-    opens_at: string;
-    closes_at: string;
-    season_start: string | null;
-    season_end: string | null;
-  }>;
 };
+
+/** slug, province, then weekday/open/close/season rows. */
+export type ShopMarketClock = [
+  string,
+  string,
+  Array<[number, string, string, string | null, string | null]>,
+];
 
 export function categoryName(id: string | null | undefined) {
   if (!id) return null;

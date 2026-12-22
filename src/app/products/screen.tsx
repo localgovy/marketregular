@@ -17,7 +17,7 @@ import { recordProductSearch } from "@/lib/record-product-search";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import { parseCatalogueSort, type CatalogueSort } from "@/lib/product-browse-href";
 import { canonicalProductPath, liveFindPages, parseAisle } from "@/lib/product-catalogue";
-import { categoryName, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
+import { categoryName, type ShopCategoryCount, type ShopMarketClock, type ShopMarketTile } from "@/lib/products-shop";
 import {
   isCachedCategoryQuery,
   isShopBrowse,
@@ -112,8 +112,6 @@ async function marketTiles(): Promise<ShopMarketTile[]> {
         logo: listingMarkSrc(market.logo_url),
         hours: "",
         openToday,
-        province: market.province,
-        schedules: clock?.schedules ?? [],
       };
     })
     .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
@@ -144,6 +142,11 @@ export async function ProductsScreen({
   const hub = await loadProductsHubContext(shop.aisle || aisle);
   const categories = await categoryTiles(hub.photos);
   const markets = await marketTiles();
+  const clocks = hub.marketClocks.map((clock) => [
+    clock.slug,
+    clock.province,
+    clock.schedules.map((row) => [row.weekday, row.opens_at, row.closes_at, row.season_start, row.season_end]),
+  ] as ShopMarketClock);
   const guides = liveFindPages()
     .filter((page) => ["honey-toronto", "sourdough-toronto", "butter-tarts-toronto", "cheese-toronto", "tea-toronto", "coffee-toronto", "gift-sets-toronto"].includes(page.slug))
     .map((page) => ({ slug: page.slug, term: page.term }));
@@ -171,6 +174,7 @@ export async function ProductsScreen({
         census={hub.census}
         guides={guides}
         renderedAt={hub.renderedAt}
+        clocks={clocks}
       />
     );
   }
@@ -225,6 +229,7 @@ export async function ProductsScreen({
       census={hub.census}
       guides={guides}
       renderedAt={hub.renderedAt}
+      clocks={[]}
       rateLimited={rateLimited}
       unavailable={unavailable}
     />

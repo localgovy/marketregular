@@ -37,6 +37,7 @@ import {
   resultSummary,
   savedProductFromShop,
   type ShopCategoryCount,
+  type ShopMarketClock,
   type ShopMarketTile,
   type ShopProduct,
 } from "@/lib/products-shop";
@@ -105,6 +106,7 @@ export function ProductsShop({
   census,
   guides,
   renderedAt,
+  clocks,
   rateLimited = false,
   unavailable = false,
 }: {
@@ -118,6 +120,7 @@ export function ProductsShop({
   census: DirectoryCensus;
   guides: Array<{ slug: string; term: string }>;
   renderedAt: number;
+  clocks: ShopMarketClock[];
   rateLimited?: boolean;
   unavailable?: boolean;
 }) {
@@ -380,6 +383,7 @@ export function ProductsShop({
         <Landing
           categories={categories}
           markets={markets}
+          clocks={clocks}
           rails={rails}
           census={census}
           guides={guides}
@@ -476,6 +480,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
 function Landing({
   categories,
   markets,
+  clocks,
   rails,
   census,
   guides,
@@ -487,6 +492,7 @@ function Landing({
 }: {
   categories: ShopCategoryCount[];
   markets: ShopMarketTile[];
+  clocks: ShopMarketClock[];
   rails: { weekend: ShopProduct[]; gifts: ShopProduct[]; handmade: ShopProduct[] };
   census: DirectoryCensus;
   guides: Array<{ slug: string; term: string }>;
@@ -499,11 +505,22 @@ function Landing({
   const tiles = FEATURED.flatMap((id) => categories.filter((category) => category.id === id));
   const query = emptyShopQuery();
   const now = new Date(nowMs);
+  const clockBySlug = new Map(clocks.map((clock) => [clock[0], clock]));
   const marketTiles = markets
-    .map((market) => ({
-      ...market,
-      openToday: isMarketOpen(market.schedules, market.province, now),
-    }))
+    .map((market) => {
+      const clock = clockBySlug.get(market.slug);
+      const schedules = clock?.[2].map(([weekday, opens_at, closes_at, season_start, season_end]) => ({
+        weekday,
+        opens_at,
+        closes_at,
+        season_start,
+        season_end,
+      })) ?? [];
+      return {
+        ...market,
+        openToday: clock ? isMarketOpen(schedules, clock[1], now) : false,
+      };
+    })
     .sort((a, b) => Number(b.openToday) - Number(a.openToday) || a.name.localeCompare(b.name, "en-CA"));
   return (
     <>
