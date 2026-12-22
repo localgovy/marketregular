@@ -733,31 +733,6 @@ function Landing({
           </div>
         ))}
       </div>
-      <section className="mt-9 grid gap-6 bg-board p-5 text-chalk sm:p-7 lg:grid-cols-[1fr_1.4fr] lg:items-center">
-        <div className="grid gap-3">
-          <h2 className="text-chalk">Sell on {SITE_NAME}. Free for vendors.</h2>
-          <p className="text-chalk/90">
-            Join the {formatCensus(census.vendors)} vendors already listed. Set up your page at no cost, then add
-            product photos and stall details.
-          </p>
-          <Link href="/vendor" prefetch={false} className="stall-chip inline-flex h-11 w-max items-center gap-1.5 bg-chalk px-3.5 text-sm font-medium text-board lg:h-10">
-            Claim your stall
-            <CaretRightMark size="chip" />
-          </Link>
-        </div>
-        <ol className="grid gap-3 sm:grid-cols-3">
-          {[
-            ["1. Customize your profile", "Logo, market days, stall numbers and product photos."],
-            ["2. Keep the menu current", "Shoppers see what you sell and where to find the stall."],
-            ["3. See market opportunities", "Spot open vendor calls at markets near you."],
-          ].map(([title, line]) => (
-            <li key={title} className="border-t-2 border-dashed border-[#8fb2a5] pt-2.5">
-              <p className="type-column text-chalk">{title}</p>
-              <p className="mt-1 text-sm text-chalk/85">{line}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
     </>
   );
 }
