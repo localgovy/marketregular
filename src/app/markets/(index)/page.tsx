@@ -5,7 +5,7 @@ import { JsonLd } from "@/components/json-ld";
 import { MarketsFloor } from "@/components/markets-floor";
 import { getDirectoryCensus } from "@/lib/data/catalog";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { breadcrumbJsonLd, itemListJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
+import { breadcrumbJsonLd, HOME_CRUMB, itemListJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
 
 /** Cold directory reads can be slow. Past this, kill the function instead of holding it. */
 export const maxDuration = 60;
@@ -39,7 +39,7 @@ export default async function MarketsPage() {
 
   return (
     <>
-      <JsonLd data={breadcrumbJsonLd([MARKETS_CRUMB])} />
+      <JsonLd data={breadcrumbJsonLd([HOME_CRUMB, MARKETS_CRUMB])} />
       <JsonLd
         data={itemListJsonLd({
           name: copyText(siteCopy["/markets"].h1),

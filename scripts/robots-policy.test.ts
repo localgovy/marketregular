@@ -14,7 +14,21 @@ import {
 } from "../src/lib/robots-policy.ts";
 import { SITE_NAV } from "../src/lib/nav.ts";
 import { publicSitemapEntries } from "../src/lib/sitemap-entries.ts";
-import { loginReturnPath, pageMeta, SITE_DESCRIPTION, webPageJsonLd, websiteJsonLd } from "../src/lib/seo.ts";
+import {
+  ABOUT_CRUMB,
+  BLOG_CRUMB,
+  absoluteUrl,
+  breadcrumbJsonLd,
+  EVENTS_CRUMB,
+  HOME_CRUMB,
+  loginReturnPath,
+  MARKETS_CRUMB,
+  pageMeta,
+  PRODUCTS_CRUMB,
+  SITE_DESCRIPTION,
+  webPageJsonLd,
+  websiteJsonLd,
+} from "../src/lib/seo.ts";
 
 const publicPaths = [
   "/",
@@ -291,6 +305,15 @@ test("the homepage keeps the approved brand title and one consistent site name",
   assert.equal(page.description, SITE_DESCRIPTION);
   assert.equal(page.isPartOf["@id"], website?.["@id"]);
   assert.equal(page.about["@id"], organization?.["@id"]);
+});
+
+test("top-level landing breadcrumbs include home and the current page", () => {
+  for (const crumb of [MARKETS_CRUMB, PRODUCTS_CRUMB, EVENTS_CRUMB, ABOUT_CRUMB, BLOG_CRUMB]) {
+    const trail = breadcrumbJsonLd([HOME_CRUMB, crumb]);
+    assert.equal(trail.itemListElement.length >= 2, true, crumb.path);
+    assert.equal(trail.itemListElement[0]?.item, absoluteUrl("/"));
+    assert.equal(trail.itemListElement[1]?.item, absoluteUrl(crumb.path));
+  }
 });
 
 test("sitelink landing titles stay unique and keep the brand suffix template", () => {

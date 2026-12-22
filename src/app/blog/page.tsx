@@ -5,7 +5,7 @@ import { JsonLd } from "@/components/json-ld";
 import { SaveButton } from "@/components/save-button";
 import { listPublicBlogPosts, plainBlogText } from "@/lib/blog";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { BLOG_CRUMB, breadcrumbJsonLd, pageMeta } from "@/lib/seo";
+import { BLOG_CRUMB, breadcrumbJsonLd, HOME_CRUMB, pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-static";
 export const revalidate = 3600;
@@ -20,7 +20,7 @@ export default function BlogIndexPage() {
   const posts = listPublicBlogPosts();
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-10">
-      <JsonLd data={breadcrumbJsonLd([BLOG_CRUMB])} />
+      <JsonLd data={breadcrumbJsonLd([HOME_CRUMB, BLOG_CRUMB])} />
       <h1>{siteCopy["/blog"].h1}</h1>
       <p className="type-lede mt-2 mb-8 text-muted-foreground">
         {copyText(siteCopy["/blog"].lede)}

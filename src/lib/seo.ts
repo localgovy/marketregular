@@ -372,6 +372,7 @@ export function itemListJsonLd({
   };
 }
 
+export const HOME_CRUMB = { name: "Home", path: "/" };
 export const MARKETS_CRUMB = { name: `${LAUNCH_CITY} farmers' markets`, path: "/markets" };
 export const BLOG_CRUMB = { name: "Blog", path: "/blog" };
 export const PRODUCTS_CRUMB = { name: "Browse products", path: "/products" };

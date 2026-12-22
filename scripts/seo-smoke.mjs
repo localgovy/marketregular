@@ -78,6 +78,10 @@ function jsonLdBlocks(html) {
   );
 }
 
+function breadcrumbs(html) {
+  return jsonLdBlocks(html).filter((block) => block["@type"] === "BreadcrumbList");
+}
+
 function robotsTokens(value) {
   return value
     .toLowerCase()
@@ -176,6 +180,12 @@ async function checkLanding(path, expected) {
   if (expected.description) {
     assert.equal(metaContent(result.body, "name", "description"), expected.description, `${path} description`);
   }
+  const trails = breadcrumbs(result.body);
+  assert.equal(trails.length, 1, `${path} breadcrumb JSON-LD missing`);
+  const items = trails[0].itemListElement ?? [];
+  assert.ok(items.length >= 2, `${path} breadcrumb needs at least two items`);
+  assert.equal(items[0]?.item, canonicalOrigin, `${path} breadcrumb should start at the homepage`);
+  assert.equal(items.at(-1)?.item, expected.canonical, `${path} breadcrumb should end on the canonical URL`);
 }
 
 async function main() {
@@ -281,6 +291,11 @@ async function main() {
       title: "About MarketRegular",
       canonical: `${canonicalOrigin}/about`,
       h1: "About MarketRegular",
+    });
+    await checkLanding("/blog", {
+      title: "Blog · MarketRegular",
+      canonical: `${canonicalOrigin}/blog`,
+      h1: "Blog",
     });
   });
 
