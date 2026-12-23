@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const constraints = "supabase/migrations/20261015190000_taxonomy_upgrade.sql";
 const migration = "supabase/migrations/20261016195249_rose_keeps_flower_meaning.sql";
 const giftsMigration = "supabase/migrations/20261018154000_gifts_and_sets_product_category.sql";
-const listMigration = "supabase/migrations/20261222160000_list_products_season_and_next.sql";
+const listMigration = "supabase/migrations/20261223021500_list_products_search_indexes.sql";
 
 const MARKET = "55555555-5555-4555-8555-555555555555";
 const VENDOR = "44444444-4444-4444-8444-444444444444";
@@ -266,4 +266,10 @@ test("a text search still finds a honey listing", async () => {
   const rows = await list(db, { q: "honey" });
   assert.ok(rows.some((row) => row.item_name === "Wildflower honey"));
   assert.ok(rows.every((row) => row.product_category !== "body-care"));
+});
+
+test("a filtered text search still matches a description substring", async () => {
+  const db = await database();
+  const rows = await list(db, { q: "raw jar", category: "honey" });
+  assert.deepEqual(rows.map((row) => row.item_name), ["Wildflower honey"]);
 });
