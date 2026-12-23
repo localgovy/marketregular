@@ -727,14 +727,17 @@ describe("vendor claim approval", { concurrency: false }, () => {
     assert.equal(once.html.includes(password), false);
     const stallId = "11111111-1111-4111-8111-111111111111";
     const assigned = vendorPortalLetter(password, stallId);
-    assert.equal(new URL(assigned.url).searchParams.get("next"), `/vendor/${stallId}?view=payments`);
+    assert.equal(new URL(assigned.url).searchParams.get("next"), `/vendor/${stallId}`);
     assert.equal(assigned.html.includes(password), false);
+    assert.equal(assigned.subject.includes("Password"), false);
+    assert.equal(assigned.preview.includes("Password"), false);
     const open = vendorPortalLetter();
     assert.equal(new URL(open.url).pathname, "/vendor");
     assert.equal(open.text.includes("Password:"), false);
     assert.equal(open.html.includes("Password:"), false);
     assert.equal(open.text.toLowerCase().includes("claim"), false);
-    assert.equal(open.text.includes("Your vendor is assigned"), true);
+    assert.equal(open.text.includes("Your request has been approved"), true);
+    assert.equal(open.text.includes("Open your dashboard"), true);
     const selling = sellingReadyLetter("11111111-1111-4111-8111-111111111111");
     assert.equal(new URL(selling.url).pathname, "/vendor/11111111-1111-4111-8111-111111111111");
     assert.equal(new URL(selling.url).searchParams.get("view"), "payments");
@@ -799,17 +802,20 @@ describe("vendor claim approval", { concurrency: false }, () => {
   test("the market letter points at the market portal and escapes the password", async () => {
     const password = `a<b>&"c`;
     const once = marketPortalLetter(password);
-    assert.equal(once.subject.includes("Your market on"), true);
+    assert.equal(once.subject, "Welcome to MarketRegular!");
     assert.equal(new URL(once.url).searchParams.get("next"), "/account/password");
-    assert.equal(once.text.includes("hours, contact details, and the vendors"), false);
+    assert.equal(once.text.includes("vendor directory"), true);
     assert.equal(once.html.includes("a&lt;b&gt;&amp;&quot;c"), true);
     assert.equal(once.html.includes(password), false);
     const open = marketPortalLetter();
     assert.equal(new URL(open.url).pathname, "/market");
-    assert.equal(open.text.includes("hours, contact details, and the vendors"), true);
+    assert.equal(open.text.includes("vendor directory"), true);
     assert.equal(open.html.includes("Password:"), false);
     assert.equal(open.text.toLowerCase().includes("claim"), false);
-    assert.equal(open.text.includes("Your market is assigned"), true);
+    assert.equal(open.text.includes("Your request has been approved"), true);
+    const marketId = "22222222-2222-4222-8222-222222222222";
+    assert.match(marketPortalLetter(undefined, marketId).url, new RegExp(`/market/${marketId}$`));
+    assert.equal(new URL(marketPortalLetter(password, marketId).url).searchParams.get("next"), `/market/${marketId}`);
 
     const previousKey = process.env.RESEND_API_KEY;
     const previousFrom = process.env.RESEND_FROM;

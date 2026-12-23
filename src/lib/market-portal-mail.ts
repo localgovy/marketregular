@@ -1,68 +1,103 @@
 import "server-only";
 
+import {
+  approvalMailerConfig,
+  approvalSubject,
+  cleanListingName,
+  MARKET_BODY,
+  MARKET_REVIEW,
+  MARKET_WELCOME,
+  renderFounderWelcomeEmail,
+  type ApprovalMailEvent,
+} from "@/lib/approval-mail";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
-import { sanitizeMailHeader } from "@/lib/mail-header";
 import { portalRequestId } from "@/lib/portal-application";
+import { createServiceClient } from "@/lib/supabase/admin";
 import { Resend } from "resend";
 
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+export type MarketPortalLetterOptions = {
+  name?: string | null;
+  event?: ApprovalMailEvent;
+};
+
+function marketDashboardPath(listingId?: string) {
+  const id = portalRequestId(listingId);
+  return id ? `/market/${id}` : "/market";
 }
 
-export function marketPortalLetter(password?: string, listingId?: string) {
-  const id = portalRequestId(listingId);
+export function marketPortalLetter(
+  password?: string,
+  listingId?: string,
+  options: MarketPortalLetterOptions = {},
+) {
+  const name = cleanListingName(options.name);
+  const event = options.event ?? "approval";
+  const assigned = event === "assignment";
+  const dashboardPath = marketDashboardPath(listingId);
   const url = password
-    ? `${SITE_URL}/login?next=${encodeURIComponent("/account/password")}`
-    : `${SITE_URL}/market${id ? `/${id}` : ""}`;
-  const text = password
-    ? `Your market is assigned. Sign in with this one-time password, then choose your own.\n\nPassword: ${password}\n\n${url}`
-    : `Your market is assigned. Sign in to update the hours, contact details, and the vendors.\n\n${url}`;
-  const html = password
-    ? `<!doctype html>
-<html><body style="margin:0;background:#F1EDE3;color:#141414;font-family:ui-sans-serif,system-ui,sans-serif">
-<div style="max-width:32rem;margin:0 auto;padding:24px">
-<p style="margin:0 0 8px;font-size:14px;color:#5e5a53">${SITE_NAME}</p>
-<h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your market is ready to edit</h1>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Your market is assigned. Sign in with this one-time password, then choose your own.</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Password: ${escapeHtml(password)}</p>
-<p style="margin:0"><a href="${escapeHtml(url)}" style="color:#141414">${escapeHtml(url)}</a></p>
-</div>
-</body></html>`
-    : `<!doctype html>
-<html><body style="margin:0;background:#F1EDE3;color:#141414;font-family:ui-sans-serif,system-ui,sans-serif">
-<div style="max-width:32rem;margin:0 auto;padding:24px">
-<p style="margin:0 0 8px;font-size:14px;color:#5e5a53">${SITE_NAME}</p>
-<h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your market is ready to edit</h1>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Your market is assigned. Sign in to update the hours, contact details, and the vendors.</p>
-<p style="margin:0"><a href="${url}" style="color:#141414">${url}</a></p>
-</div>
-</body></html>`;
+    ? `${SITE_URL}/login?next=${encodeURIComponent(portalRequestId(listingId) ? dashboardPath : "/account/password")}`
+    : `${SITE_URL}${dashboardPath}`;
+  const heading = name
+    ? `You can now manage ${name} on ${SITE_NAME}.`
+    : `You can now manage your market on ${SITE_NAME}.`;
+  const approvalLabel = assigned ? "Management access has been granted" : "Your request has been approved";
+  const preview = assigned
+    ? "You can now manage your market, schedule and vendor directory."
+    : "Your request has been approved. You can now manage your market, schedule and vendor directory.";
+  const rendered = renderFounderWelcomeEmail({
+    preview,
+    approvalLabel,
+    heading,
+    name,
+    paragraphs: [MARKET_WELCOME, MARKET_BODY, MARKET_REVIEW],
+    password,
+    passwordNote: password
+      ? portalRequestId(listingId)
+        ? "After you choose a password, you can open your dashboard."
+        : "After you choose a password, sign in again to open your dashboard."
+      : undefined,
+    ctaLabel: password ? "Sign in to get started" : "Open your dashboard",
+    ctaUrl: url,
+  });
   return {
     url,
-    text,
-    html,
-    subject: sanitizeMailHeader(`Your market on ${SITE_NAME}`),
+    text: rendered.text,
+    html: rendered.html,
+    preview: rendered.preview,
+    subject: approvalSubject(name),
   };
+}
+
+async function marketMailContext(listingId?: string) {
+  const id = portalRequestId(listingId);
+  if (!id) return { name: null as string | null };
+  try {
+    const supabase = createServiceClient();
+    if (!supabase) return { name: null };
+    const { data } = await supabase.from("markets").select("name").eq("id", id).maybeSingle();
+    return { name: typeof data?.name === "string" ? data.name : null };
+  } catch (error) {
+    console.error("market portal mail lookup", error instanceof Error ? error.message : "lookup");
+    return { name: null };
+  }
 }
 
 export async function sendMarketPortalMail(
   email: string,
   password?: string,
   listingId?: string,
+  event: ApprovalMailEvent = "approval",
 ): Promise<{ sent: boolean }> {
-  const key = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.RESEND_FROM?.trim();
-  if (!key || !from) return { sent: false };
-  const letter = marketPortalLetter(password, listingId);
+  const config = approvalMailerConfig();
+  if (!config) return { sent: false };
+  const context = await marketMailContext(listingId);
+  const letter = marketPortalLetter(password, listingId, { ...context, event });
   try {
-    const resend = new Resend(key);
+    const resend = new Resend(config.key);
     const { error } = await resend.emails.send({
-      from,
+      from: config.from,
       to: email,
+      replyTo: config.replyTo,
       subject: letter.subject,
       text: letter.text,
       html: letter.html,

@@ -871,7 +871,7 @@ export async function assignVendorOwner(
   revalidateVendorAssignment(vendorId, slug);
   const { data: row } = await supabase.from("vendors").select("selling_approved").eq("id", vendorId).maybeSingle();
   const selling = row?.selling_approved === true ? " Selling is on." : "";
-  const mailed = await sendVendorPortalMail(email, undefined, vendorId);
+  const mailed = await sendVendorPortalMail(email, undefined, vendorId, "assignment");
   if (!mailed.sent) {
     return {
       error: `They can edit this vendor.${selling} The email did not send. Submit the same email again to resend the link without changing selling.`,
@@ -928,7 +928,7 @@ export async function assignMarketOwner(
   revalidatePath("/admin/applications");
   revalidatePath("/account");
   if (closed) return { error: closed };
-  const mailed = await sendMarketPortalMail(email, undefined, marketId);
+  const mailed = await sendMarketPortalMail(email, undefined, marketId, "assignment");
   if (!mailed.sent) {
     return { error: "They can edit this market. The email did not send." };
   }

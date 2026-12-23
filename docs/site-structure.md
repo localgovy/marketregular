@@ -560,8 +560,8 @@ JSON-LD: Organization, WebSite, homepage WebPage, breadcrumbs, ItemList, market 
 | --- | --- | --- |
 | Supabase confirm and reset | Signup, password reset | The account |
 | `sendPortalApplicationNotice` | Application filed | `CLAIM_INBOX` |
-| `sendVendorPortalMail` | Stall assigned or claim approved | Applicant. Subject “Your stall on MarketRegular” |
-| `sendMarketPortalMail` | Market assigned or claim approved | Applicant. Subject “Your market on MarketRegular” |
+| `sendVendorPortalMail` | Stall assigned or claim approved | Applicant. Subject “Welcome to MarketRegular, {Vendor Name}!” Reply-To `noah@marketregular.com` |
+| `sendMarketPortalMail` | Market assigned or claim approved | Applicant. Subject “Welcome to MarketRegular, {Market Name}!” Reply-To `noah@marketregular.com` |
 | `sendPortalDeclineMail` | Application rejected | Applicant |
 | `sendOrderMail` | Paid, reserved, confirmed, declined, refunded, reminder, pickup | Shopper and stall, depending on the kind |
 | `sendRefundFailedAlert` | A refund failed or needs manual review | `CONTACT_EMAIL` |

@@ -308,8 +308,10 @@ test("a decision during form preparation cannot resurrect the decided request", 
 test("assignment mail does not talk about a claim or replace the password", () => {
   const stall = vendorPortalLetter();
   const market = marketPortalLetter();
-  assert.equal(stall.text.includes("Your vendor is assigned"), true);
-  assert.equal(market.text.includes("Your market is assigned"), true);
+  assert.equal(stall.text.includes("Your request has been approved"), true);
+  assert.equal(market.text.includes("Your request has been approved"), true);
+  assert.equal(stall.subject, "Welcome to MarketRegular!");
+  assert.equal(market.subject, "Welcome to MarketRegular!");
   assert.equal(stall.text.toLowerCase().includes("claim"), false);
   assert.equal(market.text.toLowerCase().includes("claim"), false);
   assert.equal(stall.text.includes("Password:"), false);

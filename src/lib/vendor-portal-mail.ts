@@ -1,77 +1,75 @@
 import "server-only";
 
+import {
+  approvalMailerConfig,
+  approvalSubject,
+  cleanListingName,
+  escapeHtml,
+  renderFounderWelcomeEmail,
+  VENDOR_BODY,
+  VENDOR_COMMERCE,
+  VENDOR_WELCOME,
+  type ApprovalMailEvent,
+} from "@/lib/approval-mail";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { sanitizeMailHeader } from "@/lib/mail-header";
+import { VENDOR_SALES_OPEN } from "@/lib/selling";
+import { createServiceClient } from "@/lib/supabase/admin";
+import { stripeConnectConfigured } from "@/lib/stripe";
 import { Resend } from "resend";
 
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+export type VendorPortalLetterOptions = {
+  name?: string | null;
+  event?: ApprovalMailEvent;
+  commerceEligible?: boolean;
+};
+
+function vendorDashboardPath(vendorId?: string) {
+  return vendorId ? `/vendor/${vendorId}` : "/vendor";
 }
 
-function paymentsNext(vendorId?: string) {
-  if (!vendorId) return "";
-  return `Set up payments from Payments. Stripe asks for your identity and a bank account so you can be paid. ${SITE_NAME} does not see the bank account number or the identity document. You can add items and markets before Stripe finishes.`;
-}
-
-export function vendorPortalLetter(password?: string, vendorId?: string) {
-  const sellingPath = vendorId ? `/vendor/${vendorId}?view=payments` : null;
-  const selling = sellingPath ? `${SITE_URL}${sellingPath}` : null;
+export function vendorPortalLetter(
+  password?: string,
+  vendorId?: string,
+  options: VendorPortalLetterOptions = {},
+) {
+  const name = cleanListingName(options.name);
+  const event = options.event ?? "approval";
+  const assigned = event === "assignment";
+  const dashboardPath = vendorDashboardPath(vendorId);
   const url = password
-    ? `${SITE_URL}/login?next=${encodeURIComponent(sellingPath ?? "/account/password")}`
-    : (selling ?? `${SITE_URL}/vendor`);
-  const next = paymentsNext(vendorId);
-  const text = password
-    ? [
-        "Your vendor is assigned. Sign in with this one-time password, then choose your own.",
-        `Password: ${password}`,
-        next,
-        selling ?? "",
-        url,
-      ]
-        .filter(Boolean)
-        .join("\n\n")
-    : ["Your vendor is assigned. Sign in to update the name, menu, and the markets you sell at.", next, url]
-        .filter(Boolean)
-        .join("\n\n");
-  const paymentsHtml = next
-    ? `<p style="margin:0 0 16px;font-size:16px;line-height:1.5">${escapeHtml(next)}</p>`
-    : "";
-  const sellingHtml =
-    selling && password
-      ? `<p style="margin:0 0 16px;font-size:16px;line-height:1.5"><a href="${escapeHtml(selling)}" style="color:#141414">${escapeHtml(selling)}</a></p>`
-      : "";
-  const html = password
-    ? `<!doctype html>
-<html><body style="margin:0;background:#F1EDE3;color:#141414;font-family:ui-sans-serif,system-ui,sans-serif">
-<div style="max-width:32rem;margin:0 auto;padding:24px">
-<p style="margin:0 0 8px;font-size:14px;color:#5e5a53">${SITE_NAME}</p>
-<h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your vendor is ready to edit</h1>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Your vendor is assigned. Sign in with this one-time password, then choose your own.</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Password: ${escapeHtml(password)}</p>
-${paymentsHtml}
-${sellingHtml}
-<p style="margin:0"><a href="${escapeHtml(url)}" style="color:#141414">${escapeHtml(url)}</a></p>
-</div>
-</body></html>`
-    : `<!doctype html>
-<html><body style="margin:0;background:#F1EDE3;color:#141414;font-family:ui-sans-serif,system-ui,sans-serif">
-<div style="max-width:32rem;margin:0 auto;padding:24px">
-<p style="margin:0 0 8px;font-size:14px;color:#5e5a53">${SITE_NAME}</p>
-<h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your vendor is ready to edit</h1>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Your vendor is assigned. Sign in to update the name, menu, and the markets you sell at.</p>
-${paymentsHtml}
-<p style="margin:0"><a href="${escapeHtml(url)}" style="color:#141414">${escapeHtml(url)}</a></p>
-</div>
-</body></html>`;
+    ? `${SITE_URL}/login?next=${encodeURIComponent(vendorId ? dashboardPath : "/account/password")}`
+    : `${SITE_URL}${dashboardPath}`;
+  const heading = name
+    ? `You can now manage ${name} on ${SITE_NAME}.`
+    : `You can now manage your vendor profile on ${SITE_NAME}.`;
+  const approvalLabel = assigned ? "Management access has been granted" : "Your request has been approved";
+  const preview = assigned
+    ? "You can now manage your profile, products and markets."
+    : "Your request has been approved. You can now manage your profile, products and markets.";
+  const commerce = options.commerceEligible === true ? VENDOR_COMMERCE : "";
+  const paragraphs = [VENDOR_WELCOME, VENDOR_BODY, commerce].filter(Boolean);
+  const rendered = renderFounderWelcomeEmail({
+    preview,
+    approvalLabel,
+    heading,
+    name,
+    paragraphs,
+    password,
+    passwordNote: password
+      ? vendorId
+        ? "After you choose a password, you can open your dashboard."
+        : "After you choose a password, sign in again to open your dashboard."
+      : undefined,
+    ctaLabel: password ? "Sign in to get started" : "Open your dashboard",
+    ctaUrl: url,
+  });
   return {
     url,
-    text,
-    html,
-    subject: sanitizeMailHeader(`Your vendor on ${SITE_NAME}`),
+    text: rendered.text,
+    html: rendered.html,
+    preview: rendered.preview,
+    subject: approvalSubject(name),
   };
 }
 
@@ -128,20 +126,43 @@ export async function sendSellingReadyMail(email: string, vendorId: string): Pro
   }
 }
 
+async function vendorMailContext(vendorId?: string) {
+  if (!vendorId) return { name: null as string | null, commerceEligible: false };
+  try {
+    const supabase = createServiceClient();
+    if (!supabase) return { name: null, commerceEligible: false };
+    const { data } = await supabase
+      .from("vendors")
+      .select("name, selling_approved")
+      .eq("id", vendorId)
+      .maybeSingle();
+    return {
+      name: typeof data?.name === "string" ? data.name : null,
+      commerceEligible:
+        VENDOR_SALES_OPEN && data?.selling_approved === true && stripeConnectConfigured(),
+    };
+  } catch (error) {
+    console.error("vendor portal mail lookup", error instanceof Error ? error.message : "lookup");
+    return { name: null, commerceEligible: false };
+  }
+}
+
 export async function sendVendorPortalMail(
   email: string,
   password?: string,
   vendorId?: string,
+  event: ApprovalMailEvent = "approval",
 ): Promise<{ sent: boolean }> {
-  const key = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.RESEND_FROM?.trim();
-  if (!key || !from) return { sent: false };
-  const letter = vendorPortalLetter(password, vendorId);
+  const config = approvalMailerConfig();
+  if (!config) return { sent: false };
+  const context = await vendorMailContext(vendorId);
+  const letter = vendorPortalLetter(password, vendorId, { ...context, event });
   try {
-    const resend = new Resend(key);
+    const resend = new Resend(config.key);
     const { error } = await resend.emails.send({
-      from,
+      from: config.from,
       to: email,
+      replyTo: config.replyTo,
       subject: letter.subject,
       text: letter.text,
       html: letter.html,
