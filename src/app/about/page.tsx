@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CaretRightMark, MapleMark } from "@/components/marks";
+import { CaretRightMark, CrateMark, MapleMark, StallMark } from "@/components/marks";
 import { copyText, siteCopy } from "@/content/site-copy";
-import { CONTACT_EMAIL, CONTACT_NAME, SITE_NAME } from "@/lib/constants";
+import { CONTACT_EMAIL, CONTACT_NAME } from "@/lib/constants";
 import { getDirectoryCensus } from "@/lib/data/catalog";
 import { ABOUT_CRUMB, breadcrumbJsonLd, HOME_CRUMB, pageMeta } from "@/lib/seo";
 import { JsonLd } from "@/components/json-ld";
@@ -60,28 +60,66 @@ export default async function AboutPage() {
 
       <section className="mt-10 grid gap-6 bg-board p-5 text-chalk sm:p-7">
         <div className="grid gap-3">
-          <h2 className="text-chalk">Sell on {SITE_NAME}. Free for vendors.</h2>
+          <h2 className="text-chalk">{copyText(siteCopy["/about"].claimTitle)}</h2>
           <p className="text-chalk/90">
-            Join the {formatCensus(census.vendors)} vendors already listed. Set up your page at no cost, then add
-            product photos and stall details.
+            {copyText(siteCopy["/about"].claimBody, {
+              vendors: formatCensus(census.vendors),
+              markets: formatCensus(census.markets),
+            })}
           </p>
-          <Link href="/vendor" prefetch={false} className="stall-chip inline-flex h-11 w-max items-center gap-1.5 bg-chalk px-3.5 text-sm font-medium text-board lg:h-10">
-            Claim your stall
-            <CaretRightMark size="chip" />
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/vendor"
+              prefetch={false}
+              className="stall-chip inline-flex h-11 w-max items-center gap-1.5 bg-chalk px-3.5 text-sm font-medium text-board hover:bg-receipt lg:h-10"
+            >
+              <CrateMark size="chip" />
+              {siteCopy["/about"].claimVendor}
+              <CaretRightMark size="chip" />
+            </Link>
+            <Link
+              href="/market"
+              prefetch={false}
+              className="stall-chip inline-flex h-11 w-max items-center gap-1.5 bg-stamp px-3.5 text-sm font-medium text-chalk hover:brightness-110 lg:h-10"
+            >
+              <StallMark size="chip" />
+              {siteCopy["/about"].claimMarket}
+              <CaretRightMark size="chip" />
+            </Link>
+          </div>
         </div>
-        <ol className="grid gap-3 sm:grid-cols-3">
-          {[
-            ["1. Customize your profile", "Logo, market days, stall numbers and product photos."],
-            ["2. Keep the menu current", "Shoppers see what you sell and where to find the stall."],
-            ["3. See market opportunities", "Spot open vendor calls at markets near you."],
-          ].map(([title, line]) => (
-            <li key={title} className="border-t-2 border-dashed border-[#8fb2a5] pt-2.5">
-              <p className="type-column text-chalk">{title}</p>
-              <p className="mt-1 text-sm text-chalk/85">{line}</p>
-            </li>
-          ))}
-        </ol>
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div>
+            <h3 className="text-chalk">{siteCopy["/about"].vendorsHeading}</h3>
+            <ol className="mt-3 grid gap-3">
+              {[
+                [siteCopy["/about"].vendorStep1, siteCopy["/about"].vendorStep1Body],
+                [siteCopy["/about"].vendorStep2, siteCopy["/about"].vendorStep2Body],
+                [siteCopy["/about"].vendorStep3, siteCopy["/about"].vendorStep3Body],
+              ].map(([title, line]) => (
+                <li key={title} className="border-t-2 border-dashed border-[#8fb2a5] pt-2.5">
+                  <p className="type-column text-chalk">{title}</p>
+                  <p className="mt-1 text-sm text-chalk/85">{line}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div>
+            <h3 className="text-chalk">{siteCopy["/about"].marketsHeading}</h3>
+            <ol className="mt-3 grid gap-3">
+              {[
+                [siteCopy["/about"].marketStep1, siteCopy["/about"].marketStep1Body],
+                [siteCopy["/about"].marketStep2, siteCopy["/about"].marketStep2Body],
+                [siteCopy["/about"].marketStep3, siteCopy["/about"].marketStep3Body],
+              ].map(([title, line]) => (
+                <li key={title} className="border-t-2 border-dashed border-[#8fb2a5] pt-2.5">
+                  <p className="type-column text-chalk">{title}</p>
+                  <p className="mt-1 text-sm text-chalk/85">{line}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
       </section>
     </div>
   );
