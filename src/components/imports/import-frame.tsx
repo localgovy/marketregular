@@ -25,6 +25,7 @@ export function ImportFrame({ fixture }: {
   const hash = useSyncExternalStore(subscribe, readHash, () => "");
   const [envelope, setEnvelope] = useState<DeskEnvelope | null>(null);
   const [gaveUp, setGaveUp] = useState(false);
+  const [savePending, setSavePending] = useState(false);
 
   useEffect(() => {
     if (mode !== "framed" || fixture) return;
@@ -32,9 +33,10 @@ export function ImportFrame({ fixture }: {
       if (!sameFrame(event, { origin: window.location.origin, source: window.parent })) return;
       const parsed = parseDeskMessage(event.data, window.location.hash);
       if (parsed) setEnvelope(parsed);
+      if (event.data?.type === "mr-import-pending") setSavePending(event.data.pending === true);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || savePending) return;
       event.preventDefault();
       window.parent.postMessage({ type: "mr-import-cancel" }, window.location.origin);
     }
@@ -47,7 +49,12 @@ export function ImportFrame({ fixture }: {
       window.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(timer);
     };
-  }, [mode, fixture]);
+  }, [mode, fixture, savePending]);
+
+  useEffect(() => {
+    if (mode !== "framed" || fixture) return;
+    window.parent.postMessage({ type: "mr-import-pending", pending: savePending }, window.location.origin);
+  }, [mode, fixture, savePending]);
 
   const vendor = hash.startsWith("#vendor");
   const shown = fixture ? { snapshot: vendor ? fixture.vendor : fixture.market, writesEnabled: false } : envelope;
@@ -68,6 +75,7 @@ export function ImportFrame({ fixture }: {
             onApplied={(items) => setEnvelope((current) => current && ({
               ...current, snapshot: snapshotWithImportedPrices(current.snapshot, items),
             }))}
+            onPendingChange={setSavePending}
           />
         </>
       ) : (

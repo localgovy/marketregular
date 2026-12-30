@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { menuFormsDirty, type ImportedMenuPrice } from "@/lib/imports/forms";
 import { importFrameHash, menuOverlaysForSnapshot } from "@/lib/imports/desk-channel";
@@ -25,6 +25,7 @@ export function ImportDialog({
   onApplied?: (items: ImportedMenuPrice[]) => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [savePending, setSavePending] = useState(false);
   const title = snapshot.kind === "market" ? "Check a vendor list" : writesEnabled ? "Update prices" : "Check prices";
   const description =
     snapshot.kind === "market"
@@ -41,7 +42,10 @@ export function ImportDialog({
     if (event.data?.type === "mr-import-ready") {
       frameWindow.postMessage({ type: "mr-import-snapshot", snapshot, writesEnabled }, window.location.origin);
     }
-    if (event.data?.type === "mr-import-cancel") onOpenChange(false);
+    if (event.data?.type === "mr-import-pending") setSavePending(event.data.pending === true);
+    if (event.data?.type === "mr-import-cancel") {
+      if (!savePending) onOpenChange(false);
+    }
     if (event.data?.type === "mr-import-applied" && Array.isArray(event.data.items)) {
       onApplied?.(menuOverlaysForSnapshot(snapshot, event.data.items));
     }
@@ -69,8 +73,12 @@ export function ImportDialog({
   }, [open, snapshot, writesEnabled]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent finalFocus={returnFocus} closeClassName="size-11" className="flex h-[min(44rem,calc(100dvh-2rem))] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-0 sm:max-w-5xl">
+    <Dialog open={open} onOpenChange={(next) => {
+      if (!next && savePending) return;
+      if (next) setSavePending(false);
+      onOpenChange(next);
+    }}>
+      <DialogContent finalFocus={returnFocus} showCloseButton={!savePending} closeClassName="size-11" className="flex h-[min(44rem,calc(100dvh-2rem))] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-0 sm:max-w-5xl">
         <DialogHeader className="px-4 pt-4 pr-12">
           <DialogTitle className="font-heading text-2xl leading-tight">{title}</DialogTitle>
           <DialogDescription className="text-base text-muted-foreground">{description}</DialogDescription>

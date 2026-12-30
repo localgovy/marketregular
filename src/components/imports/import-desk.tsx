@@ -89,12 +89,14 @@ export function ImportDesk({
   onApplied,
   onClose,
   formsDirty,
+  onPendingChange,
 }: {
   snapshot: ImportSnapshot;
   writesEnabled: boolean;
   onApplied?: (items: ImportedMenuPrice[]) => void;
   onClose?: () => void;
   formsDirty?: () => boolean;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const framed = useSyncExternalStore(subscribe, readFramed, () => false);
   const readRef = useRef<AbortController | null>(null);
@@ -189,6 +191,19 @@ export function ImportDesk({
       stop();
     };
   }, [snapshot.listingId]);
+
+  useEffect(() => {
+    onPendingChange?.(pending);
+  }, [pending, onPendingChange]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !(pending || attempt?.uncertain)) return;
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [pending, attempt?.uncertain]);
 
   function closeFrame() {
     if (onClose) {
