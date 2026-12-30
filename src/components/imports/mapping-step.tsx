@@ -83,7 +83,13 @@ export function SheetAdjustments({
       {shown ? (
         <div className="grid gap-4 border border-border bg-card p-4">
           {range ? <p className="text-base">{rangeSentence(range, noun)}</p> : null}
-          <RangeFields gridLength={grid.length} width={Math.max(1, ...grid.map((row) => row.length))} range={range} onRange={onRange} />
+          <RangeFields
+            key={range ? `${grid.length}-${range.headerRow}-${range.firstRow}-${range.lastRow}-${range.firstColumn}-${range.lastColumn}` : "range"}
+            gridLength={grid.length}
+            width={Math.max(1, ...grid.map((row) => row.length))}
+            range={range}
+            onRange={onRange}
+          />
           {picture.conflicts.map((conflict) => {
             const fields = [...(overrides.fields ?? [])];
             const skipped = [...(overrides.skip ?? [])];
@@ -163,9 +169,7 @@ function RangeFields({
   range: TableRange | null;
   onRange: (range: TableRange) => void;
 }) {
-  const [draft, setDraft] = useState({ header: "", first: "", last: "", firstCol: "", lastCol: "" });
-  const [rangeError, setRangeError] = useState<string | null>(null);
-  const values = range
+  const committed = range
     ? {
         header: String(range.headerRow + 1),
         first: String(range.firstRow + 1),
@@ -173,7 +177,10 @@ function RangeFields({
         firstCol: String(range.firstColumn + 1),
         lastCol: String(range.lastColumn + 1),
       }
-    : draft;
+    : { header: "", first: "", last: "", firstCol: "", lastCol: "" };
+  const [draft, setDraft] = useState(committed);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const values = draft;
 
   function commit(next: typeof values) {
     const headerRow = Number(next.header) - 1;
@@ -210,7 +217,7 @@ function RangeFields({
         if (Number(next.last) - 1 < headerRow + 1) next.last = String(gridLength);
       }
     }
-    if (!range) setDraft(next);
+    setDraft(next);
     commit(next);
   }
 
