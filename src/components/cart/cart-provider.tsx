@@ -30,7 +30,7 @@ type CartContextValue = {
   undoRemove: () => void;
   clearNotice: () => void;
   update: (fn: (state: CartState) => CartState) => void;
-  replaceLine: (key: string, line: CartLine) => void;
+  replaceLine: (key: string, line: CartLine) => ReturnType<typeof replaceCartLine>["result"];
 };
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -137,7 +137,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       commit(fn(latest()));
     },
     replaceLine(key, line) {
-      commit(replaceCartLine(latest(), key, line));
+      const replaced = replaceCartLine(latest(), key, line);
+      if (replaced.result === "added") commit(replaced.state);
+      return replaced.result;
     },
   }), [cart, commit, notice, open, undo]);
 

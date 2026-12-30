@@ -236,27 +236,31 @@ export async function startWebCart(input: {
   buyerId: string | null;
   quoted?: Awaited<ReturnType<typeof quoteWebCart>>;
 }) {
-  const quoted = input.quoted ?? await quoteWebCart(input.payload);
-  if (quoted.error || !quoted.request) {
-    return { error: quoted.error ?? "Could not start checkout.", conflicts: quoted.conflicts, purchaseId: null };
+  const parsed = readCartCheckout(input.payload);
+  if ("error" in parsed) {
+    return { error: parsed.error, conflicts: [] as CartConflict[], purchaseId: null };
   }
   const db = service();
   if (!db) return { error: "Payments are not available yet.", conflicts: [], purchaseId: null };
-  const request = quoted.request;
-  const hash = cartRequestHash(request);
   const existing = await db
     .from("purchases")
     .select("id, request_hash, buyer_id")
-    .eq("attempt_id", request.attemptId)
+    .eq("attempt_id", parsed.attemptId)
     .maybeSingle();
   if (existing.error) return { error: UNAVAILABLE, conflicts: [], purchaseId: null };
   if (existing.data?.id) {
     const sameBuyer = (existing.data.buyer_id ?? null) === (input.buyerId ?? null);
-    if ((existing.data.request_hash && existing.data.request_hash !== hash) || !sameBuyer) {
+    if (!sameBuyer) {
       return { error: "This checkout changed. Refresh and try again.", conflicts: [], purchaseId: null };
     }
     return { error: null, conflicts: [], purchaseId: existing.data.id as string };
   }
+  const quoted = input.quoted ?? await quoteWebCart(input.payload);
+  if (quoted.error || !quoted.request) {
+    return { error: quoted.error ?? "Could not start checkout.", conflicts: quoted.conflicts, purchaseId: null };
+  }
+  const request = quoted.request;
+  const hash = cartRequestHash(request);
 
   const groups = [];
   for (const group of quoted.groups) {
@@ -406,6 +410,11 @@ export async function payWebCharge(input: {
     }
   }
 
+  const retryLater = () => ({ status: "error" as const, error: "Could not start that payment." as const, url: null });
+  const paid = () => ({ status: "paid" as const, error: null, url: null });
+  const redirect = (url: string) => ({ status: "redirect" as const, error: null, url });
+
+  try {
   const settings = await loadCheckoutSettings();
   if (!checkoutAllowsVendor(settings, charge.vendor_id)) {
     return { status: "closed" as const, error: "Checkout is closed." as const, url: null };
@@ -417,29 +426,26 @@ export async function payWebCharge(input: {
     .eq("vendor_charge_id", charge.id);
   if (linesRead.error) return { status: "error" as const, error: UNAVAILABLE, url: null };
   const itemIds = (linesRead.data ?? []).flatMap((row) => (typeof row.menu_item_id === "string" ? [row.menu_item_id] : []));
-  let offers: Map<string, ResolvedOffer>;
-  try {
-    offers = await resolveOffers(itemIds);
-  } catch {
-    return { status: "error" as const, error: UNAVAILABLE, url: null };
+  const offers = await resolveOffers(itemIds);
+  let marketSlug = "";
+  if (typeof charge.market_id === "string") {
+    const market = await db.from("published_markets").select("slug").eq("id", charge.market_id).maybeSingle();
+    if (typeof market.data?.slug === "string") marketSlug = market.data.slug;
   }
   const conflicts: CartConflict[] = [];
   for (const row of linesRead.data ?? []) {
     if (typeof row.menu_item_id !== "string") continue;
     const offer = offers.get(row.menu_item_id);
+    const date = typeof charge.pickup_on === "string" ? charge.pickup_on : "";
+    const kind = charge.fulfillment === "preorder" ? "preorder" as const : "pickup" as const;
     if (!offer || !offer.cart) {
-      conflicts.push({ menuItemId: row.menu_item_id, name: offer?.name ?? String(row.item_name ?? "Item"), reason: offer ? "paused" : "gone", priceCents: offer?.priceCents ?? null, dates: offer?.options ?? [], marketSlug: "", date: typeof charge.pickup_on === "string" ? charge.pickup_on : "", kind: charge.fulfillment === "preorder" ? "preorder" : "pickup" });
+      conflicts.push({ menuItemId: row.menu_item_id, name: offer?.name ?? String(row.item_name ?? "Item"), reason: offer ? "paused" : "gone", priceCents: offer?.priceCents ?? null, dates: offer?.options ?? [], marketSlug, date, kind });
       continue;
     }
     if (!offer.reserve && Number(row.unit_price_cents) !== offer.priceCents) {
-      conflicts.push({ menuItemId: offer.itemId, name: offer.name, reason: "price", priceCents: offer.priceCents, dates: offer.options, marketSlug: "", date: typeof charge.pickup_on === "string" ? charge.pickup_on : "", kind: charge.fulfillment === "preorder" ? "preorder" : "pickup" });
+      conflicts.push({ menuItemId: offer.itemId, name: offer.name, reason: "price", priceCents: offer.priceCents, dates: offer.options, marketSlug, date, kind });
       continue;
     }
-    const marketSlug = typeof charge.market_id === "string"
-      ? Object.entries(offer.marketIds).find(([, id]) => id === charge.market_id)?.[0] ?? ""
-      : "";
-    const date = typeof charge.pickup_on === "string" ? charge.pickup_on : "";
-    const kind = charge.fulfillment === "preorder" ? "preorder" as const : "pickup" as const;
     const option = offer.options.find((item) =>
       item.date === charge.pickup_on && item.kind === charge.fulfillment && (!marketSlug || item.marketSlug === marketSlug),
     );
@@ -465,14 +471,14 @@ export async function payWebCharge(input: {
   });
   if (!expiresAt) return { status: "closed" as const, error: "That pickup window is closing." as const, url: null };
   const begun = await db.rpc("begin_cart_payment", { p_charge_id: charge.id, p_expires_at: expiresAt });
-  if (begun.error || !begun.data?.[0]) return { status: "error" as const, error: "Could not start that payment." as const, url: null };
+  if (begun.error || !begun.data?.[0]) return retryLater();
   if (typeof begun.data[0].session_id === "string" && begun.data[0].session_id) {
     const linked = await stripe.checkout.sessions.retrieve(begun.data[0].session_id, {}, { stripeAccount: accountId });
     if (linked.payment_status === "paid") {
       await recordStallCartCheckout(linked, accountId);
-      return { status: "paid" as const, error: null, url: null };
+      return paid();
     }
-    if (linked.url && linked.status === "open") return { status: "redirect" as const, error: null, url: linked.url };
+    if (linked.url && linked.status === "open") return redirect(linked.url);
   }
   const attempt = Number(begun.data[0].attempt ?? 1);
   const orders = linesRead.data ?? [];
@@ -529,18 +535,68 @@ export async function payWebCharge(input: {
       { stripeAccount: accountId, idempotencyKey: `web-cart-${charge.id}-${attemptNumber}` },
     );
 
-  try {
-    let session = await createSession(attempt, expires);
+    const readChargeLink = async () => {
+      const row = await db
+        .from("vendor_charges")
+        .select("status, payment_attempt, stripe_checkout_session_id")
+        .eq("id", charge.id)
+        .maybeSingle();
+      return {
+        error: row.error,
+        status: typeof row.data?.status === "string" ? row.data.status : "",
+        sessionId: typeof row.data?.stripe_checkout_session_id === "string" ? row.data.stripe_checkout_session_id : null,
+      };
+    };
+    const openLinkedSession = async (sessionId: string) => {
+      const linked = await stripe.checkout.sessions.retrieve(sessionId, {}, { stripeAccount: accountId });
+      if (linked.payment_status === "paid") {
+        await recordStallCartCheckout(linked, accountId);
+        return paid();
+      }
+      if (linked.url && linked.status === "open") return redirect(linked.url);
+      return retryLater();
+    };
+    const freshSession = async (created: { id: string }) =>
+      stripe.checkout.sessions.retrieve(created.id, {}, { stripeAccount: accountId });
+
+    let session;
+    try {
+      session = await freshSession(await createSession(attempt, expires));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+      if (message.includes("same parameters") || code === "idempotency_error") {
+        const abandoned = await db.rpc("abandon_cart_payment", { p_charge_id: charge.id, p_attempt: attempt });
+        if (abandoned.error || abandoned.data !== true) return retryLater();
+        const nextExpiry = checkoutExpiresAt(new Date(), {
+          startsAt: String(charge.pickup_starts_at ?? ""),
+          endsAt: String(charge.pickup_ends_at ?? ""),
+        });
+        if (!nextExpiry) return { status: "closed" as const, error: "That pickup window is closing." as const, url: null };
+        const again = await db.rpc("begin_cart_payment", { p_charge_id: charge.id, p_expires_at: nextExpiry });
+        if (again.error || !again.data?.[0]) return retryLater();
+        session = await freshSession(await createSession(
+          Number(again.data[0].attempt ?? attempt + 1),
+          Math.floor(Date.parse(String(again.data[0].expires_at ?? nextExpiry)) / 1000),
+        ));
+      } else if (code === "idempotency_key_in_use" || message.includes("in progress")) {
+        const now = await readChargeLink();
+        if (now.sessionId) return openLinkedSession(now.sessionId);
+        return retryLater();
+      } else {
+        throw err;
+      }
+    }
     if (session.status !== "open") {
       if (session.payment_status === "paid") {
         await recordStallCartCheckout(session, accountId);
-        return { status: "paid" as const, error: null, url: null };
+        return paid();
       }
       if (session.status === "expired" || session.status === "complete") {
         const abandoned = await db.rpc("abandon_cart_payment", { p_charge_id: charge.id, p_attempt: attempt });
         if (abandoned.error || abandoned.data !== true) {
           const released = await db.rpc("release_cart_session", { p_charge_id: charge.id, p_session_id: session.id });
-          if (released.error || released.data !== true) return { status: "error" as const, error: "Could not start that payment." as const, url: null };
+          if (released.error || released.data !== true) return retryLater();
         }
         const nextExpiry = checkoutExpiresAt(new Date(), {
           startsAt: String(charge.pickup_starts_at ?? ""),
@@ -548,15 +604,17 @@ export async function payWebCharge(input: {
         });
         if (!nextExpiry) return { status: "closed" as const, error: "That pickup window is closing." as const, url: null };
         const again = await db.rpc("begin_cart_payment", { p_charge_id: charge.id, p_expires_at: nextExpiry });
-        if (again.error || !again.data?.[0]) return { status: "error" as const, error: "Could not start that payment." as const, url: null };
-        session = await createSession(Number(again.data[0].attempt ?? attempt + 1), Math.floor(Date.parse(String(again.data[0].expires_at ?? nextExpiry)) / 1000));
+        if (again.error || !again.data?.[0]) return retryLater();
+        session = await freshSession(await createSession(
+          Number(again.data[0].attempt ?? attempt + 1),
+          Math.floor(Date.parse(String(again.data[0].expires_at ?? nextExpiry)) / 1000),
+        ));
       }
     }
-    if (!session.url || session.status !== "open") {
-      return { status: "error" as const, error: "Could not start that payment." as const, url: null };
-    }
+    if (!session.url || session.status !== "open") return retryLater();
     if (await stallCheckoutOwner(db, charge.vendor_id, accountId) !== sellerId) {
-      await expireCartChargeSession(charge.id, session.id);
+      const now = await readChargeLink();
+      if (now.sessionId !== session.id) await expireCartChargeSession(charge.id, session.id);
       return { status: "error" as const, error: "This vendor cannot take a card yet." as const, url: null };
     }
     const saved = await db
@@ -567,14 +625,17 @@ export async function payWebCharge(input: {
       .eq("payment_attempt", Number(session.metadata?.payment_attempt ?? attempt))
       .is("stripe_checkout_session_id", null)
       .select("id");
-    if (saved.error || !saved.data?.length) {
-      await expireCartChargeSession(charge.id, session.id);
-      return { status: "error" as const, error: "Could not start that payment." as const, url: null };
-    }
-    return { status: "redirect" as const, error: null, url: session.url };
+    if (!saved.error && saved.data?.length) return redirect(session.url);
+    const now = await readChargeLink();
+    if (saved.error || now.error) return retryLater();
+    if (now.status === "paid") return paid();
+    if (now.sessionId === session.id) return redirect(session.url);
+    if (now.sessionId) return openLinkedSession(now.sessionId);
+    await expireCartChargeSession(charge.id, session.id);
+    return retryLater();
   } catch (err) {
     console.error("web cart checkout", err instanceof Error ? err.message : "stripe");
-    return { status: "error" as const, error: "Could not start that payment." as const, url: null };
+    return retryLater();
   }
 }
 

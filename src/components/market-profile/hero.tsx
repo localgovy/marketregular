@@ -3,6 +3,7 @@
 import { AddressLink } from "@/components/address-link";
 import { BackButton } from "@/components/back-button";
 import { Hours } from "@/components/hours";
+import { HoursCard } from "@/components/market-profile/hours-card";
 import { ListingScore } from "@/components/listing-score";
 import { GlobeMark, PinMark, SproutMark, WeekMark } from "@/components/marks";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
@@ -29,9 +30,9 @@ function marketAddressLine(market: MarketProfilePreview["market"]) {
 
 function Census({ value, label }: { value: number; label: string }) {
   return (
-    <p>
-      <span className="type-census text-2xl leading-none">{formatCensus(value)}</span>
-      <span className="mt-0.5 block text-sm text-muted-foreground">{label}</span>
+    <p className="min-w-0">
+      <span className="type-census block max-w-full break-all text-2xl leading-none">{formatCensus(value)}</span>
+      <span className="mt-0.5 block break-words text-sm text-muted-foreground">{label}</span>
     </p>
   );
 }
@@ -58,7 +59,7 @@ function StatusChip({
     const day = WEEKDAYS[weekday]?.slice(0, 3);
     const hours = row ? formatHours(row.opens_at, row.closes_at) : null;
     return (
-      <span className="stall-chip-sm inline-flex items-center gap-1.5 bg-stamp px-3 py-1 text-sm font-medium text-chalk">
+      <span className="stall-chip-sm inline-flex max-w-full flex-wrap items-center gap-1.5 bg-stamp px-3 py-1 text-sm font-medium text-chalk">
         <SproutMark size="chip" className="text-chalk" />
         <span>
           {siteCopy["every page"].status.openNow}
@@ -103,11 +104,11 @@ export function MarketHero({
         <SaveButton kind="market" slug={market.slug} name={market.name} size="md" />
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        <div className="bg-card p-5 ring-1 ring-board">
-          <div className="flex items-start gap-3">
+        <div className="min-w-0 bg-card p-5 ring-1 ring-board">
+          <div className="flex min-w-0 flex-wrap items-start gap-3">
             <StallEmblem src={market.logoUrl} name={market.name} kind="market" setup={data.emblemSetup} size="lg" className="mt-1" />
             <div className="min-w-0">
-              <h1>
+              <h1 className="break-words">
                 <VerifiedName slug={market.slug} name={market.name} />
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -167,7 +168,7 @@ export function MarketHero({
             </a>
           ) : null}
           {data.publishesRoster || data.dayCount > 0 || data.productCount > 0 ? (
-            <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3">
+            <div className="mt-3 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-2 border-t border-border pt-3">
               {data.publishesRoster ? (
                 <Census value={data.vendorCount} label={data.vendorCount === 1 ? "Vendor listed" : "Vendors listed"} />
               ) : null}
@@ -180,24 +181,29 @@ export function MarketHero({
             </div>
           ) : null}
         </div>
-        {shown.length ? (
-          <ul className="flex gap-3 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible">
-            {shown.map((item) => (
-              <li key={item.id} className="relative w-40 shrink-0 bg-card ring-1 ring-board lg:w-auto">
-                <ProductPhotoFrame
-                  name={item.name}
-                  photo={{ url: item.imageUrl!, alt: item.name }}
-                  className="aspect-square w-full"
-                />
-                {item.priceCents != null ? (
-                  <span className="type-nums absolute bottom-2 left-2 bg-chalk px-2 py-0.5 text-sm">
-                    {formatPrice(item.priceCents)}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        <div className="grid gap-3">
+          {shown.length ? (
+            <ul tabIndex={0} aria-label="Market photos" className="flex gap-3 overflow-x-auto">
+              {shown.map((item) => (
+                <li key={item.id} className="relative w-28 shrink-0 bg-card ring-1 ring-board lg:w-24">
+                  <ProductPhotoFrame
+                    name={item.name}
+                    photo={{ url: item.imageUrl!, alt: item.name }}
+                    className="aspect-square w-full"
+                  />
+                  {item.priceCents != null ? (
+                    <span className="type-nums absolute bottom-2 left-2 bg-chalk px-2 py-0.5 text-sm">
+                      {formatPrice(item.priceCents)}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="hidden lg:block">
+            <HoursCard data={data} nowMs={data.nowMs} compact />
+          </div>
+        </div>
       </div>
     </section>
   );

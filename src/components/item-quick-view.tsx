@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/components/cart/cart-provider";
+import { cachedOffer, offersArePreview } from "@/components/offer-store";
 import { ProductSaveButton } from "@/components/save-button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -13,6 +14,7 @@ import { pickupChoiceLabel } from "@/lib/pickup-label";
 import { productFromInput } from "@/lib/product-saves";
 import { formatTorontoStamp } from "@/lib/selling";
 import { MenuItemPhoto } from "@/components/menu-item-photo";
+import { quickViewAction, quickViewReplaceQuantity } from "@/lib/quick-view";
 
 type Detail = {
   description: string | null;
@@ -42,10 +44,12 @@ export function ItemQuickViewBody({
   setQuantity,
   choice,
   setChoice,
+  opener,
 }: {
   offer: LiveOffer;
   detail: Detail | null;
   marketSlug?: string;
+  opener?: HTMLElement | null;
   quantity: number;
   setQuantity: (value: number) => void;
   choice: OfferOption | null;
@@ -146,7 +150,7 @@ export function ItemQuickViewBody({
                 <button
                   type="button"
                   className="min-h-11 text-left text-base font-medium text-primary hover:underline"
-                  onClick={() => window.dispatchEvent(new CustomEvent("mr-quick-view", { detail: { itemId: item.itemId } }))}
+                  onClick={() => window.dispatchEvent(new CustomEvent("mr-quick-view", { detail: { itemId: item.itemId, marketSlug, opener: opener ?? document.activeElement } }))}
                 >
                   {item.name}
                 </button>
@@ -163,7 +167,7 @@ export function ItemQuickView({
   request,
   onClose,
 }: {
-  request: { itemId: string; marketSlug?: string; replaceKey?: string };
+  request: { itemId: string; marketSlug?: string; replaceKey?: string; opener?: HTMLElement | null };
   onClose: () => void;
 }) {
   const cart = useCart();
@@ -179,6 +183,24 @@ export function ItemQuickView({
     if (!itemId) return;
     cart.setOpen(false);
     let cancelled = false;
+    if (offersArePreview()) {
+      const next = cachedOffer(itemId, marketSlug);
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setOffer(next);
+        const replacing = request.replaceKey ? cart.cart.lines.find((line) => `${line.itemId}|${line.vendorSlug}|${line.marketSlug}|${line.date}|${line.kind}` === request.replaceKey) : null;
+        const preferred = next?.options.find((option) => replacing && option.marketSlug === replacing.marketSlug && option.date === replacing.date && option.kind === replacing.kind)
+          ?? next?.options.find((option) => marketSlug && option.marketSlug === marketSlug)
+          ?? next?.options[0]
+          ?? null;
+        setChoice(preferred);
+        setQuantity(quickViewReplaceQuantity(request.replaceKey, cart.cart.lines));
+        if (!next) setError("This item is no longer available.");
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     void fetch(`/api/offers?ids=${itemId}&detail=1${marketSlug ? `&market=${marketSlug}` : ""}`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("unavailable");
@@ -195,7 +217,7 @@ export function ItemQuickView({
           ?? next?.options[0]
           ?? null;
         setChoice(preferred);
-        setQuantity(1);
+        setQuantity(quickViewReplaceQuantity(request.replaceKey, cart.cart.lines));
         if (!next) setError("This item is no longer available.");
       })
       .catch(() => {
@@ -204,7 +226,7 @@ export function ItemQuickView({
     return () => {
       cancelled = true;
     };
-  }, [itemId, marketSlug]);
+  }, [itemId, marketSlug, request.replaceKey]);
 
   function close() {
     onClose();
@@ -212,13 +234,9 @@ export function ItemQuickView({
 
   const open = Boolean(itemId);
   const total = offer && !offer.reserve && offer.priceCents != null ? offer.priceCents * quantity : null;
-  const action = offer && !offer.cart ? (
-    <Link
-      href={`/vendors/${offer.vendorSlug}/buy/${offer.itemId}`}
-      className="stall-chip flex h-12 w-full items-center justify-center bg-primary text-sm font-medium text-primary-foreground"
-    >
-      Buy
-    </Link>
+  const actionKind = quickViewAction(offer);
+  const action = actionKind === "none" ? null : actionKind === "unavailable" ? (
+    <p className="text-base">This item is no longer available.</p>
   ) : (
     <button
       type="button"
@@ -243,7 +261,11 @@ export function ItemQuickView({
           orderBy: choice.orderBy,
         };
         if (request.replaceKey) {
-          cart.replaceLine(request.replaceKey, nextLine);
+          const replaced = cart.replaceLine(request.replaceKey, nextLine);
+          if (replaced !== "added") {
+            setError(replaced === "limit" ? "That item is already at the limit." : "That item could not be added.");
+            return;
+          }
           noteBuyEvent("item_added");
           close();
           return;
@@ -289,6 +311,7 @@ export function ItemQuickView({
             setQuantity={setQuantity}
             choice={choice}
             setChoice={setChoice}
+            opener={request.opener}
           />
         ) : (
           <p className="text-base text-muted-foreground">{error ? "This item could not be opened." : "Checking this item…"}</p>

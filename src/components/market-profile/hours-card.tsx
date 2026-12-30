@@ -146,7 +146,15 @@ function specialHoursLabel(opensAt: string | null, closesAt: string | null) {
   return `${formatTime(opensAt)} to ${formatTime(closesAt)}`;
 }
 
-export function HoursCard({ data, nowMs }: { data: MarketProfilePreview; nowMs: number }) {
+export function HoursCard({
+  data,
+  nowMs,
+  compact = false,
+}: {
+  data: MarketProfilePreview;
+  nowMs: number;
+  compact?: boolean;
+}) {
   const now = useNow(nowMs);
   const clock = new Date(now);
   const hideSibling = Boolean(data.siblingNote);
@@ -173,10 +181,26 @@ export function HoursCard({ data, nowMs }: { data: MarketProfilePreview; nowMs: 
           {blocks.map((block) => {
             const groups = hourGroups(block.rows, clock, block.tz, hideSibling);
             if (!groups.length) return null;
+            const shown = compact
+              ? groups.map((group) => ({
+                  ...group,
+                  sessions: group.sessions.filter((session) => session.today).slice(0, 2),
+                })).filter((group) => group.sessions.length)
+              : groups;
+            if (!shown.length && compact) {
+              const first = groups[0];
+              if (!first) return null;
+              return (
+                <div key={block.id}>
+                  {block.title ? <p className="text-sm font-medium">{block.title}</p> : null}
+                  <SessionGroup group={{ ...first, sessions: first.sessions.slice(0, 1) }} />
+                </div>
+              );
+            }
             return (
               <div key={block.id} className="flex flex-col gap-3">
                 {block.title ? <p className="text-sm font-medium">{block.title}</p> : null}
-                {groups.map((group) => (
+                {shown.map((group) => (
                   <SessionGroup key={group.key} group={group} />
                 ))}
               </div>

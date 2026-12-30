@@ -167,8 +167,8 @@ export async function recordStallCartCheckout(session: Stripe.Checkout.Session, 
     return;
   }
   if (wasUnpaid && recorded.data !== false) {
-    const { mailVendorOrder } = await import("@/lib/vendor-orders");
-    await mailVendorOrder(charge.id, "paid");
+    const { sendCartMailQuietly } = await import("@/lib/cart-mail");
+    await sendCartMailQuietly({ chargeId: charge.id });
   }
 }
 
@@ -221,8 +221,8 @@ async function stampIntro(vendorId: string, paidAt: string) {
 }
 
 export async function mailCartReservation(chargeId: string) {
-  const { mailVendorOrder } = await import("@/lib/vendor-orders");
-  await mailVendorOrder(chargeId, "reserved");
+  const { sendCartMailQuietly } = await import("@/lib/cart-mail");
+  await sendCartMailQuietly({ chargeId });
 }
 
 export async function expireStallCartCheckout(session: Stripe.Checkout.Session) {

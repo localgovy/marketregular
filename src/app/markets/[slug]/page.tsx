@@ -11,6 +11,7 @@ import { retiredMarketTarget } from "@/lib/data/retired-listings";
 import { listingQualifier, seasonAliasTarget } from "@/lib/listing-siblings";
 import { marketPageDescription, marketPageTitle } from "@/lib/listing-copy";
 import { breadcrumbJsonLd, marketJsonLd, MARKETS_CRUMB, pageMeta } from "@/lib/seo";
+import { torontoDate } from "@/lib/selling";
 
 // Open state and today's roster run on the browser clock, and edits made in the
 // site revalidate this path. The day bounds rows changed directly in the database.
@@ -91,7 +92,7 @@ export default async function MarketPage({
 
   return (
     <>
-      <JsonLd data={marketJsonLd({ ...market, schedules: openSchedules }, new Date(data.nowMs), data.contact, data.overrides.filter((row) => row.date >= new Date(data.nowMs).toISOString().slice(0, 10)))} />
+      <JsonLd data={marketJsonLd({ ...market, schedules: openSchedules }, new Date(data.nowMs), data.contact, data.overrides.filter((row) => row.date >= torontoDate(new Date(data.nowMs))))} />
       <JsonLd
         data={breadcrumbJsonLd([
           MARKETS_CRUMB,

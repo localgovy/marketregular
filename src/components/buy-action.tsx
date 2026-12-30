@@ -5,20 +5,21 @@ import Link from "next/link";
 import { SaleOfferLink } from "@/components/sale-offer-link";
 import { useCartOptional } from "@/components/cart/cart-provider";
 import { useOffer } from "@/components/offer-store";
-import { itemFromBuyHref } from "@/lib/buy-href";
+import { itemFromBuyHref, vendorPageFromBuyHref } from "@/lib/buy-href";
 import { lineKey } from "@/lib/cart";
 import { buyLabel, buyState } from "@/lib/buy-state";
 import { noteBuyEvent } from "@/lib/buy-events";
 import { cn } from "@/lib/utils";
+import { quickViewHistory, quickViewUrl } from "@/lib/quick-view";
 
 const PRIMARY_CLASS =
   "stall-chip inline-flex h-11 items-center justify-center gap-1.5 bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-board lg:h-10";
 
 export function openQuickView(itemId: string, marketSlug?: string, replaceKey?: string) {
   window.dispatchEvent(new Event("mr-close-header-search"));
-  const url = new URL(window.location.href);
-  url.searchParams.set("item", itemId);
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  const href = quickViewUrl(window.location.href, itemId);
+  if (quickViewHistory(true) === "push") window.history.pushState({ mrQuickView: true }, "", href);
+  else window.history.replaceState(null, "", href);
   window.dispatchEvent(new CustomEvent("mr-quick-view", {
     detail: { itemId, marketSlug, replaceKey, opener: document.activeElement },
   }));
@@ -63,15 +64,26 @@ export function BuyAction({
     marketSlug,
   });
 
-  if (!sale || state.kind === "link" || !live.offer || !cart) {
-    return sale ? <SaleOfferLink href={sale.href} label={sale.label} className={cn("inline-flex min-h-11 items-center justify-center", width, className)} /> : null;
+  if (mounted && live.state === "loading") {
+    return <p className={cn("text-sm text-muted-foreground", width)}>Checking this item…</p>;
   }
   if (state.kind === "missing") {
+    const vendorHref = live.offer
+      ? `/vendors/${live.offer.vendorSlug}`
+      : sale?.href
+        ? vendorPageFromBuyHref(sale.href)
+        : "/products";
     return (
-      <Link href={`/vendors/${live.offer.vendorSlug}`} className={cn("inline-flex min-h-11 items-center justify-center text-sm font-medium text-primary hover:underline", width)}>
+      <Link href={vendorHref} className={cn("inline-flex min-h-11 items-center justify-center text-sm font-medium text-primary hover:underline", width)}>
         See vendor
       </Link>
     );
+  }
+  if (state.kind === "paused") {
+    return <p className={cn("text-sm text-muted-foreground", width)}>Online orders are paused.</p>;
+  }
+  if (!sale || state.kind === "link" || !live.offer || !cart) {
+    return sale ? <SaleOfferLink href={sale.href} label={sale.label} className={cn("inline-flex min-h-11 items-center justify-center", width, className)} /> : null;
   }
   if (state.kind === "stepper") {
     const current = state.line;

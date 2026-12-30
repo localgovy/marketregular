@@ -8,6 +8,7 @@ import { checkoutAllowsVendor } from "../src/lib/checkout-mode.ts";
 import { cartRefundState } from "../src/lib/vendor-order-refund.ts";
 import { cartCheckoutIdentifier } from "../src/lib/cart-checkout-id.ts";
 import { readWebRefunds } from "../src/lib/web-refund.ts";
+import { restoreTestClock, todayPickup, startTestClock } from "./helpers/test-clock.ts";
 
 const FILES = [
   "supabase/migrations/20261230010000_web_cart_checkout.sql",
@@ -23,8 +24,12 @@ async function apply(db: PGlite) {
 }
 
 async function database(t: TestContext) {
+  startTestClock();
   const db = new PGlite();
-  t.after(() => db.close());
+  t.after(async () => {
+    await db.close();
+    restoreTestClock();
+  });
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -141,10 +146,7 @@ function groupJson(vendor: string, seller: string, market: string, item: string,
     seller_user_id: seller,
     market_id: market,
     market_name: "Fixture market",
-    pickup_on: "2026-12-30",
-    pickup_starts_at: "2026-12-30T14:00:00.000Z",
-    pickup_ends_at: "2026-12-30T22:00:00.000Z",
-    order_by: "2026-12-30T21:00:00.000Z",
+    ...todayPickup(),
     pickup_code: "AB12CD",
     pickup_group_id: randomUUID(),
     fulfillment: "pickup",
@@ -290,13 +292,13 @@ test("the second vendor can be paid 90 minutes after the first", async (t) => {
   assert.equal(charges.rows.length, 2);
   await db.query("update public.vendor_charges set stripe_checkout_session_id = 'cs_a' where id = $1", [charges.rows[0]!.id]);
   await db.query(
-    "select public.record_cart_charge_paid($1, 'cs_a', 'pi_a', '2026-12-30T15:00:00.000Z', 107, 'guest@example.test')",
-    [charges.rows[0]!.id],
+    "select public.record_cart_charge_paid($1, 'cs_a', 'pi_a', $2, 107, 'guest@example.test')",
+    [charges.rows[0]!.id, new Date().toISOString()],
   );
   await db.query("update public.vendor_charges set stripe_checkout_session_id = 'cs_b' where id = $1", [charges.rows[1]!.id]);
   await db.query(
-    "select public.record_cart_charge_paid($1, 'cs_b', 'pi_b', '2026-12-30T16:30:00.000Z', 107, 'guest@example.test')",
-    [charges.rows[1]!.id],
+    "select public.record_cart_charge_paid($1, 'cs_b', 'pi_b', $2, 107, 'guest@example.test')",
+    [charges.rows[1]!.id, new Date(Date.now() + 90 * 60 * 1000).toISOString()],
   );
   const paid = await db.query("select status from public.vendor_charges where purchase_id = $1", [created.rows[0]?.out_purchase_id]);
   assert.deepEqual(paid.rows.map((row) => row.status).sort(), ["paid", "paid"]);

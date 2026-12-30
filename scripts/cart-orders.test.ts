@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { loadCartModules, openHarness, seedPaidCatalog, type CartHarness } from "./helpers/cart-harness.ts";
+import { clockDate, nextWeekdayPickup, openPickup, todayPickup } from "./helpers/test-clock.ts";
 
 type Paid = {
   harness: CartHarness;
@@ -44,10 +45,7 @@ async function paidOrder(t: TestContext, lines: Array<{ name: string; cents: num
         seller_user_id: catalog.seller,
         market_id: catalog.market,
         market_name: "St. Lawrence Market",
-        pickup_on: "2026-12-30",
-        pickup_starts_at: "2026-12-30T14:00:00.000Z",
-        pickup_ends_at: "2026-12-30T23:00:00.000Z",
-        order_by: "2026-12-30T22:00:00.000Z",
+        ...todayPickup(),
         pickup_code: "AB12CD",
         pickup_group_id: randomUUID(),
         fulfillment: "pickup",
@@ -117,7 +115,7 @@ test("a full refund stays refunded after later checks and sends one email", asyn
   assert.equal(first.status, "refunded");
   const version = first.refund_version;
   for (let index = 0; index < 5; index += 1) await order.modules.vendorOrders.reconcileVendorOrder(order.chargeId);
-  for (let index = 0; index < 3; index += 1) await order.modules.vendorOrders.sweepVendorOrders(new Date("2026-12-30T18:00:00.000Z"));
+  for (let index = 0; index < 3; index += 1) await order.modules.vendorOrders.sweepVendorOrders(new Date());
   const later = await chargeRow(order);
   assert.equal(later.status, "refunded");
   assert.equal(later.refund_version, version);
@@ -360,10 +358,7 @@ async function unpaidCharge(t: TestContext) {
         seller_user_id: catalog.seller,
         market_id: catalog.market,
         market_name: "St. Lawrence Market",
-        pickup_on: "2026-12-30",
-        pickup_starts_at: "2026-12-30T14:00:00.000Z",
-        pickup_ends_at: "2026-12-31T23:00:00.000Z",
-        order_by: "2026-12-31T22:00:00.000Z",
+        ...openPickup(),
         pickup_code: "AB12CD",
         pickup_group_id: randomUUID(),
         fulfillment: "pickup",
@@ -400,8 +395,7 @@ test("a crash after Stripe creates a session still returns that session", async 
   assert.equal(failed.status, "error");
   const again = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
   assert.equal(again.status, "redirect");
-  const open = [...order.harness.stripe.sessions.values()].filter((session) => session.status === "open");
-  assert.equal(open.length, 1);
+  assert.equal(order.harness.stripe.sessions.size, 1);
 });
 
 test("an expired unlinked session starts attempt 2 with a new key", async (t) => {
@@ -439,7 +433,7 @@ test("a card line with no price is a price conflict", async (t) => {
     groups: [{
       vendorSlug: "kind-bakery",
       marketSlug: "st-lawrence-market",
-      date: "2026-12-30",
+      date: clockDate(0),
       kind: "pickup",
       note: null,
       lines: [{ menuItemId: order.catalog.item, quantity: 1, priceCents: null }],
@@ -460,8 +454,7 @@ test("a reservation gets one reminder at 18 hours and closes at 24", async (t) =
       JSON.stringify({ buyer_id: null, guest_email: "guest@example.test", pickup_name: "Sam", attempt_id: randomUUID(), request_hash: randomUUID() }),
       JSON.stringify([{
         vendor_id: catalog.vendor, seller_user_id: catalog.seller, market_id: catalog.market, market_name: "St. Lawrence Market",
-        pickup_on: "2027-01-02", pickup_starts_at: "2027-01-02T14:00:00.000Z", pickup_ends_at: "2027-01-02T23:00:00.000Z",
-        order_by: "2027-01-02T05:00:00.000Z", pickup_code: "AB12CD", pickup_group_id: randomUUID(), fulfillment: "preorder",
+        ...nextWeekdayPickup(6), pickup_code: "AB12CD", pickup_group_id: randomUUID(), fulfillment: "preorder",
         status: "reserved", subtotal_cents: 0, service_fee_cents: 0, commission_cents: 0, commission_bps: 400, flat_fee_cents: 25,
         stripe_account_id: null,
         lines: [{ menu_item_id: catalog.item, item_name: "Cider", unit_price_cents: 0, quantity: 1, charge_cents: 0 }],
@@ -469,12 +462,15 @@ test("a reservation gets one reminder at 18 hours and closes at 24", async (t) =
     ],
   );
   const chargeId = (await harness.db.query<{ id: string }>("select id from public.vendor_charges where purchase_id = $1", [created.rows[0]!.out_purchase_id])).rows[0]!.id;
-  await harness.db.query("update public.vendor_charges set created_at = $2 where id = $1", [chargeId, "2026-12-30T12:00:00.000Z"]);
-  await modules.vendorOrders.sweepVendorOrders(new Date("2026-12-31T06:00:00.000Z"));
+  await harness.db.query("update public.vendor_charges set created_at = $2 where id = $1", [chargeId, new Date().toISOString()]);
+  harness.advance(18 * 60 * 60 * 1000);
+  await modules.vendorOrders.sweepVendorOrders(new Date());
   assert.equal(harness.mail.filter((item) => item.kind === "reminder").length, 1);
-  await modules.vendorOrders.sweepVendorOrders(new Date("2026-12-31T06:30:00.000Z"));
+  harness.advance(30 * 60 * 1000);
+  await modules.vendorOrders.sweepVendorOrders(new Date());
   assert.equal(harness.mail.filter((item) => item.kind === "reminder").length, 1);
-  await modules.vendorOrders.sweepVendorOrders(new Date("2026-12-31T12:00:00.000Z"));
+  harness.advance(5.5 * 60 * 60 * 1000);
+  await modules.vendorOrders.sweepVendorOrders(new Date());
   const row = await harness.db.query<{ status: string }>("select status from public.vendor_charges where id = $1", [chargeId]);
   assert.equal(row.rows[0]?.status, "cancelled");
 });
@@ -494,7 +490,7 @@ test("500 finished orders do not make the sweep read every charge", async (t) =>
     );
   }
   const before = harness.dbRequests.length;
-  await modules.vendorOrders.sweepVendorOrders(new Date("2026-12-30T12:00:00.000Z"));
+  await modules.vendorOrders.sweepVendorOrders(new Date());
   const reads = harness.dbRequests.slice(before).filter((item) => item.startsWith("GET /rest/v1/vendor_charges"));
   assert.ok(reads.length <= 5, reads.join("\n"));
 });
@@ -539,5 +535,307 @@ test("a paid webhook replayed after a refund leaves the fee ledger unchanged", a
   await order.modules.cartPayments.recordStallCartCheckout(session, "acct_test");
   const after = await order.harness.db.query("select percent_cents, flat_cents, service_fee_cents, voided from public.platform_fees where vendor_charge_id = $1", [order.chargeId]);
   assert.deepEqual(after.rows, before.rows);
+});
+
+test("two Pay clicks at once both return the same open session", async (t) => {
+  const order = await unpaidCharge(t);
+  order.harness.delayStripe(20);
+  const [first, second] = await Promise.all([
+    order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true }),
+    order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true }),
+  ]);
+  assert.equal(first.status, "redirect");
+  assert.equal(second.status, "redirect");
+  assert.equal(first.url, second.url);
+  assert.equal(order.harness.stripe.sessions.size, 1);
+  const session = [...order.harness.stripe.sessions.values()][0]!;
+  assert.equal(session.status, "open");
+  assert.equal(first.url, session.url);
+});
+
+test("a failed link write then Pay again returns an open session", async (t) => {
+  const order = await unpaidCharge(t);
+  order.harness.failWrite("vendor_charges");
+  const failed = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(failed.status, "error");
+  const again = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(again.status, "redirect");
+  const session = [...order.harness.stripe.sessions.values()].find((row) => row.url === again.url);
+  assert.equal(session?.status, "open");
+});
+
+test("a lost create response then Pay again still uses one session", async (t) => {
+  const order = await unpaidCharge(t);
+  order.harness.loseNextCreate();
+  const failed = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(failed.status, "error");
+  const again = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(again.status, "redirect");
+  assert.equal(order.harness.stripe.sessions.size, 1);
+  const session = [...order.harness.stripe.sessions.values()][0]!;
+  assert.equal(session.status, "open");
+  assert.equal(again.url, session.url);
+});
+
+test("a sweep between begin and link on a 3-hour-old order still lets Pay succeed", async (t) => {
+  const order = await unpaidCharge(t);
+  await order.harness.db.query(
+    "update public.vendor_charges set created_at = $2 where id = $1",
+    [order.chargeId, new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()],
+  );
+  order.harness.delayStripe(80);
+  const paying = order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  for (let step = 0; step < 40; step += 1) {
+    const row = await order.harness.db.query<{ checkout_expires_at: string | null; stripe_checkout_session_id: string | null }>(
+      "select checkout_expires_at, stripe_checkout_session_id from public.vendor_charges where id = $1",
+      [order.chargeId],
+    );
+    if (row.rows[0]?.checkout_expires_at && !row.rows[0]?.stripe_checkout_session_id) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  const paid = await paying;
+  assert.equal(paid.status, "redirect");
+  const session = [...order.harness.stripe.sessions.values()][0];
+  assert.equal(session?.status, "open");
+  assert.equal(paid.url, session?.url);
+});
+
+test("a refund saved before the email is claimed is sent once by the next sweep", async (t) => {
+  const order = await paidOrder(t);
+  order.harness.failMail();
+  await order.modules.vendorOrders.cancelPurchaseOrder({ purchaseId: order.purchaseId, chargeId: order.chargeId });
+  assert.equal((await chargeRow(order)).status, "refunded");
+  assert.equal(order.harness.mail.filter((item) => item.kind === "cancelled" || item.kind === "refunded" || item.kind === "declined").length, 0);
+  order.harness.advance(11 * 60 * 1000);
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  assert.equal(order.harness.mail.filter((item) => item.kind === "cancelled" || item.kind === "refunded" || item.kind === "declined").length, 1);
+});
+
+test("a paid email that fails once is sent by the next sweep, once per recipient", async (t) => {
+  const order = await unpaidCharge(t);
+  const started = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(started.status, "redirect");
+  const session = [...order.harness.stripe.sessions.values()][0]!;
+  order.harness.failMail();
+  const paid = order.harness.stripe.pay(session.id, 107);
+  await order.modules.cartPayments.recordStallCartCheckout(paid, "acct_test");
+  assert.equal(order.harness.mail.filter((item) => item.kind === "paid").length, 0);
+  order.harness.advance(11 * 60 * 1000);
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  assert.equal(order.harness.mail.filter((item) => item.kind === "paid").length, 1);
+});
+
+test("a vendor decline whose refund fails is retried after 24 hours and settles", async (t) => {
+  const order = await paidOrder(t);
+  order.harness.setRefundStatus("failed");
+  const declined = await order.modules.vendorOrders.declineVendorOrder({
+    vendorId: order.catalog.vendor,
+    chargeId: order.chargeId,
+    userId: order.catalog.seller,
+  });
+  assert.equal(declined.error, null);
+  const waiting = await order.harness.db.query<{ status: string; declined_at: string | null }>(
+    "select status, declined_at from public.vendor_charges where id = $1",
+    [order.chargeId],
+  );
+  assert.equal(waiting.rows[0]?.status, "paid");
+  assert.ok(waiting.rows[0]?.declined_at);
+  order.harness.setRefundStatus("succeeded");
+  order.harness.advance(24 * 60 * 60 * 1000);
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  assert.equal((await chargeRow(order)).status, "refunded");
+});
+
+test("two different refund failures send two alerts, and success clears the failure mark", async (t) => {
+  const order = await paidOrder(t);
+  await order.modules.vendorOrders.cancelPurchaseOrder({ purchaseId: order.purchaseId, chargeId: order.chargeId });
+  const refunds = order.harness.stripe.refunds.get(order.intentId) ?? [];
+  refunds[0]!.status = "failed";
+  await order.modules.vendorOrders.reconcileVendorOrder(order.chargeId);
+  assert.equal(order.harness.alerts.length, 1);
+  order.harness.setRefundStatus("failed");
+  await order.modules.vendorOrders.cancelPurchaseOrder({ purchaseId: order.purchaseId, chargeId: order.chargeId });
+  const later = order.harness.stripe.refunds.get(order.intentId) ?? [];
+  for (const refund of later) {
+    if (refund.status !== "failed") refund.status = "failed";
+  }
+  await order.modules.vendorOrders.reconcileVendorOrder(order.chargeId);
+  assert.equal(order.harness.alerts.length, 2);
+  const newest = later[later.length - 1];
+  if (newest) newest.status = "succeeded";
+  await order.modules.vendorOrders.reconcileVendorOrder(order.chargeId);
+  const mark = await order.harness.db.query<{ refund_failed_at: string | null; status: string }>(
+    "select refund_failed_at, status from public.vendor_charges where id = $1",
+    [order.chargeId],
+  );
+  assert.equal(mark.rows[0]?.status, "refunded");
+  assert.equal(mark.rows[0]?.refund_failed_at, null);
+});
+
+test("a seller change does not expire a session another request already linked", async (t) => {
+  const order = await unpaidCharge(t);
+  order.harness.delayStripe(40);
+  const paying = order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  for (let step = 0; step < 40; step += 1) {
+    if (order.harness.stripe.sessions.size > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await order.harness.db.query("update public.vendor_stripe_accounts set owner_user_id = $2 where vendor_id = $1", [order.catalog.vendor, randomUUID()]);
+  const result = await paying;
+  const linked = await order.harness.db.query<{ stripe_checkout_session_id: string | null }>(
+    "select stripe_checkout_session_id from public.vendor_charges where id = $1",
+    [order.chargeId],
+  );
+  if (linked.rows[0]?.stripe_checkout_session_id) {
+    const session = order.harness.stripe.sessions.get(linked.rows[0].stripe_checkout_session_id);
+    assert.equal(session?.status, "open");
+  } else {
+    assert.equal(result.status, "error");
+  }
+});
+
+test("a changed Stripe request starts a new attempt", async (t) => {
+  const order = await unpaidCharge(t);
+  order.harness.loseNextCreate();
+  const failed = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(failed.status, "error");
+  await order.harness.db.query("update public.orders set buyer_email = 'other@example.test' where vendor_charge_id = $1", [order.chargeId]);
+  const again = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(again.status, "redirect");
+  const attempt = await order.harness.db.query<{ payment_attempt: number }>("select payment_attempt from public.vendor_charges where id = $1", [order.chargeId]);
+  assert.equal(attempt.rows[0]?.payment_attempt, 2);
+  const session = [...order.harness.stripe.sessions.values()].find((row) => row.url === again.url);
+  assert.equal(session?.status, "open");
+});
+
+test("a checkout settings read failure returns a plain message", async (t) => {
+  const order = await unpaidCharge(t);
+  order.harness.failNext("checkout_settings");
+  const result = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(result.url, null);
+  assert.ok(result.error);
+});
+
+test("a capability failure returns a plain message", async (t) => {
+  const order = await unpaidCharge(t);
+  (order.harness as typeof order.harness & { cardsOff?: boolean }).cardsOff = true;
+  const result = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(result.status, "error");
+  assert.equal(result.error, "This vendor cannot take a card yet.");
+});
+
+test("a repeat submit returns the same order after a price change", async (t) => {
+  const order = await unpaidCharge(t);
+  const attemptId = randomUUID();
+  const payload = {
+    attemptId,
+    pickupName: "Sam",
+    email: "guest@example.test",
+    groups: [{
+      vendorSlug: "kind-bakery",
+      marketSlug: "st-lawrence-market",
+      date: clockDate(0),
+      kind: "pickup",
+      note: null,
+      lines: [{ menuItemId: order.catalog.item, quantity: 1, priceCents: 800 }],
+    }],
+  };
+  const first = await order.modules.webCart.startWebCart({ payload, buyerId: null });
+  assert.ok(first.purchaseId);
+  await order.harness.db.query("update public.published_menus set price_cents = 900 where id = $1", [order.catalog.item]);
+  const second = await order.modules.webCart.startWebCart({
+    payload: { ...payload, groups: [{ ...payload.groups[0]!, lines: [{ menuItemId: order.catalog.item, quantity: 1, priceCents: 900 }] }] },
+    buyerId: null,
+  });
+  assert.equal(second.purchaseId, first.purchaseId);
+  assert.equal(second.error, null);
+});
+
+test("one failed recipient does not resend the recipient who already got the mail", async (t) => {
+  const order = await unpaidCharge(t);
+  const started = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(started.status, "redirect");
+  const session = [...order.harness.stripe.sessions.values()][0]!;
+  (order.harness as typeof order.harness & { failRecipient?: string | null }).failRecipient = "stall@example.test";
+  await order.modules.cartPayments.recordStallCartCheckout(order.harness.stripe.pay(session.id, 107), "acct_test");
+  (order.harness as typeof order.harness & { failRecipient?: string | null }).failRecipient = null;
+  order.harness.advance(11 * 60 * 1000);
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  const paid = order.harness.mail.filter((item) => item.kind === "paid");
+  assert.equal(paid.length, 1);
+});
+
+test("a late payment on a cancelled order sends no paid email", async (t) => {
+  const order = await unpaidCharge(t);
+  const started = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(started.status, "redirect");
+  await order.harness.db.query("update public.vendor_charges set status = 'cancelled' where id = $1", [order.chargeId]);
+  await order.harness.db.query("update public.orders set status = 'cancelled' where vendor_charge_id = $1", [order.chargeId]);
+  const session = [...order.harness.stripe.sessions.values()][0]!;
+  await order.modules.cartPayments.recordStallCartCheckout(order.harness.stripe.pay(session.id, 107), "acct_test");
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  assert.equal(order.harness.mail.filter((item) => item.kind === "paid").length, 0);
+});
+
+test("an item refund failure alerts and is not retried", async (t) => {
+  const order = await paidOrder(t, [
+    { name: "Jam", cents: 500 },
+    { name: "Sourdough", cents: 800 },
+  ]);
+  await confirm(order);
+  const lines = await lineIds(order);
+  const jam = lines.find((line) => line.item_name === "Jam")!;
+  order.harness.setRefundStatus("failed");
+  await order.modules.vendorOrders.refundVendorOrder({
+    vendorId: order.catalog.vendor, chargeId: order.chargeId, userId: order.catalog.seller, orderId: jam.id, cause: "vendor",
+  });
+  assert.equal(order.harness.alerts.length, 1);
+  const retry = await order.harness.db.query<{ refund_retry_at: string | null }>(
+    "select refund_retry_at from public.vendor_charges where id = $1",
+    [order.chargeId],
+  );
+  assert.equal(retry.rows[0]?.refund_retry_at, null);
+  const creates = order.harness.stripe.calls.filter((call) => call === "refunds.create").length;
+  order.harness.advance(24 * 60 * 60 * 1000);
+  await order.modules.vendorOrders.sweepVendorOrders(new Date());
+  assert.equal(order.harness.stripe.calls.filter((call) => call === "refunds.create").length, creates);
+});
+
+test("mixed vendor and shopper refunds match to the cent", async (t) => {
+  const order = await paidOrder(t, [
+    { name: "Jam", cents: 500 },
+    { name: "Sourdough", cents: 800 },
+  ]);
+  await confirm(order);
+  const lines = await lineIds(order);
+  const jam = lines.find((line) => line.item_name === "Jam")!;
+  const bread = lines.find((line) => line.item_name === "Sourdough")!;
+  await order.modules.vendorOrders.refundVendorOrder({
+    vendorId: order.catalog.vendor, chargeId: order.chargeId, userId: order.catalog.seller, orderId: jam.id, cause: "vendor",
+  });
+  await order.modules.vendorOrders.refundVendorOrder({
+    vendorId: order.catalog.vendor, chargeId: order.chargeId, userId: order.catalog.seller, orderId: bread.id, cause: "shopper",
+  });
+  const refunds = order.harness.stripe.refunds.get(order.intentId) ?? [];
+  const stripeTotal = refunds.filter((refund) => refund.status === "succeeded").reduce((sum, refund) => sum + refund.amount, 0);
+  const ledger = await order.harness.db.query<{ refunded: number; fee: number }>(
+    "select coalesce(sum(refunded_cents), 0)::int as refunded, (select service_fee_refunded_cents from public.vendor_charges where id = $1) as fee from public.orders where vendor_charge_id = $1",
+    [order.chargeId],
+  );
+  assert.equal(stripeTotal, Number(ledger.rows[0]?.refunded) + Number(ledger.rows[0]?.fee));
+  assert.equal(stripeTotal, 1350);
+});
+
+test("a paused item conflict names the market", async (t) => {
+  const order = await unpaidCharge(t);
+  await order.harness.db.query("update public.checkout_settings set mode = 'off' where id = true");
+  const result = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(result.status, "closed");
+  await order.harness.db.query("update public.checkout_settings set mode = 'open' where id = true");
+  await order.harness.db.query("update public.published_menus set can_buy = false where id = $1", [order.catalog.item]);
+  const changed = await order.modules.webCart.payWebCharge({ purchaseId: order.purchaseId, chargeId: order.chargeId, buyerId: null, access: true });
+  assert.equal(changed.status, "changed");
+  assert.equal(changed.conflicts?.[0]?.marketSlug, "st-lawrence-market");
 });
 

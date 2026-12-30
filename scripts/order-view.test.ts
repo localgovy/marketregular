@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { orderGroups } from "../src/lib/order-view.ts";
+import { after, test } from "node:test";
+import { canReportNoShow, orderGroups } from "../src/lib/order-view.ts";
+import { clockDate, clockInstant, restoreTestClock, startTestClock } from "./helpers/test-clock.ts";
+
+startTestClock();
+after(() => restoreTestClock());
 
 function charge(partial: Record<string, unknown>) {
   return {
@@ -8,9 +12,9 @@ function charge(partial: Record<string, unknown>) {
     vendor_id: "v",
     market_id: "m",
     pickup_group_id: "g",
-    pickup_on: "2026-12-30",
-    pickup_starts_at: "2026-12-30T14:00:00.000Z",
-    pickup_ends_at: "2026-12-30T22:00:00.000Z",
+    pickup_on: clockDate(0),
+    pickup_starts_at: clockInstant(clockDate(0), "09:00"),
+    pickup_ends_at: clockInstant(clockDate(0), "19:00"),
     fulfillment: "pickup",
     status: "paid",
     subtotal_cents: 800,
@@ -39,4 +43,15 @@ test("order groups keep each charge and its own lines", () => {
   assert.equal(orderGroups({ charges: [charge({ status: "pending" })], orders: [] })[0]?.charges[0]?.status, "pending");
   assert.equal(orderGroups({ charges: [charge({ status: "refunded" })], orders: [] })[0]?.charges[0]?.status, "refunded");
   assert.equal(orderGroups({ charges: [charge({ status: "expired" })], orders: [] })[0]?.charges[0]?.status, "expired");
+});
+
+test("no-show is only offered for an open paid or reserved order inside pickup", () => {
+  const window = { startsAt: "2027-01-06T14:00:00.000Z", endsAt: "2027-01-07T00:00:00.000Z", now: Date.parse("2027-01-06T16:00:00.000Z") };
+  assert.equal(canReportNoShow({ ...window, status: "paid" }), true);
+  assert.equal(canReportNoShow({ ...window, status: "partially_refunded" }), true);
+  assert.equal(canReportNoShow({ ...window, status: "reserved" }), true);
+  for (const status of ["pending", "expired", "refunded", "cancelled", "refund_pending"]) {
+    assert.equal(canReportNoShow({ ...window, status }), false);
+  }
+  assert.equal(canReportNoShow({ ...window, status: "paid", now: Date.parse("2027-01-06T13:00:00.000Z") }), false);
 });

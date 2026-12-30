@@ -1,3 +1,6 @@
+import { formatPrice } from "@/lib/format";
+import type { CartConflict } from "@/lib/cart";
+
 export type OrderChargeView = {
   id: string;
   status: string;
@@ -20,6 +23,18 @@ export type OrderGroupView = {
   fulfillment: string;
   charges: OrderChargeView[];
 };
+
+export function canReportNoShow(input: {
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  now: number;
+}) {
+  if (!["paid", "partially_refunded", "reserved"].includes(input.status)) return false;
+  const starts = Date.parse(input.startsAt);
+  const ends = Date.parse(input.endsAt);
+  return Number.isFinite(starts) && Number.isFinite(ends) && input.now >= starts && input.now <= ends;
+}
 
 export function orderGroups(loaded: {
   charges: Array<Record<string, unknown>>;
@@ -52,4 +67,16 @@ export function orderGroups(loaded: {
     map.set(key, group);
   }
   return [...map.values()];
+}
+
+export function orderConflictLines(conflicts: CartConflict[]) {
+  return conflicts.map((conflict) => {
+    if (conflict.reason === "price" && conflict.priceCents != null) {
+      return `${conflict.name}: Use the new price, ${formatPrice(conflict.priceCents)}`;
+    }
+    if (conflict.reason === "date") return `${conflict.name}: Choose a new date`;
+    if (conflict.reason === "paused") return `${conflict.name}: Online orders are paused`;
+    if (conflict.reason === "phone") return `${conflict.name}: This vendor needs a public phone number`;
+    return `${conflict.name}: No longer available`;
+  });
 }

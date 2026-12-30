@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { clockDate, clockInstant, restoreTestClock, todayPickup, startTestClock } from "./helpers/test-clock.ts";
 
 const FILES = [
   "supabase/migrations/20261230010000_web_cart_checkout.sql",
@@ -18,8 +19,12 @@ async function apply(db: PGlite) {
 }
 
 async function database(t: TestContext) {
+  startTestClock();
   const db = new PGlite();
-  t.after(() => db.close());
+  t.after(async () => {
+    await db.close();
+    restoreTestClock();
+  });
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -139,10 +144,7 @@ function groupJson(vendor: string, seller: string, market: string, item: string,
     seller_user_id: seller,
     market_id: market,
     market_name: "Fixture market",
-    pickup_on: "2026-12-30",
-    pickup_starts_at: "2026-12-30T14:00:00.000Z",
-    pickup_ends_at: "2026-12-30T22:00:00.000Z",
-    order_by: "2026-12-30T21:00:00.000Z",
+    ...todayPickup(),
     pickup_code: "AB12CD",
     pickup_group_id: randomUUID(),
     fulfillment: "pickup",
@@ -295,11 +297,11 @@ test("confirm checks the current owner, every seller, 24 hours and pickup close"
   const purchase = await db.query(
     "insert into public.purchases (guest_email, source) values ('guest@example.test', 'web') returning id",
   );
-  const paidAt = "2026-12-29T16:00:00.000Z";
+  const paidAt = clockInstant(clockDate(-1), "11:00");
   const charge = await db.query(
     `insert into public.vendor_charges (purchase_id, vendor_id, status, subtotal_cents, paid_at, pickup_ends_at)
-     values ($1, $2, 'paid', 800, $3, '2026-12-30T22:00:00.000Z') returning id`,
-    [purchase.rows[0]?.id, vendor, paidAt],
+     values ($1, $2, 'paid', 800, $3, $4) returning id`,
+    [purchase.rows[0]?.id, vendor, paidAt, clockInstant(clockDate(0), "17:00")],
   );
   const chargeId = charge.rows[0]?.id;
   await db.query(
@@ -309,40 +311,40 @@ test("confirm checks the current owner, every seller, 24 hours and pickup close"
 
   const stranger = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, nextOwner, "2026-12-29T17:00:00.000Z"],
+    [chargeId, vendor, nextOwner, clockInstant(clockDate(-1), "12:00")],
   );
   assert.equal(stranger.rows[0]?.confirm_cart_charge, "not_yours");
 
   await db.query("update public.vendors set claimed_by = $1 where id = $2", [nextOwner, vendor]);
   const previous = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, owner, "2026-12-29T17:00:00.000Z"],
+    [chargeId, vendor, owner, clockInstant(clockDate(-1), "12:00")],
   );
   assert.equal(previous.rows[0]?.confirm_cart_charge, "not_yours");
   await db.query("update public.vendors set claimed_by = $1 where id = $2", [owner, vendor]);
 
   const expired = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, owner, "2026-12-30T16:00:00.000Z"],
+    [chargeId, vendor, owner, clockInstant(clockDate(0), "11:00")],
   );
   assert.equal(expired.rows[0]?.confirm_cart_charge, "expired");
 
-  await db.query("update public.vendor_charges set pickup_ends_at = '2026-12-29T18:00:00.000Z' where id = $1", [chargeId]);
+  await db.query("update public.vendor_charges set pickup_ends_at = $2 where id = $1", [chargeId, clockInstant(clockDate(-1), "13:00")]);
   const closed = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, owner, "2026-12-29T18:00:00.000Z"],
+    [chargeId, vendor, owner, clockInstant(clockDate(-1), "13:00")],
   );
   assert.equal(closed.rows[0]?.confirm_cart_charge, "closed");
 
-  await db.query("update public.vendor_charges set pickup_ends_at = '2026-12-30T22:00:00.000Z' where id = $1", [chargeId]);
+  await db.query("update public.vendor_charges set pickup_ends_at = $2 where id = $1", [chargeId, clockInstant(clockDate(0), "17:00")]);
   const ok = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, owner, "2026-12-29T17:00:00.000Z"],
+    [chargeId, vendor, owner, clockInstant(clockDate(-1), "12:00")],
   );
   assert.equal(ok.rows[0]?.confirm_cart_charge, "confirmed");
   const again = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, owner, "2026-12-29T18:00:00.000Z"],
+    [chargeId, vendor, owner, clockInstant(clockDate(-1), "13:00")],
   );
   assert.equal(again.rows[0]?.confirm_cart_charge, "already");
   const ready = await db.query("select ready_at from public.vendor_charges where id = $1", [chargeId]);
@@ -396,8 +398,8 @@ test("shopper cancel and vendor confirm cannot both win", async (t) => {
   );
   const charge = await db.query(
     `insert into public.vendor_charges (purchase_id, vendor_id, status, subtotal_cents, paid_at, pickup_ends_at)
-     values ($1, $2, 'paid', 800, '2026-12-29T16:00:00.000Z', '2026-12-30T22:00:00.000Z') returning id`,
-    [purchase.rows[0]?.id, vendor],
+     values ($1, $2, 'paid', 800, $3, $4) returning id`,
+    [purchase.rows[0]?.id, vendor, clockInstant(clockDate(-1), "11:00"), clockInstant(clockDate(0), "17:00")],
   );
   const chargeId = charge.rows[0]?.id;
   await db.query(
@@ -411,7 +413,7 @@ test("shopper cancel and vendor confirm cannot both win", async (t) => {
   assert.ok(claimed.rows[0]?.claim_cart_refund);
   const confirm = await db.query<{ confirm_cart_charge: string }>(
     "select public.confirm_cart_charge($1, $2, $3, $4) as confirm_cart_charge",
-    [chargeId, vendor, owner, "2026-12-29T17:00:00.000Z"],
+    [chargeId, vendor, owner, clockInstant(clockDate(-1), "12:00")],
   );
   assert.equal(confirm.rows[0]?.confirm_cart_charge, "not_open");
 });

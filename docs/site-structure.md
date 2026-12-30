@@ -504,7 +504,7 @@ The market, products and vendor pages share one cart. Checkout stays off until `
 
 `resolveOffers` is the only availability answer. Buy controls use `BuyAction`. Cart orders confirm, refund and hand over on `vendor_charges`. Refund cents are recalculated from Stripe's full refund list. A finished refund stays finished: later checks do not reopen it or send another email. `claim_cart_refund_mail` sends one letter for each higher refunded total. Guest links use `/orders/{id}/open?t=` and an HMAC cookie.
 
-`supabase/migrations/20261230060000_cart_order_fixes.sql` adds `refund_actor`, `refund_mailed_cents`, `refund_failed_at` and `dispute_lost_cents`, plus `expire_cart_charge`, `abandon_cart_payment`, `cancel_cart_reservation` and `claim_cart_refund_mail`. The hourly sweep reads five small pages: pending, refund pending, fee pending, unconfirmed, and pickup reminders after 5 PM Toronto.
+`supabase/migrations/20261230060000_cart_order_fixes.sql` adds `refund_actor`, `refund_mailed_cents`, `refund_failed_at` and `dispute_lost_cents`, plus `expire_cart_charge`, `abandon_cart_payment`, `cancel_cart_reservation` and `claim_cart_refund_mail`. `supabase/migrations/20261230070000_cart_mail_outbox.sql` queues each cart email in `cart_mail_jobs` in the same transaction as the charge change. The hourly sweep sends unfinished jobs, retries a failed whole-order refund once a day, and reads pending, refund pending, fee pending, unconfirmed, and pickup reminders after 5 PM Toronto. Pay retrieves the Checkout Session after create and never expires a session another request already linked.
 
 ### App checkout (closed)
 

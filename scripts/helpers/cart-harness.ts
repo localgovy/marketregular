@@ -1,10 +1,11 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
+import { mock } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import { restoreTestClock, startTestClock } from "./test-clock.ts";
 
 const FILES = [
   "supabase/migrations/20261230010000_web_cart_checkout.sql",
@@ -13,6 +14,7 @@ const FILES = [
   "supabase/migrations/20261230040000_list_market_products.sql",
   "supabase/migrations/20261230050000_checkout_mail_limits.sql",
   "supabase/migrations/20261230060000_cart_order_fixes.sql",
+  "supabase/migrations/20261230070000_cart_mail_outbox.sql",
 ];
 
 const TABLES = new Set([
@@ -28,6 +30,7 @@ const TABLES = new Set([
   "published_menus",
   "published_vendors",
   "purchases",
+  "cart_mail_jobs",
   "vendor_charges",
   "vendor_fee_overrides",
   "vendor_menus",
@@ -40,8 +43,12 @@ const RPCS = new Set([
   "apply_cart_refund",
   "begin_cart_payment",
   "cancel_cart_reservation",
+  "claim_cart_mail",
   "claim_cart_refund",
   "claim_cart_refund_mail",
+  "finish_cart_mail",
+  "record_cart_mail_delivery",
+  "record_cart_refund_failure",
   "confirm_cart_charge",
   "create_web_purchase",
   "expire_cart_charge",
@@ -62,13 +69,17 @@ export type CartHarness = {
   db: PGlite;
   client: SupabaseClient;
   stripe: StripeFake;
-  mail: Array<{ kind: string; chargeHint: string; refundCents: number | null }>;
-  alerts: Array<{ id: string; vendorId: string }>;
+  mail: Array<{ kind: string; chargeHint: string; refundCents: number | null; recipient: string | null; idempotencyKey: string | null }>;
+  alerts: Array<{ id: string; vendorId: string; refundId: string | null }>;
   stripeCalls: string[];
   dbRequests: string[];
   waveCount: number;
   failNext: (target: string, times?: number) => void;
+  failWrite: (table: string, times?: number) => void;
   failStripe: (method: string, times?: number) => void;
+  failMail: (times?: number) => void;
+  loseNextCreate: () => void;
+  delayStripe: (ms: number) => void;
   setRefundStatus: (status: string) => void;
   advance: (ms: number) => void;
   now: () => Date;
@@ -316,6 +327,8 @@ async function applySchema(db: PGlite) {
       stripe_checkout_session_id text,
       stripe_payment_intent_id text,
       paid_at timestamptz,
+      confirm_after timestamptz,
+      confirm_reminded_at timestamptz,
       created_at timestamptz not null default now(),
       constraint vendor_charges_status_check
         check (status in ('pending', 'paid', 'expired', 'reserved', 'refunded', 'partially_refunded', 'cancelled'))
@@ -348,6 +361,8 @@ async function applySchema(db: PGlite) {
       disputed_at timestamptz,
       ready_at timestamptz,
       picked_up_at timestamptz,
+      confirm_after timestamptz,
+      confirm_reminded_at timestamptz,
       pickup_starts_at timestamptz,
       pickup_ends_at timestamptz,
       refund_cause text,
@@ -394,7 +409,8 @@ class StripeFake {
   refundStatus = "succeeded";
   fail = new Map<string, number>();
   calls: string[] = [];
-  clock = Date.now();
+  loseCreate = 0;
+  delayMs = 0;
 
   takeFail(method: string) {
     const left = this.fail.get(method) ?? 0;
@@ -403,13 +419,20 @@ class StripeFake {
     return true;
   }
 
+  async pause() {
+    if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+  }
+
   remember(key: string | undefined, params: unknown, make: () => unknown) {
     if (!key) return make();
     const prior = this.keys.get(key);
     if (prior) {
-      assert.deepEqual(params, prior.params, "Stripe replay must use the same request parameters");
-      const saved = prior.result as { id?: string };
-      if (saved.id && this.sessions.has(saved.id)) return structuredClone(this.sessions.get(saved.id));
+      if (JSON.stringify(params) !== JSON.stringify(prior.params)) {
+        throw Object.assign(new Error("Keys for idempotent requests can only be used with the same parameters they were first used with."), {
+          type: "idempotency_error",
+          code: "idempotency_key_in_use",
+        });
+      }
       return structuredClone(prior.result);
     }
     const result = make();
@@ -422,8 +445,9 @@ class StripeFake {
       sessions: {
         create: async (params: Stripe.Checkout.SessionCreateParams, options: Stripe.RequestOptions) => {
           this.calls.push("checkout.sessions.create");
+          await this.pause();
           if (this.takeFail("checkout.sessions.create")) throw new Error("stripe create failed");
-          return this.remember(options.idempotencyKey, { params, account: options.stripeAccount }, () => {
+          const created = this.remember(options.idempotencyKey, { params, account: options.stripeAccount }, () => {
             const id = `cs_test_${this.sessions.size + 1}`;
             const total = (params.line_items ?? []).reduce(
               (sum, item) => sum + (item.quantity ?? 0) * (item.price_data?.unit_amount ?? 0),
@@ -445,9 +469,15 @@ class StripeFake {
             this.sessions.set(id, session);
             return session;
           });
+          if (this.loseCreate > 0) {
+            this.loseCreate -= 1;
+            throw new Error("stripe create response lost");
+          }
+          return created;
         },
         retrieve: async (id: string) => {
           this.calls.push("checkout.sessions.retrieve");
+          await this.pause();
           if (this.takeFail("checkout.sessions.retrieve")) throw new Error("stripe retrieve failed");
           const session = this.sessions.get(id);
           if (!session) throw new Error(`Unknown session ${id}`);
@@ -455,6 +485,7 @@ class StripeFake {
         },
         expire: async (id: string) => {
           this.calls.push("checkout.sessions.expire");
+          await this.pause();
           if (this.takeFail("checkout.sessions.expire")) throw new Error("stripe expire failed");
           const session = this.sessions.get(id);
           if (!session) throw new Error(`Unknown session ${id}`);
@@ -484,7 +515,7 @@ class StripeFake {
             payment_intent: id,
             amount: session.amount_total,
             currency: "cad",
-            created: Math.floor(this.clock / 1000),
+            created: Math.floor(Date.now() / 1000),
             application_fee: feeId,
             amount_refunded: (this.refunds.get(id) ?? []).reduce((sum, refund) => sum + (refund.status === "succeeded" ? refund.amount : 0), 0),
           },
@@ -503,6 +534,7 @@ class StripeFake {
       },
       create: async (params: Stripe.RefundCreateParams, options: Stripe.RequestOptions) => {
         this.calls.push("refunds.create");
+        await this.pause();
         if (this.takeFail("refunds.create")) throw new Error("stripe refund failed");
         return this.remember(options.idempotencyKey, { params, account: options.stripeAccount }, () => {
           const intent = String(params.payment_intent);
@@ -518,7 +550,7 @@ class StripeFake {
             amount,
             status: this.refundStatus,
             metadata: params.metadata ?? {},
-            created: Math.floor(this.clock / 1000),
+            created: Math.floor(Date.now() / 1000),
             payment_intent: intent,
           } as unknown as Stripe.Refund;
           this.refunds.set(intent, [...existing, refund]);
@@ -564,6 +596,26 @@ class StripeFake {
 
 let waveOpen = 0;
 let waveTimer: ReturnType<typeof setTimeout> | null = null;
+let harnessHooks: { deregister: () => void } | null = null;
+
+function hookHarnessImports() {
+  if (harnessHooks) return;
+  const harnessUrl = import.meta.url;
+  harnessHooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (
+        specifier === "@/lib/supabase/admin" ||
+        specifier === "@/lib/stripe" ||
+        specifier === "@/lib/order-mail" ||
+        specifier === "@/lib/ops-mail" ||
+        specifier === "@/lib/stall-payments"
+      ) {
+        return { url: harnessUrl, shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+}
 
 async function handle(harness: CartHarness, input: RequestInfo | URL, init?: RequestInit) {
   if (waveOpen === 0) harness.waveCount += 1;
@@ -575,11 +627,12 @@ async function handle(harness: CartHarness, input: RequestInfo | URL, init?: Req
     waveOpen -= 1;
     waveTimer = setTimeout(() => {
       if (waveOpen === 0) waveTimer = null;
-    }, 0);
+    }, 20);
   }
 }
 
 async function handleRequest(harness: CartHarness, input: RequestInfo | URL, init?: RequestInit) {
+  await new Promise((resolve) => setTimeout(resolve, 15));
   const url = new URL(String(input));
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
@@ -609,6 +662,7 @@ async function handleRequest(harness: CartHarness, input: RequestInfo | URL, ini
     const args = keys.map((key, index) => `${ident(key)} => $${index + 1}`).join(", ");
     const values = keys.map((key) => {
       const value = body[key];
+      if (Array.isArray(value)) return value;
       return value !== null && typeof value === "object" ? JSON.stringify(value) : value;
     });
     try {
@@ -697,6 +751,9 @@ async function handleRequest(harness: CartHarness, input: RequestInfo | URL, ini
 }
 
 export async function openHarness(): Promise<CartHarness> {
+  // Test helper, not a React hook.
+  startTestClock();
+  hookHarnessImports();
   process.env.ORDER_LINK_KEY = "k".repeat(32);
   process.env.STRIPE_SECRET_KEY = "sk_test_harness";
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_harness";
@@ -704,6 +761,7 @@ export async function openHarness(): Promise<CartHarness> {
   const db = new PGlite();
   await applySchema(db);
   const stripe = new StripeFake();
+  let mailFails = 0;
   const harness: CartHarness = {
     db,
     stripe,
@@ -718,22 +776,44 @@ export async function openHarness(): Promise<CartHarness> {
       bag.fails ??= [];
       bag.fails.push({ target, times });
     },
+    failWrite(table, times = 1) {
+      harness.failNext(`PATCH ${table}`, times);
+    },
     failStripe(method, times = 1) {
       stripe.fail.set(method, times);
+    },
+    failMail(times = 1) {
+      mailFails += times;
+    },
+    loseNextCreate() {
+      stripe.loseCreate += 1;
+    },
+    delayStripe(ms) {
+      stripe.delayMs = ms;
     },
     setRefundStatus(status) {
       stripe.refundStatus = status;
     },
     advance(ms) {
-      stripe.clock += ms;
+      mockTick(ms);
     },
     now() {
-      return new Date(stripe.clock);
+      return new Date();
     },
     async close() {
       if (current === harness) current = null;
+      if (!current && harnessHooks) {
+        harnessHooks.deregister();
+        harnessHooks = null;
+      }
       await db.close();
+      restoreTestClock();
     },
+  };
+  (harness as CartHarness & { takeMailFail: () => boolean }).takeMailFail = () => {
+    if (mailFails < 1) return false;
+    mailFails -= 1;
+    return true;
   };
   harness.client = createClient("https://cart-harness.invalid", "synthetic-only", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -768,55 +848,107 @@ export function stripeCheckoutRedirect(url: string) {
 }
 
 export async function refreshStallCapabilities() {
+  if (current && (current as CartHarness & { cardsOff?: boolean }).cardsOff) {
+    return { cardPaymentsActive: false, payoutsActive: false };
+  }
   return { cardPaymentsActive: true, payoutsActive: true };
 }
 
-export async function sendOrderMail(input: { kind: string; refundCents?: number | null; order: { id: string } }) {
-  current?.mail.push({ kind: input.kind, chargeHint: input.order.id, refundCents: input.refundCents ?? null });
+function mockTick(ms: number) {
+  mock.timers.tick(ms);
 }
 
-export async function sendRefundFailedAlert(order: { id: string; vendor_id: string }) {
-  current?.alerts.push({ id: order.id, vendorId: order.vendor_id });
+export function orderLetter() {
+  return { subject: "Order", text: "Order", html: "<p>Order</p>" };
+}
+
+export async function deliverOrderMail(
+  to: string,
+  _letter: { subject: string; text: string; html: string },
+  idempotencyKey?: string,
+) {
+  const bag = current as (CartHarness & { takeMailFail?: () => boolean; failRecipient?: string | null; mailedJobs?: Set<string> }) | null;
+  if (bag?.failRecipient && bag.failRecipient === to) throw new Error("order mail failed");
+  if (bag?.takeMailFail?.()) throw new Error("order mail failed");
+  if (!to.includes("@")) return "invalid" as const;
+  const parts = (idempotencyKey ?? "").split("/");
+  let kind = "paid";
+  let refundCents: number | null = null;
+  let jobKey = idempotencyKey ?? to;
+  if (parts[2] === "refunded") {
+    refundCents = Number(parts[3]);
+    jobKey = `${parts[1]}:refunded:${parts[3]}`;
+    const charge = current
+      ? await current.db.query<{ refund_actor: string | null; confirmed_at: string | null }>(
+        "select refund_actor, confirmed_at from public.vendor_charges where id = $1",
+        [parts[1]],
+      )
+      : { rows: [] };
+    const actor = charge.rows[0]?.refund_actor;
+    kind = actor === "shopper" ? "cancelled" : actor === "vendor" && !charge.rows[0]?.confirmed_at ? "declined" : actor === "platform" ? "expired" : "refunded";
+  } else if (parts[1] && current) {
+    const job = await current.db.query<{ kind: string; actor: string | null }>(
+      "select kind, actor from public.cart_mail_jobs where id = $1",
+      [parts[1]],
+    );
+    const row = job.rows[0];
+    if (row?.kind === "refunded") {
+      kind = row.actor === "shopper" ? "cancelled" : row.actor === "vendor" ? "declined" : row.actor === "platform" ? "expired" : "refunded";
+    } else if (row?.kind) {
+      kind = row.kind;
+    }
+    jobKey = parts[1];
+  }
+  bag!.mailedJobs ??= new Set();
+  const stamp = `${jobKey}:${kind}:${refundCents ?? ""}`;
+  if (!bag!.mailedJobs.has(stamp)) {
+    bag!.mailedJobs.add(stamp);
+    current?.mail.push({
+      kind,
+      chargeHint: jobKey,
+      refundCents,
+      recipient: to,
+      idempotencyKey: idempotencyKey ?? null,
+    });
+  }
+  return "sent" as const;
+}
+
+export async function sendOrderMail(input: {
+  kind: string;
+  refundCents?: number | null;
+  order: { id: string; buyer_email?: string | null };
+  stallEmails?: string[];
+  idempotencyKey?: string | null;
+}) {
+  const bag = current as (CartHarness & { takeMailFail?: () => boolean }) | null;
+  if (bag?.takeMailFail?.()) throw new Error("order mail failed");
+  current?.mail.push({
+    kind: input.kind,
+    chargeHint: input.order.id,
+    refundCents: input.refundCents ?? null,
+    recipient: input.order.buyer_email ?? input.stallEmails?.[0] ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
+  });
+}
+
+export async function sendRefundFailedAlert(
+  order: { id: string; vendor_id: string },
+  refundId?: string,
+) {
+  current?.alerts.push({ id: order.id, vendorId: order.vendor_id, refundId: refundId ?? null });
+  return true;
 }
 
 export async function loadCartModules() {
   if (modules) return modules;
-  const harnessUrl = import.meta.url;
-  const parents = [
-    "/vendor-orders.ts",
-    "/app-cart-payments.ts",
-    "/web-cart.ts",
-    "/offers.ts",
-    "/checkout-mode.ts",
-    "/stall-checkout-binding.ts",
-  ];
-  const hooks = registerHooks({
-    resolve(specifier, context, nextResolve) {
-      const parent = context.parentURL ?? "";
-      const fromCart = parents.some((name) => parent.endsWith(name) || parent.includes(name));
-      if (!fromCart) return nextResolve(specifier, context);
-      if (
-        specifier === "@/lib/supabase/admin" ||
-        specifier === "@/lib/stripe" ||
-        specifier === "@/lib/order-mail" ||
-        specifier === "@/lib/ops-mail" ||
-        specifier === "@/lib/stall-payments"
-      ) {
-        return { url: harnessUrl, shortCircuit: true };
-      }
-      return nextResolve(specifier, context);
-    },
-  });
-  try {
-    modules = {
-      vendorOrders: await import("../../src/lib/vendor-orders.ts"),
-      cartPayments: await import("../../src/lib/app-cart-payments.ts"),
-      webCart: await import("../../src/lib/web-cart.ts"),
-      offers: await import("../../src/lib/offers.ts"),
-    };
-  } finally {
-    hooks.deregister();
-  }
+  hookHarnessImports();
+  modules = {
+    vendorOrders: await import("../../src/lib/vendor-orders.ts"),
+    cartPayments: await import("../../src/lib/app-cart-payments.ts"),
+    webCart: await import("../../src/lib/web-cart.ts"),
+    offers: await import("../../src/lib/offers.ts"),
+  };
   return modules;
 }
 

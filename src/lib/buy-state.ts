@@ -4,6 +4,7 @@ import { lineKey, type CartLine } from "@/lib/cart";
 export type BuyState =
   | { kind: "link" }
   | { kind: "missing" }
+  | { kind: "paused" }
   | { kind: "stepper"; line: CartLine }
   | { kind: "add"; optionIndex: number }
   | { kind: "choose" };
@@ -16,6 +17,9 @@ export function buyState(input: {
   marketSlug?: string;
 }): BuyState {
   if (input.mounted && input.offerState === "missing") return { kind: "missing" };
+  if (input.mounted && input.offerState === "ready" && input.offer && !input.offer.cart) {
+    return { kind: "paused" };
+  }
   if (!input.mounted || input.offerState === "loading" || input.offerState === "error" || !input.offer?.cart) {
     return { kind: "link" };
   }

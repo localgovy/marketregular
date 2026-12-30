@@ -271,20 +271,34 @@ ${body
   return { subject: sanitizeMailHeader(subject), text, html };
 }
 
-async function deliver(to: string, letter: { subject: string; text: string; html: string }) {
+export async function deliverOrderMail(
+  to: string,
+  letter: { subject: string; text: string; html: string },
+  idempotencyKey?: string,
+): Promise<"sent" | "invalid"> {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.RESEND_FROM?.trim();
-  if (!key || !from || !to.includes("@")) return;
+  if (!to.includes("@")) return "invalid";
+  if (!key || !from) throw new Error("order mail is not configured");
+  const resend = new Resend(key);
+  const { error } = await resend.emails.send({
+    from,
+    to,
+    subject: letter.subject,
+    text: letter.text,
+    html: letter.html,
+  }, idempotencyKey ? { idempotencyKey } : undefined);
+  if (error) {
+    const name = error.name ?? "";
+    if (name === "invalid_idempotent_request") return "sent";
+    throw new Error(name || "order mail failed");
+  }
+  return "sent";
+}
+
+async function deliver(to: string, letter: { subject: string; text: string; html: string }) {
   try {
-    const resend = new Resend(key);
-    const { error } = await resend.emails.send({
-      from,
-      to,
-      subject: letter.subject,
-      text: letter.text,
-      html: letter.html,
-    });
-    if (error) console.error("order mail", error.name ?? "send");
+    await deliverOrderMail(to, letter);
   } catch (error) {
     console.error("order mail", error instanceof Error ? error.message : "send");
   }

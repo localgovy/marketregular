@@ -192,9 +192,22 @@ export function restoreCartLine(state: CartState, line: CartLine): CartState {
   return addCartLine(state, line).state;
 }
 
-export function replaceCartLine(state: CartState, key: string, next: CartLine): CartState {
+export function replaceCartLine(
+  state: CartState,
+  key: string,
+  next: CartLine,
+): { state: CartState; result: CartAddResult | "limit" } {
+  const line = asLine(next);
+  if (!line) return { state, result: "invalid" };
+  const nextKey = lineKey(line);
+  const target = state.lines.find((item) => lineKey(item) === nextKey);
+  if (target && nextKey !== key && target.quantity + line.quantity > MAX_QUANTITY) {
+    return { state, result: "limit" };
+  }
   const without = removeCartLine(state, key).state;
-  return addCartLine(without, next).state;
+  const added = addCartLine(without, line);
+  if (added.result !== "added") return { state, result: added.result === "max_quantity" ? "limit" : added.result };
+  return added;
 }
 
 export function cartCount(state: CartState) {

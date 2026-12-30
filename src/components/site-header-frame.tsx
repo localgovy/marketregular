@@ -80,11 +80,11 @@ function Wordmark({ className }: { className?: string }) {
       prefetch={true}
       aria-label={copyText(siteCopy["every page"].wordmark)}
       className={cn(
-        "inline-flex shrink-0 items-center self-start text-chalk outline-none hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk",
+        "inline-flex max-w-full shrink-0 items-center self-start text-chalk outline-none hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chalk",
         className,
       )}
     >
-      <SiteWordmark className="h-9 w-[243px] lg:h-11 lg:w-[297px]" />
+      <SiteWordmark className="h-9 w-[243px] max-w-full lg:h-11 lg:w-[297px]" />
     </Link>
   );
 }
@@ -167,7 +167,7 @@ function HeaderBody({ q }: { q: string }) {
       </div>
       <nav
         aria-label={siteCopy["every page"].navLabel}
-        className="order-4 flex min-w-0 flex-nowrap items-center justify-between sm:justify-start sm:gap-1 lg:order-none lg:col-start-1 lg:row-start-2"
+        className="order-4 flex min-w-0 flex-wrap items-center justify-between sm:justify-start sm:gap-1 lg:order-none lg:col-start-1 lg:row-start-2"
       >
         <Sections />
       </nav>

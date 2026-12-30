@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCart } from "@/components/cart/cart-provider";
@@ -12,6 +12,7 @@ import { noteBuyEvent } from "@/lib/buy-events";
 import { pickupChoiceLabel } from "@/lib/pickup-label";
 import type { LiveOffer } from "@/lib/offer-types";
 import { openQuickView } from "@/components/buy-action";
+import { acceptCartCheck, cartDrawerCheckKey, cartDrawerOrdering, cartDrawerShownOrdering } from "@/lib/cart-check";
 
 export function CartBar() {
   const cart = useCart();
@@ -75,31 +76,57 @@ export function CartDrawer() {
   const vendors = new Set(groups.map((group) => group.vendorSlug)).size;
   const [checkError, setCheckError] = useState<string | null>(null);
   const [ordering, setOrdering] = useState<"checking" | "open" | "paused" | "error">("checking");
+  const [readyKey, setReadyKey] = useState("");
+  const [seenOpen, setSeenOpen] = useState(cart.open);
+  const [openGeneration, setOpenGeneration] = useState(cart.open ? 1 : 0);
+  const checkTicket = useRef(0);
   const blocked = cart.cart.lines.some((line) => line.unavailable || line.needsNewDate || line.newPriceCents != null);
+
+  const lineKeyText = cart.cart.lines.map((line) => `${line.itemId}:${line.quantity}`).join("|");
+  if (cart.open !== seenOpen) {
+    setSeenOpen(cart.open);
+    if (cart.open) setOpenGeneration((value) => value + 1);
+    else setReadyKey("");
+  }
+  const checkKey = cartDrawerCheckKey(cart.open, openGeneration, lineKeyText);
+  const shownOrdering = cartDrawerShownOrdering(checkKey, readyKey, cart.cart.lines.length, ordering);
 
   useEffect(() => {
     if (!cart.open || !cart.cart.lines.length) return;
     const ids = [...new Set(cart.cart.lines.map((line) => line.itemId))];
     let cancelled = false;
+    const ticket = ++checkTicket.current;
+    const key = checkKey;
+    queueMicrotask(() => {
+      if (!cancelled) setOrdering("checking");
+    });
     void refreshOffers(ids)
       .then((body) => {
-        if (cancelled) return;
+        if (!acceptCartCheck(ticket, checkTicket.current, cancelled)) return;
+        if (!body.ok) {
+          setOrdering("error");
+          setReadyKey(key);
+          setCheckError("We could not check availability. Your cart is unchanged.");
+          return;
+        }
         const offers = new Map<string, LiveOffer | null>();
-        for (const id of ids) offers.set(id, body[id] ?? null);
+        for (const id of ids) offers.set(id, body.offers[id] ?? null);
         cart.update((state) => mergeLiveOffers(state, offers));
-        setOrdering(Object.values(body).some((offer) => offer.cart) ? "open" : "paused");
+        setOrdering(cartDrawerOrdering(body));
+        setReadyKey(key);
         setCheckError(null);
       })
       .catch(() => {
         if (!cancelled) {
           setOrdering("error");
+          setReadyKey(key);
           setCheckError("We could not check availability. Your cart is unchanged.");
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [cart.open]);
+  }, [cart.open, lineKeyText, checkKey]);
 
   return (
     <Sheet open={cart.open} onOpenChange={cart.setOpen}>
@@ -186,15 +213,44 @@ export function CartDrawer() {
           {vendors > 1 ? (
             <p className="mt-4 text-sm">{vendors} vendors, {vendors} payments. Each vendor is paid separately.</p>
           ) : null}
-          {ordering === "checking" && groups.length ? <p className="mt-4 text-base">Checking the cart…</p> : null}
-          {ordering === "paused" && groups.length ? (
+          {shownOrdering === "checking" && groups.length ? <p className="mt-4 text-base">Checking the cart…</p> : null}
+          {shownOrdering === "paused" && groups.length ? (
             <p className="mt-4 text-base">Online orders are paused. Your cart is saved.</p>
           ) : null}
-          {ordering === "error" && groups.length ? (
-            <p className="mt-4 text-base">We could not check availability. Your cart is unchanged.</p>
+          {shownOrdering === "error" && groups.length ? (
+            <div className="mt-4 grid gap-2">
+              <p className="text-base">We could not check availability. Your cart is unchanged.</p>
+              <button
+                type="button"
+                className="min-h-11 w-fit text-sm font-medium text-primary"
+                onClick={() => {
+                  setOrdering("checking");
+                  setCheckError(null);
+                  const ids = [...new Set(cart.cart.lines.map((line) => line.itemId))];
+                  const ticket = ++checkTicket.current;
+                  const key = checkKey;
+                  void refreshOffers(ids).then((body) => {
+                    if (!acceptCartCheck(ticket, checkTicket.current, false)) return;
+                    if (!body.ok) {
+                      setOrdering("error");
+                      setReadyKey(key);
+                      setCheckError("We could not check availability. Your cart is unchanged.");
+                      return;
+                    }
+                    const offers = new Map<string, LiveOffer | null>();
+                    for (const id of ids) offers.set(id, body.offers[id] ?? null);
+                    cart.update((state) => mergeLiveOffers(state, offers));
+                    setOrdering(cartDrawerOrdering(body));
+                    setReadyKey(key);
+                  });
+                }}
+              >
+                Try again
+              </button>
+            </div>
           ) : null}
         </div>
-        {groups.length && ordering === "open" ? (
+        {groups.length && shownOrdering === "open" ? (
           <div className="border-t border-border p-4">
             {blocked ? (
               <button type="button" disabled className="stall-chip flex h-12 w-full items-center justify-center bg-primary text-sm font-medium text-primary-foreground opacity-60">
@@ -209,6 +265,12 @@ export function CartDrawer() {
                 Checkout
               </Link>
             )}
+          </div>
+        ) : groups.length && shownOrdering === "error" ? (
+          <div className="border-t border-border p-4">
+            <button type="button" disabled className="stall-chip flex h-12 w-full items-center justify-center bg-primary text-sm font-medium text-primary-foreground opacity-60">
+              Checkout
+            </button>
           </div>
         ) : null}
       </SheetContent>

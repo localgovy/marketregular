@@ -11,7 +11,7 @@ export async function sendRefundFailedAlert(
 ) {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.RESEND_FROM?.trim();
-  if (!key || !from) return;
+  if (!key || !from) return false;
   const text = [
     `A refund for order ${order.id} (vendor ${order.vendor_id}) ${needsReview ? "needs review" : "failed"}.`,
     "Check the payment and refund history in Stripe before issuing another refund.",
@@ -24,9 +24,14 @@ export async function sendRefundFailedAlert(
       subject: `${SITE_NAME} refund ${needsReview ? "needs review" : "did not go through"}`,
       text,
     }, refundId ? { idempotencyKey: `refund-${needsReview ? "review" : "failed"}-${order.id}-${refundId}` } : undefined);
-    if (error) console.error("refund failed alert", error.name ?? "send");
+    if (error) {
+      console.error("refund failed alert", error.name ?? "send");
+      return false;
+    }
+    return true;
   } catch (error) {
     console.error("refund failed alert", order.id, error instanceof Error ? error.name : "send");
+    return false;
   }
 }
 

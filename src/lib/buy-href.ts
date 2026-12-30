@@ -5,3 +5,8 @@ export function itemFromBuyHref(href: string) {
   if (!match) return null;
   return { vendorSlug: match[1]!, itemId: match[2]! };
 }
+
+export function vendorPageFromBuyHref(href: string) {
+  const parsed = itemFromBuyHref(href);
+  return parsed ? `/vendors/${parsed.vendorSlug}` : "/products";
+}

@@ -22,7 +22,7 @@ export function ProductGrid({
     return <p className="text-base text-muted-foreground">No listed items match.</p>;
   }
   return (
-    <ul className="grid grid-cols-2 gap-3 min-[768px]:grid-cols-3 min-[1200px]:grid-cols-4">
+    <ul className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 min-[768px]:grid-cols-3 min-[1200px]:grid-cols-4">
       {products.map((item) => {
         const saved = productFromInput({
           vendorSlug: item.vendorSlug,
@@ -33,7 +33,7 @@ export function ProductGrid({
           markets: [],
         });
         return (
-          <li key={item.id} className="flex flex-col bg-card ring-1 ring-board">
+          <li key={item.id} className="flex min-w-0 flex-col bg-card ring-1 ring-board">
             {item.imageUrl ? (
               <ProductPhotoFrame name={item.name} photo={{ url: item.imageUrl, alt: item.name }} className="aspect-square w-full border-b border-border" />
             ) : (
@@ -41,13 +41,13 @@ export function ProductGrid({
                 <CategoryMark category={item.category} size="heading" />
               </div>
             )}
-            <div className="flex flex-1 flex-col gap-2 p-3">
-              <h3>
+            <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+              <h3 className="break-words">
                 <Link href={`/vendors/${item.vendorSlug}`} className="hover:text-primary hover:underline">
                   {item.name}
                 </Link>
               </h3>
-              <Link href={`/vendors/${item.vendorSlug}`} className="text-sm font-medium text-primary hover:underline">
+              <Link href={`/vendors/${item.vendorSlug}`} className="break-words text-sm font-medium text-primary hover:underline">
                 {item.vendorName}
               </Link>
               {item.priceCents != null ? (

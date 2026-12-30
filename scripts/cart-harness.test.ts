@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { loadCartModules, openHarness, seedPaidCatalog } from "./helpers/cart-harness.ts";
+import { todayPickup } from "./helpers/test-clock.ts";
 
 test("a purchase paid through recordStallCartCheckout is paid and sends one paid email", async (t) => {
   const harness = await openHarness();
@@ -23,10 +24,7 @@ test("a purchase paid through recordStallCartCheckout is paid and sends one paid
         seller_user_id: catalog.seller,
         market_id: catalog.market,
         market_name: "St. Lawrence Market",
-        pickup_on: "2026-12-30",
-        pickup_starts_at: "2026-12-30T14:00:00.000Z",
-        pickup_ends_at: "2026-12-30T23:00:00.000Z",
-        order_by: "2026-12-30T22:00:00.000Z",
+        ...todayPickup(),
         pickup_code: "AB12CD",
         pickup_group_id: randomUUID(),
         fulfillment: "pickup",

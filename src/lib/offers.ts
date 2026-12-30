@@ -71,17 +71,14 @@ export async function resolveOffers(
   const linkReady = orderLinkKey().length >= 32;
 
   const menus: MenuRow[] = [];
-  const [settings, menuPages] = await Promise.all([
-    loadCheckoutSettings(),
-    Promise.all(chunkIds(ids).map(async (slice) => {
-      const { data, error } = await db
-        .from("published_menus")
-        .select("id, vendor_id, name, price_cents, product_category, contains_alcohol, offer_pickup, offer_preorder, can_buy, image_url")
-        .in("id", slice);
-      if (error) fail("menu could not be read");
-      return data ?? [];
-    })),
-  ]);
+  const menuPages = await Promise.all(chunkIds(ids).map(async (slice) => {
+    const { data, error } = await db
+      .from("published_menus")
+      .select("id, vendor_id, name, price_cents, product_category, contains_alcohol, offer_pickup, offer_preorder, can_buy, image_url")
+      .in("id", slice);
+    if (error) fail("menu could not be read");
+    return data ?? [];
+  }));
   for (const data of menuPages) {
     for (const row of data) {
       if (typeof row.id !== "string" || typeof row.vendor_id !== "string" || typeof row.name !== "string") continue;
@@ -100,14 +97,16 @@ export async function resolveOffers(
     }
   }
 
-  const vendorIds = [...new Set(menus.map((row) => row.vendor_id))];
+  if (!menus.some((row) => row.can_buy)) return found;
+  const vendorIds = [...new Set(menus.filter((row) => row.can_buy).map((row) => row.vendor_id))];
   if (!vendorIds.length) return found;
 
   const vendors = new Map<string, { id: string; slug: string; name: string; phone: string | null; claimed_by: string | null }>();
   const accounts = new Map<string, { accountId: string; active: boolean }>();
   const roster: Array<{ vendor_id: string; market_id: string; days: number[] }> = [];
   const vendorSlices = chunkIds(vendorIds);
-  const [publishedPages, ownedPages, accountPages, rosterPages] = await Promise.all([
+  const [settings, publishedPages, ownedPages, accountPages, rosterPages] = await Promise.all([
+    loadCheckoutSettings(),
     Promise.all(vendorSlices.map(async (slice) => {
       const published = await db.from("published_vendors").select("id, slug, name").in("id", slice);
       if (published.error) fail("vendor could not be read");
@@ -222,10 +221,11 @@ export async function resolveOffers(
   }
 
   for (const menu of menus) {
-    if (!menu.can_buy || menu.price_cents == null) continue;
+    if (!menu.can_buy) continue;
     const vendor = vendors.get(menu.vendor_id);
     if (!vendor?.claimed_by) continue;
     const reserve = reservesAtStall(menu.product_category, menu.contains_alcohol);
+    if (!reserve && menu.price_cents == null) continue;
     const account = accounts.get(menu.vendor_id);
     if (!reserve && (!cardOpen || !account?.active || !account.accountId)) continue;
     const vendorRoster = roster.filter((row) => row.vendor_id === vendor.id);

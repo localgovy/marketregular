@@ -1,22 +1,19 @@
 import "server-only";
 
 import type Stripe from "stripe";
-import { sendOrderMail } from "@/lib/order-mail";
-import { sendRefundFailedAlert } from "@/lib/ops-mail";
+import { sendCartMailQuietly } from "@/lib/cart-mail";
+import { canReportNoShow } from "@/lib/order-view";
 import { chargeRefundFeeReady, readWebRefunds, settleWebRefundFee } from "@/lib/web-refund";
 import {
   cartApplicationFeeRefund,
   cartFeeAfterRefund,
   cartRefundDecision,
   cartRefundState,
-  refundMailKind,
   statusAfterRefund,
   type CartRefundInput,
 } from "@/lib/vendor-order-refund";
 import {
   CONFIRM_REMINDER_MS,
-  confirmationDeadline,
-  stallMailTo,
   torontoDate,
 } from "@/lib/selling";
 import { getStripe } from "@/lib/stripe";
@@ -62,6 +59,12 @@ type ChargeRow = {
   payment_application_fee_cents: number | null;
   refund_actor: string | null;
   refund_failed_at: string | null;
+  refund_failed_id: string | null;
+  refund_retry_at: string | null;
+  refund_retry_actor: string | null;
+  refund_retry_cause: string | null;
+  refund_retry_count: number;
+  refund_mailed_cents: number;
   refund_fee_attempt: { id: string; before: number; amount: number; at: string } | null;
   dispute_lost_cents: number;
 };
@@ -130,70 +133,6 @@ async function ownsVendorOrder(vendorId: string, chargeId: string, userId: strin
   return loaded;
 }
 
-export async function mailVendorOrder(
-  chargeId: string,
-  kind: "paid" | "reserved" | "confirmed" | "ready" | "declined" | "cancelled" | "refunded" | "expired" | "pickup" | "reminder",
-  refundCents?: number,
-) {
-  const loaded = await loadVendorOrder(chargeId);
-  if (!loaded?.lines.length) return;
-  const db = service();
-  if (!db) return;
-  const { data: vendor, error } = await db
-    .from("vendors")
-    .select("name, slug, email, claimed_by")
-    .eq("id", loaded.charge.vendor_id)
-    .maybeSingle();
-  if (error || !vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return;
-  let ownerEmail: string | null = null;
-  if (typeof vendor.claimed_by === "string") {
-    try {
-      const { data } = await db.auth.admin.getUserById(vendor.claimed_by);
-      ownerEmail = data.user?.email ?? null;
-    } catch {
-      ownerEmail = null;
-    }
-  }
-  const first = loaded.lines[0]!;
-  const reserved = loaded.charge.status === "reserved" || first.status === "reserved" || loaded.lines.every((line) => line.charge_cents === 0);
-  const purchase = await db.from("purchases").select("id, link_version").eq("id", loaded.charge.purchase_id).maybeSingle();
-  try {
-    await sendOrderMail({
-      kind: reserved && kind === "paid" ? "reserved" : kind,
-      order: {
-        id: first.id,
-        item_name: loaded.lines.length === 1 ? first.item_name : `${first.item_name} and ${loaded.lines.length - 1} more`,
-        quantity: loaded.lines.reduce((sum, line) => sum + Number(line.quantity ?? 0), 0),
-        charge_cents: reserved ? 0 : loaded.lines.reduce((sum, line) => sum + Number(line.charge_cents ?? 0), 0),
-        service_fee_cents: reserved ? 0 : Number(loaded.charge.service_fee_cents ?? 0),
-        fulfillment: first.fulfillment,
-        buyer_email: first.buyer_email,
-        pickup_name: first.pickup_name,
-        market_name: first.market_name,
-        pickup_starts_at: loaded.charge.pickup_starts_at,
-        status: loaded.charge.status,
-      },
-      vendorId: loaded.charge.vendor_id,
-      vendorName: vendor.name,
-      vendorSlug: vendor.slug,
-      stallEmails: stallMailTo(ownerEmail, typeof vendor.email === "string" ? vendor.email : null),
-      confirmBy: confirmationDeadline(loaded.charge.confirm_after ?? loaded.charge.paid_at),
-      buyerUrl: purchase.data?.id
-        ? { purchaseId: String(purchase.data.id), linkVersion: Number(purchase.data.link_version ?? 1) }
-        : null,
-      items: loaded.lines.map((line) => ({
-        name: line.item_name,
-        quantity: line.quantity,
-        chargeCents: reserved ? 0 : line.charge_cents,
-      })),
-      hidePrice: reserved,
-      refundCents: reserved ? null : refundCents ?? null,
-    });
-  } catch (err) {
-    console.error("vendor order mail", kind, err instanceof Error ? err.message : "mail");
-  }
-}
-
 export async function confirmVendorOrder(input: { vendorId: string; chargeId: string; userId: string }) {
   const db = service();
   if (!db) return { error: "Could not confirm that order." as const };
@@ -206,7 +145,7 @@ export async function confirmVendorOrder(input: { vendorId: string; chargeId: st
   if (error) return { error: "Could not confirm that order." as const };
   if (data === "already") return { error: null, message: "Confirmed." as const };
   if (data !== "confirmed") return { error: "That order can no longer be confirmed." as const };
-  await mailVendorOrder(input.chargeId, "confirmed");
+  await sendCartMailQuietly({ chargeId: input.chargeId });
   return { error: null, message: "Confirmed." as const };
 }
 
@@ -267,7 +206,7 @@ async function refundSequence(input: {
     });
     if (cancelled.error) throw new Error("reservation could not be cancelled");
     if (cancelled.data !== true) return { error: "That order can no longer be changed." as const };
-    await mailVendorOrder(input.chargeId, input.actor === "vendor" ? "declined" : input.actor === "platform" ? "expired" : "cancelled");
+    await sendCartMailQuietly({ chargeId: input.chargeId });
     return { error: null, message: "The reservation is cancelled. Nothing was charged." as const };
   }
 
@@ -339,7 +278,7 @@ export async function markVendorOrder(input: {
     p_now: new Date().toISOString(),
   });
   if (error || data !== true) return { error: "Could not update that order." as const };
-  if (input.step === "ready") await mailVendorOrder(input.chargeId, "ready");
+  if (input.step === "ready") await sendCartMailQuietly({ chargeId: input.chargeId });
   return { error: null, message: input.step === "ready" ? "Marked ready for pickup." : "Marked as picked up." };
 }
 
@@ -353,9 +292,12 @@ export async function cancelPurchaseOrder(input: { purchaseId: string; chargeId:
 export async function reportOrderNoShow(input: { purchaseId: string; chargeId: string }) {
   const loaded = await loadVendorOrder(input.chargeId);
   if (!loaded || loaded.charge.purchase_id !== input.purchaseId) return { error: "That order is missing." as const };
-  const now = Date.now();
-  if (!loaded.charge.pickup_starts_at || !loaded.charge.pickup_ends_at) return { error: "That report is closed." as const };
-  if (now < Date.parse(loaded.charge.pickup_starts_at) || now > Date.parse(loaded.charge.pickup_ends_at)) {
+  if (!canReportNoShow({
+    status: loaded.charge.status,
+    startsAt: loaded.charge.pickup_starts_at ?? "",
+    endsAt: loaded.charge.pickup_ends_at ?? "",
+    now: Date.now(),
+  })) {
     return { error: "That report is closed." as const };
   }
   return refundSequence({ chargeId: input.chargeId, scope: "order", cause: "vendor", actor: "no_show" });
@@ -475,29 +417,31 @@ export async function reconcileVendorOrder(chargeId: string) {
     if (applied.error) throw new Error("vendor refund was not recorded");
     if (applied.data === false) continue;
     if (!holding) await settleVendorOrderFee(chargeId);
-    const failedRefund = counted.some((refund) => refund.status === "failed" || refund.status === "canceled");
-    if (decision === "release" || (failedRefund && !holding)) {
-      const marked = await db.from("vendor_charges").update({ refund_failed_at: new Date().toISOString() }).eq("id", chargeId).is("refund_failed_at", null).select("id");
-      if (marked.error) throw new Error("vendor refund was not recorded");
-      if (marked.data?.length) await sendRefundFailedAlert({ id: chargeId, vendor_id: loaded.charge.vendor_id });
+    const failed = counted.filter((refund) => refund.status === "failed" || refund.status === "canceled");
+    for (const refund of failed) {
+      const ours = refund.metadata?.scope === "order" && Boolean(refund.metadata?.mr_refund_attempt);
+      const recorded = await db.rpc("record_cart_refund_failure", {
+        p_charge_id: chargeId,
+        p_refund_id: refund.id,
+        p_retry: ours,
+        p_actor: loaded.charge.refund_actor,
+        p_cause: loaded.charge.refund_cause,
+        p_now: new Date().toISOString(),
+      });
+      if (recorded.error) throw new Error("vendor refund was not recorded");
     }
-    if (decision === "review" && !loaded.charge.refund_failed_at) {
-      const marked = await db.from("vendor_charges").update({ refund_failed_at: new Date().toISOString() }).eq("id", chargeId).is("refund_failed_at", null).select("id");
-      if (marked.error) throw new Error("vendor refund was not recorded");
-      if (marked.data?.length) await sendRefundFailedAlert({ id: chargeId, vendor_id: loaded.charge.vendor_id }, undefined, true);
+    if (decision === "review") {
+      const recorded = await db.rpc("record_cart_refund_failure", {
+        p_charge_id: chargeId,
+        p_refund_id: `review-${chargeId}`,
+        p_retry: false,
+        p_actor: loaded.charge.refund_actor,
+        p_cause: loaded.charge.refund_cause,
+        p_now: new Date().toISOString(),
+      });
+      if (recorded.error) throw new Error("vendor refund was not recorded");
     }
-    if (!holding) {
-      const refunded = state.lines.reduce((sum, line) => sum + line.refundedCents, 0) + state.serviceFeeRefundedCents;
-      const claimed = await db.rpc("claim_cart_refund_mail", { p_charge_id: chargeId, p_cents: refunded });
-      if (claimed.error) throw new Error("vendor refund was not recorded");
-      if (claimed.data === true && Number(loaded.charge.dispute_lost_cents ?? 0) <= 0) {
-        await mailVendorOrder(
-          chargeId,
-          refundMailKind({ actor: loaded.charge.refund_actor, confirmed: Boolean(loaded.charge.confirmed_at) }),
-          refunded,
-        );
-      }
-    }
+    if (!holding || failed.length) await sendCartMailQuietly({ chargeId });
     return;
   }
   throw new Error("vendor refund was not recorded");
@@ -523,7 +467,17 @@ async function settleVendorOrderFee(chargeId: string) {
     : latest && latest.application_fee && typeof latest.application_fee === "object"
       ? latest.application_fee.id
       : null;
-  if (!feeId) return;
+  if (!feeId) {
+    const expected = Math.max(0, Number(loaded.charge.commission_cents) - Number(loaded.charge.flat_fee_cents))
+      + Number(loaded.charge.flat_fee_cents)
+      + Number(loaded.charge.service_fee_cents);
+    if (expected === 0) {
+      const cleared = await db.from("vendor_charges").update({ fee_pending: false }).eq("id", chargeId);
+      if (cleared.error) throw new Error("vendor fee was not recorded");
+      return;
+    }
+    throw new Error("application fee is missing");
+  }
   const refundedSubtotal = loaded.lines.reduce((sum, line) => sum + line.refunded_cents, 0);
   const done = await settleWebRefundFee({
     attempt: loaded.charge.refund_fee_attempt,
@@ -587,8 +541,10 @@ async function expireUnlinkedPending(charge: { id: string; created_at?: string; 
   if (!db) return;
   const created = charge.created_at ? Date.parse(charge.created_at) : NaN;
   const closed = charge.pickup_ends_at && Date.parse(charge.pickup_ends_at) <= now.getTime();
-  const expiredWindow = charge.checkout_expires_at && Date.parse(charge.checkout_expires_at) <= now.getTime();
-  const stale = Number.isFinite(created) && now.getTime() - created >= 2 * 60 * 60 * 1000;
+  const expiresAt = charge.checkout_expires_at ? Date.parse(charge.checkout_expires_at) : NaN;
+  if (Number.isFinite(expiresAt) && expiresAt > now.getTime()) return;
+  const expiredWindow = Number.isFinite(expiresAt) && expiresAt <= now.getTime();
+  const stale = !charge.checkout_expires_at && Number.isFinite(created) && now.getTime() - created >= 2 * 60 * 60 * 1000;
   if (!closed && !expiredWindow && !stale) return;
   const expired = await db.rpc("expire_cart_charge", { p_charge_id: charge.id, p_session_id: null });
   if (expired.error) throw new Error("vendor order sweep could not expire a charge");
@@ -603,7 +559,7 @@ export async function closeOpenCartPayments(vendorId: string) {
   for (;;) {
     let query = db
       .from("vendor_charges")
-      .select("id, status, stripe_checkout_session_id, stripe_account_id")
+      .select("id, status, stripe_checkout_session_id, stripe_account_id, checkout_expires_at")
       .eq("vendor_id", vendorId)
       .eq("status", "pending")
       .order("id")
@@ -631,8 +587,14 @@ export async function closeOpenCartPayments(vendorId: string) {
           } else if (session.status === "expired") {
             const expired = await db.rpc("expire_cart_charge", { p_charge_id: row.id, p_session_id: row.stripe_checkout_session_id });
             if (expired.error) throw new Error("vendor checkout could not be closed");
+          } else if (session.status === "open") {
+            throw new Error("vendor checkout is still open");
           }
         } else {
+          const expiresAt = typeof row.checkout_expires_at === "string" ? Date.parse(row.checkout_expires_at) : NaN;
+          if (Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+            throw new Error("vendor checkout is still open");
+          }
           const expired = await db.rpc("expire_cart_charge", { p_charge_id: row.id, p_session_id: null });
           if (expired.error) throw new Error("vendor checkout could not be closed");
         }
@@ -665,7 +627,7 @@ async function sweepPages(
   for (;;) {
     let query = db
       .from("vendor_charges")
-      .select("id, status, stripe_checkout_session_id, stripe_account_id, confirmed_at, pickup_ends_at, pickup_on, paid_at, confirm_after, fee_pending, pickup_reminded_at, confirm_reminded_at, checkout_expires_at, created_at, disputed_at, declined_at, refund_failed_at")
+      .select("id, status, stripe_checkout_session_id, stripe_account_id, confirmed_at, pickup_ends_at, pickup_on, paid_at, confirm_after, fee_pending, pickup_reminded_at, confirm_reminded_at, checkout_expires_at, created_at, disputed_at, declined_at, refund_failed_at, refund_retry_at, refund_retry_actor, refund_retry_cause, refund_retry_count")
       .order("id")
       .limit(40);
     query = build(query as unknown as SweepQuery) as unknown as typeof query;
@@ -747,7 +709,7 @@ export async function sweepVendorOrders(now = new Date(), vendorId?: string) {
           .is("confirmed_at", null)
           .select("id");
         if (marked.error) throw new Error("vendor reminder could not be recorded");
-        if (marked.data?.length) await mailVendorOrder(String(row.id), "reminder");
+        if (marked.data?.length) await sendCartMailQuietly({ chargeId: String(row.id) });
       }
     },
   );
@@ -765,9 +727,54 @@ export async function sweepVendorOrders(now = new Date(), vendorId?: string) {
           .is("pickup_reminded_at", null)
           .select("id");
         if (marked.error) throw new Error("pickup reminder could not be recorded");
-        if (marked.data?.length) await mailVendorOrder(String(row.id), "pickup");
+        if (marked.data?.length) await sendCartMailQuietly({ chargeId: String(row.id) });
       },
     );
+  }
+
+  failures += await sweepPages(
+    db,
+    vendorId,
+    (query) => query.not("refund_retry_at", "is", null).in("status", ["paid", "partially_refunded"]),
+    async (row) => {
+      const retryAt = typeof row.refund_retry_at === "string" ? Date.parse(row.refund_retry_at) : NaN;
+      if (!Number.isFinite(retryAt) || retryAt > now.getTime()) return;
+      const tries = Number(row.refund_retry_count ?? 0);
+      if (tries > 3) {
+        await db.from("cart_mail_jobs").insert({
+          charge_id: row.id,
+          kind: "refund_review",
+          dedupe: "1",
+          actor: row.refund_retry_actor ?? null,
+        });
+        return;
+      }
+      const claimed = await db.rpc("claim_cart_refund", {
+        p_charge_id: row.id,
+        p_scope: "order",
+        p_order_id: null,
+        p_cause: row.refund_retry_cause === "shopper" ? "shopper" : "vendor",
+        p_actor: typeof row.refund_retry_actor === "string" ? row.refund_retry_actor : "platform",
+      });
+      if (claimed.error) throw new Error("refund retry could not be claimed");
+      if (typeof claimed.data !== "string") {
+        await db.from("cart_mail_jobs").insert({
+          charge_id: row.id,
+          kind: "refund_review",
+          dedupe: "1",
+          actor: row.refund_retry_actor ?? null,
+        });
+        return;
+      }
+      await reconcileVendorOrder(String(row.id));
+    },
+  );
+
+  try {
+    await sendCartMailQuietly(vendorId ? { vendorId } : {});
+  } catch (err) {
+    failures += 1;
+    console.error("vendor order sweep mail", err instanceof Error ? err.message : "mail");
   }
 
   return failures;

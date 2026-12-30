@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { clockDate, restoreTestClock, todayPickup, startTestClock } from "./helpers/test-clock.ts";
 
 const FILES = [
   "supabase/migrations/20261230010000_web_cart_checkout.sql",
@@ -21,8 +22,12 @@ async function apply(db: PGlite) {
 }
 
 async function database(t: TestContext) {
+  startTestClock();
   const db = new PGlite();
-  t.after(() => db.close());
+  t.after(async () => {
+    await db.close();
+    restoreTestClock();
+  });
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -177,10 +182,7 @@ function groupJson(vendor: string, seller: string, market: string, item: string,
     seller_user_id: seller,
     market_id: market,
     market_name: "Fixture market",
-    pickup_on: "2026-12-30",
-    pickup_starts_at: "2026-12-30T14:00:00.000Z",
-    pickup_ends_at: "2026-12-30T22:00:00.000Z",
-    order_by: "2026-12-30T21:00:00.000Z",
+    ...todayPickup(),
     pickup_code: "AB12CD",
     pickup_group_id: randomUUID(),
     fulfillment: "pickup",
@@ -243,7 +245,7 @@ test("browser roles cannot run the new cart order functions", async (t) => {
     await assert.rejects(db.query("select public.cancel_cart_reservation($1, 'shopper', 'shopper', now())", [id]), /permission denied/i);
     await assert.rejects(db.query("select public.claim_cart_refund_mail($1, 500)", [id]), /permission denied/i);
     await assert.rejects(db.query("select public.claim_cart_refund($1, 'order', null, 'shopper', 'shopper')", [id]), /permission denied/i);
-    await assert.rejects(db.query("select public.record_cart_fee($1, 0, 32, 25, 50, false, '2026-12-30')", [id]), /permission denied/i);
+    await assert.rejects(db.query("select public.record_cart_fee($1, 0, 32, 25, 50, false, $2)", [id, clockDate(0)]), /permission denied/i);
     await assert.rejects(db.query("select public.market_query_matches('creme', 'Creme', 'Bakery')"), /permission denied/i);
     await db.exec("reset role");
   }
@@ -456,12 +458,12 @@ test("record_cart_fee with an old version returns false and leaves platform_fees
   const { chargeId, vendor } = await seedCharge(db);
   await db.query("update public.vendor_charges set status = 'paid', paid_at = now(), refund_version = 1 where id = $1", [chargeId]);
   await db.query(
-    "insert into public.platform_fees (vendor_id, vendor_charge_id, percent_cents, flat_cents, service_fee_cents, voided, collected_on_charge, earned_on) values ($1, $2, 32, 25, 50, false, true, '2026-12-30')",
-    [vendor, chargeId],
+    "insert into public.platform_fees (vendor_id, vendor_charge_id, percent_cents, flat_cents, service_fee_cents, voided, collected_on_charge, earned_on) values ($1, $2, 32, 25, 50, false, true, $3)",
+    [vendor, chargeId, clockDate(0)],
   );
   const stale = await db.query<{ record_cart_fee: boolean }>(
-    "select public.record_cart_fee($1, 0, 0, 0, 0, true, '2026-12-30') as record_cart_fee",
-    [chargeId],
+    "select public.record_cart_fee($1, 0, 0, 0, 0, true, $2) as record_cart_fee",
+    [chargeId, clockDate(0)],
   );
   assert.equal(stale.rows[0]?.record_cart_fee, false);
   const fee = await db.query("select percent_cents, flat_cents, service_fee_cents, voided from public.platform_fees where vendor_charge_id = $1", [chargeId]);

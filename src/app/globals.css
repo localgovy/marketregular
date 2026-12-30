@@ -227,7 +227,8 @@
   display: block;
   height: 1.25rem;
   width: calc(1.25rem * 405 / 60);
-  flex-shrink: 0;
+  max-width: 100%;
+  flex-shrink: 1;
   background-color: currentColor;
   -webkit-mask-size: contain;
   mask-size: contain;

@@ -15,7 +15,7 @@ export function ProductsBrowseRestore() {
     function onPop(event: PopStateEvent) {
       const url = new URL(window.location.href);
       if (!isCatalogueBrowseUrl(url)) return;
-      if (document.getElementById("aisles")) return;
+      if (document.getElementById("aisles") || document.getElementById("products-shop")) return;
       event.stopImmediatePropagation();
       router.replace(`${url.pathname}${url.search}`, { scroll: false });
     }

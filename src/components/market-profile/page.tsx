@@ -12,7 +12,8 @@ import {
   PinMark,
   TikTokMark,
 } from "@/components/marks";
-import { BrowseBar } from "@/components/market-profile/browse-bar";
+import { MarketFilters, MarketTabs } from "@/components/market-profile/browse-bar";
+import { useMarketBrowse } from "@/components/market-profile/use-market-browse";
 import { MarketHero } from "@/components/market-profile/hero";
 import { HoursCard } from "@/components/market-profile/hours-card";
 import { PickupRail } from "@/components/market-profile/pickup-rail";
@@ -22,11 +23,9 @@ import { VendorGrid } from "@/components/market-profile/vendor-grid";
 import { siteCopy } from "@/content/site-copy";
 import { provinceTz } from "@/lib/constants";
 import { externalHref, formatPhone, listingEmail, socialProfileHref } from "@/lib/format";
-import { textListsName } from "@/lib/header-match";
 import { noteListingAudience } from "@/lib/listing-audience-note";
 import type { AudienceEvent } from "@/lib/listing-audience";
 import {
-  loadNextPages,
   marketBrowseSearch,
   readMarketBrowse,
   type MarketBrowseView,
@@ -149,9 +148,6 @@ function FindLinks({
   );
 }
 
-type ProductRow = MarketProfilePreview["products"][number];
-type VendorHit = { id: string; name: string; priceCents?: number | null };
-
 export function MarketProfileMock({
   data,
   audience = false,
@@ -176,11 +172,6 @@ export function MarketProfileMock({
   const [category, setCategory] = useState<string | null>(null);
   const [day, setDay] = useState("all");
   const [sort, setSort] = useState<"ranked" | "name" | "low" | "high">("ranked");
-  const [remoteProducts, setRemoteProducts] = useState<ProductRow[]>(data.products);
-  const [remoteTotal, setRemoteTotal] = useState(data.productCount);
-  const [loadedFromApi, setLoadedFromApi] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [vendorHits, setVendorHits] = useState<Record<string, VendorHit[]>>({});
   const [vendorLimit, setVendorLimit] = useState(PAGE_SIZE);
 
   useEffect(() => {
@@ -240,102 +231,23 @@ export function MarketProfileMock({
     });
   }, [data.schedules, data.vendors, now]);
 
-  const filteredVendors = useMemo(() => {
-    const needle = query.trim();
-    return vendors.filter((vendor) => {
-      if (day !== "all" && !vendor.days.includes(Number(day))) return false;
-      if (!needle) return true;
-      if (vendorHits[vendor.slug]?.length) return true;
-      return textListsName(needle, vendor.name);
-    });
-  }, [day, query, vendorHits, vendors]);
-
-  useEffect(() => {
-    const needle = query.trim();
-    const handle = window.setTimeout(() => {
-      if (!needle && !category && day === "all" && sort === "ranked") {
-        setRemoteProducts(data.products);
-        setRemoteTotal(data.productCount);
-        setLoadedFromApi(false);
-        setVendorHits({});
-        return;
-      }
-      const params = new URLSearchParams();
-      if (needle) params.set("q", needle);
-      if (day !== "all") params.set("day", day);
-      if (category) params.set("cat", category);
-      params.set("sort", sort);
-      void fetch(`/api/markets/${market.slug}/products?${params}`, { cache: "no-store" })
-        .then(async (response) => {
-          if (!response.ok) throw new Error("load");
-          return response.json() as Promise<{ items?: ProductRow[]; total?: number }>;
-        })
-        .then((body) => {
-          setLoadError(null);
-          setLoadedFromApi(true);
-          if (body.items) {
-            setRemoteProducts(body.items.flatMap((item) => {
-              const vendor = vendors.find((row) => row.slug === item.vendorSlug);
-              return [{
-                ...item,
-                vendorId: vendor?.id ?? "",
-                saleOffer: item.saleOffer ?? (item.canBuy ? { href: `/vendors/${item.vendorSlug}/buy/${item.id}`, label: item.containsAlcohol ? "Reserve" as const : "Buy" as const } : null),
-              }];
-            }));
-          }
-          if (typeof body.total === "number") setRemoteTotal(body.total);
-        })
-        .catch(() => setLoadError("More products could not be loaded. Try again."));
-      void fetch(`/api/markets/${market.slug}/vendors?${params}`, { cache: "no-store" })
-        .then(async (response) => {
-          if (!response.ok) throw new Error("vendors");
-          const body = (await response.json()) as { vendors?: Array<{ slug: string; items: VendorHit[] }> };
-          const next: Record<string, VendorHit[]> = {};
-          for (const row of body.vendors ?? []) next[row.slug] = row.items;
-          setVendorHits(next);
-        })
-        .catch(() => undefined);
-    }, 250);
-    return () => window.clearTimeout(handle);
-  }, [category, data.productCount, data.products, day, market.slug, query, sort, vendors]);
-
-  function loadMoreProducts() {
-    const start = loadedFromApi ? remoteProducts : data.products;
-    const cursor = loadedFromApi ? remoteProducts.at(-1)?.cursor ?? null : data.products.at(-1)?.cursor ?? null;
-    void loadNextPages(start, cursor, async (after) => {
-      const params = new URLSearchParams();
-      if (query.trim()) params.set("q", query.trim());
-      if (category) params.set("cat", category);
-      if (day !== "all") params.set("day", day);
-      params.set("sort", sort);
-      if (after) params.set("after", after);
-      const response = await fetch(`/api/markets/${market.slug}/products?${params}`, { cache: "no-store" });
-      if (!response.ok) throw new Error("load");
-      const body = (await response.json()) as { items?: ProductRow[]; total?: number };
-      if (typeof body.total === "number") setRemoteTotal(body.total);
-      return (body.items ?? []).map((item) => {
-        const vendor = vendors.find((row) => row.slug === item.vendorSlug);
-        return {
-          ...item,
-          vendorId: vendor?.id ?? "",
-          saleOffer: item.saleOffer ?? (item.canBuy ? { href: `/vendors/${item.vendorSlug}/buy/${item.id}`, label: item.containsAlcohol ? "Reserve" as const : "Buy" as const } : null),
-        };
-      });
-    })
-      .then((result) => {
-        setLoadError(null);
-        setRemoteProducts(result.items);
-        setLoadedFromApi(true);
-      })
-      .catch(() => setLoadError("More products could not be loaded. Try again."));
-  }
+  const browse = useMarketBrowse({
+    marketSlug: market.slug,
+    query,
+    category,
+    day,
+    sort,
+    initialProducts: data.products,
+    initialTotal: data.productCount,
+    catalogVendors: vendors,
+  });
 
   const siblingNote = floorSwitch ? null : data.siblingNote;
-  const shownProducts = remoteProducts;
-  const shownVendors = filteredVendors.slice(0, vendorLimit);
+  const shownProducts = browse.products;
+  const shownVendors = browse.vendors.slice(0, vendorLimit);
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6">
+    <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6 sm:py-7">
       <MarketHero data={data} openSchedules={openSchedules} onTrack={track} />
       {floorSwitch ? <FloorChips floorSwitch={floorSwitch} /> : null}
       {siblingNote ? (
@@ -357,12 +269,23 @@ export function MarketProfileMock({
         </p>
       ) : null}
 
-      <BrowseBar
+      <MarketTabs
         view={view}
         onView={(next) => {
           setView(next);
           writeUrl({ view: next }, true);
         }}
+        query={query}
+        onQuery={(value) => {
+          setQuery(value);
+          writeUrl({ q: value });
+        }}
+        productCount={data.productCount}
+        vendorCount={data.vendorCount}
+        reviewCount={data.feed.length}
+      />
+      <MarketFilters
+        view={view}
         query={query}
         onQuery={(value) => {
           setQuery(value);
@@ -387,9 +310,6 @@ export function MarketProfileMock({
         weekdays={data.weekdays}
         today={today}
         hereToday={hereToday}
-        productCount={data.productCount}
-        vendorCount={data.vendorCount}
-        reviewCount={data.feed.length}
       />
 
       {view === "products" ? <PickupRail data={data} todayOpen={todayOpen} /> : null}
@@ -400,7 +320,7 @@ export function MarketProfileMock({
           <p aria-live="polite" className="text-sm text-muted-foreground">
             Showing <span className="type-nums text-foreground">{formatCensus(shownProducts.length)}</span>
             {" of "}
-            <span className="type-nums text-foreground">{formatCensus(remoteTotal)}</span>
+            <span className="type-nums text-foreground">{formatCensus(browse.total)}</span>
           </p>
         </div>
         {data.publishesRoster ? (
@@ -410,9 +330,16 @@ export function MarketProfileMock({
             This market does not publish its vendor list on this page. Search for a vendor by name to open their vendor.
           </p>
         )}
-        {loadError ? <p className="text-base">{loadError}</p> : null}
-        {shownProducts.length < remoteTotal ? (
-          <button type="button" onClick={loadMoreProducts} className="min-h-11 text-base font-medium text-primary hover:underline">
+        {browse.productError ? (
+          <p className="text-base">
+            {browse.productError}{" "}
+            <button type="button" className="font-medium text-primary hover:underline" onClick={() => browse.retry()}>
+              Try again
+            </button>
+          </p>
+        ) : null}
+        {shownProducts.length < browse.total ? (
+          <button type="button" onClick={() => void browse.loadMore()} className="min-h-11 text-base font-medium text-primary hover:underline">
             Load more
           </button>
         ) : null}
@@ -424,9 +351,17 @@ export function MarketProfileMock({
           <p className="text-base text-muted-foreground">No vendors are listed for this market yet.</p>
         ) : data.publishesRoster ? (
           <>
-            <VendorGrid vendors={shownVendors} query={query} marketSlug={market.slug} hits={vendorHits} />
-            {vendorLimit < filteredVendors.length ? (
-              <button type="button" onClick={() => setVendorLimit(filteredVendors.length)} className="min-h-11 text-base font-medium text-primary hover:underline">
+            {browse.vendorError ? (
+              <p className="text-base">
+                {browse.vendorError}{" "}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => browse.retry()}>
+                  Try again
+                </button>
+              </p>
+            ) : null}
+            <VendorGrid vendors={shownVendors} query={query} marketSlug={market.slug} hits={browse.vendorHits} />
+            {vendorLimit < browse.vendors.length ? (
+              <button type="button" onClick={() => setVendorLimit(browse.vendors.length)} className="min-h-11 text-base font-medium text-primary hover:underline">
                 Load more
               </button>
             ) : null}

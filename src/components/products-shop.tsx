@@ -152,6 +152,7 @@ export function ProductsShop({
   const focusIndex = useRef<number | null>(null);
   const requestId = useRef(0);
   const cachedFirstPage = useRef(isCachedCategoryQuery(initialQuery));
+  const quickOpener = useRef<HTMLElement | null>(null);
   const nowMs = useNow(renderedAt);
 
   useEffect(() => {
@@ -226,7 +227,15 @@ export function ProductsShop({
     const shortPage = next.page > 1 && initialItems.length < Math.min(initialTotal, PRODUCT_PAGE * next.page);
     const timer = !same || shortPage ? window.setTimeout(() => void syncFromUrl(next), 0) : 0;
     function onPop() {
-      void syncFromUrl(parseShopQuery(new URLSearchParams(window.location.search)));
+      const next = parseShopQuery(new URLSearchParams(window.location.search));
+      void syncFromUrl(next);
+      if (!next.open.startsWith("quick:")) {
+        const opener = quickOpener.current;
+        quickOpener.current = null;
+        window.setTimeout(() => {
+          if (opener && document.contains(opener)) opener.focus();
+        }, 0);
+      }
     }
     window.addEventListener("popstate", onPop);
     return () => {
@@ -349,15 +358,24 @@ export function ProductsShop({
   }
 
   function openQuick(item: ShopProduct) {
+    quickOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     go(patchShopQuery(query, { open: `quick:${item.id}` }), { overlay: true });
   }
 
   function closeOverlay() {
+    const opener = quickOpener.current;
+    quickOpener.current = null;
     if (overlayOpenedHere()) {
       window.history.back();
+      window.setTimeout(() => {
+        if (opener && document.contains(opener)) opener.focus();
+      }, 0);
       return;
     }
     go(patchShopQuery(query, { open: "" }), { replace: true });
+    window.setTimeout(() => {
+      if (opener && document.contains(opener)) opener.focus();
+    }, 0);
   }
 
   function saveItem(item: ShopProduct) {
@@ -394,7 +412,7 @@ export function ProductsShop({
   const category = query.aisle ? categories.find((item) => item.id === query.aisle) ?? null : null;
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-4 py-5 sm:px-6">
+    <div id="products-shop" className="mx-auto w-full max-w-[1320px] px-4 py-5 sm:px-6">
       {!isShopBrowse(query) ? (
         <Landing
           categories={categories}

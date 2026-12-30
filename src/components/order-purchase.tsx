@@ -8,7 +8,7 @@ import { formatPrice } from "@/lib/format";
 import { formatTorontoStamp } from "@/lib/selling";
 import { pickupChoiceLabel } from "@/lib/pickup-label";
 import { noteBuyEvent } from "@/lib/buy-events";
-import { orderGroups } from "@/lib/order-view";
+import { canReportNoShow, orderConflictLines, orderGroups } from "@/lib/order-view";
 import { useRouter } from "next/navigation";
 
 export type OrderLoaded = {
@@ -54,6 +54,7 @@ export function OrderPurchase({
   const nextVendor = loaded.vendors.find((item) => item.id === next?.vendor_id);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
+  const [payConflicts, setPayConflicts] = useState<string[]>([]);
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(0);
@@ -94,19 +95,36 @@ export function OrderPurchase({
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8">
-      <h1>Your order</h1>
+      {preview ? <h2>Your order</h2> : <h1>Your order</h1>}
       <p className="mt-2 text-base text-muted-foreground">
         Pickup name {loaded.purchase.pickup_name || "not set"}. Each vendor is paid separately.
       </p>
       {checking ? (
         <p className="mt-4 text-base" role="status">
           Checking your payment.{" "}
-          <button type="button" className="min-h-11 font-medium text-primary" onClick={() => window.location.reload()}>
+          <button
+            type="button"
+            className="min-h-11 font-medium text-primary"
+            onClick={() => {
+              if (preview) {
+                setActionNote("This preview does not refresh payment.");
+                return;
+              }
+              window.location.reload();
+            }}
+          >
             Refresh
           </button>
         </p>
       ) : null}
       {payError ? <p className="mt-4 text-sm text-destructive" role="alert">{payError}</p> : null}
+      {payConflicts.length ? (
+        <ul className="mt-4 grid gap-1" role="alert">
+          {payConflicts.map((line) => (
+            <li key={line} className="text-sm text-destructive">{line}</li>
+          ))}
+        </ul>
+      ) : null}
       {actionNote ? <p className="mt-4 text-sm" role="status">{actionNote}</p> : null}
       {next ? (
         <form
@@ -119,7 +137,10 @@ export function OrderPurchase({
             const result = await payOrderAction(purchaseId, String(next.id));
             if (result.status === "paid") router.refresh();
             else if (result.url) window.location.assign(result.url);
-            else if (result.error) setPayError(result.error);
+            else if (result.conflicts?.length) {
+              setPayConflicts(orderConflictLines(result.conflicts));
+              setPayError(null);
+            } else if (result.error) setPayError(result.error);
           }}
           className="mt-4"
         >
@@ -207,7 +228,7 @@ export function OrderPurchase({
                   Cancel
                 </button>
               ) : null}
-              {now > 0 && group.startsAt && group.endsAt && now >= Date.parse(group.startsAt) && now <= Date.parse(group.endsAt) ? (
+              {canReportNoShow({ status: charge.status, startsAt: group.startsAt, endsAt: group.endsAt, now }) ? (
                 <form action={async () => {
                   if (preview) { setActionNote("This preview does not report a no-show."); return; }
                   setBusy(true);

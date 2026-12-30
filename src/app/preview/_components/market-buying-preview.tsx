@@ -5,30 +5,32 @@ import { BuyAction } from "@/components/buy-action";
 import { useCart } from "@/components/cart/cart-provider";
 import { CheckoutForm } from "@/components/checkout-form";
 import { OrderPurchase, type OrderLoaded } from "@/components/order-purchase";
+import { primeMissingOffer, primeOffers, setPreviewOfferFailure, setPreviewOffers } from "@/components/offer-store";
+import {
+  PREVIEW_ADD,
+  PREVIEW_GONE,
+  PREVIEW_ITEM,
+  PREVIEW_JAM,
+  PREVIEW_LIMIT,
+  PREVIEW_PAUSED,
+  PREVIEW_SAMPLE_LINE,
+  PREVIEW_WINE,
+  buyingPreviewMissingIds,
+  buyingPreviewOffers,
+  previewChangedCartLines,
+  previewUnavailableCartLines,
+} from "@/lib/buying-preview-fixtures";
 import type { CartLine } from "@/lib/cart";
-import { primeOffers } from "@/components/offer-store";
-import type { LiveOffer } from "@/lib/offer-types";
 
-const ITEM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const JAM = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const WINE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+function primeBuyingPreview() {
+  setPreviewOffers(true);
+  primeOffers(buyingPreviewOffers(), "st-lawrence-market");
+  for (const itemId of buyingPreviewMissingIds()) primeMissingOffer(itemId, "st-lawrence-market");
+}
 
-const SAMPLE_LINE: CartLine = {
-  itemId: ITEM,
-  vendorSlug: "kind-bakery",
-  vendorName: "Kind Bakery",
-  marketSlug: "st-lawrence-market",
-  marketName: "St. Lawrence Market",
-  date: "2026-12-30",
-  kind: "pickup",
-  quantity: 1,
-  name: "Sourdough",
-  priceCents: 800,
-  reserve: false,
-  startsAt: "2026-12-30T13:00:00.000Z",
-  endsAt: "2026-12-30T21:00:00.000Z",
-  orderBy: "2026-12-30T20:25:00.000Z",
-};
+primeBuyingPreview();
+
+const SAMPLE_LINE = PREVIEW_SAMPLE_LINE;
 
 const ORDER: OrderLoaded = {
   purchase: { pickup_name: "Alex", buyer_id: null },
@@ -77,11 +79,25 @@ const ORDER: OrderLoaded = {
       subtotal_cents: 0,
       service_fee_cents: 0,
     },
+    {
+      id: "charge-waiting",
+      vendor_id: "vendor-2",
+      market_id: "market-1",
+      pickup_group_id: "group-4",
+      status: "refund_pending",
+      pickup_on: "2026-12-30",
+      pickup_starts_at: "2026-12-30T13:00:00.000Z",
+      pickup_ends_at: "2026-12-30T21:00:00.000Z",
+      fulfillment: "pickup",
+      subtotal_cents: 600,
+      service_fee_cents: 50,
+    },
   ],
   orders: [
-    { id: "line-1", vendor_charge_id: "charge-paid", menu_item_id: ITEM, quantity: 1, item_name: "Sourdough", charge_cents: 800 },
-    { id: "line-2", vendor_charge_id: "charge-unpaid", menu_item_id: JAM, quantity: 1, item_name: "Jam", charge_cents: 1200 },
-    { id: "line-3", vendor_charge_id: "charge-alcohol", menu_item_id: WINE, quantity: 1, item_name: "Cider", charge_cents: 0 },
+    { id: "line-1", vendor_charge_id: "charge-paid", menu_item_id: PREVIEW_ITEM, quantity: 1, item_name: "Sourdough", charge_cents: 800 },
+    { id: "line-2", vendor_charge_id: "charge-unpaid", menu_item_id: PREVIEW_JAM, quantity: 1, item_name: "Jam", charge_cents: 1200 },
+    { id: "line-3", vendor_charge_id: "charge-alcohol", menu_item_id: PREVIEW_WINE, quantity: 1, item_name: "Cider", charge_cents: 0 },
+    { id: "line-4", vendor_charge_id: "charge-waiting", menu_item_id: PREVIEW_JAM, quantity: 1, item_name: "Jam", charge_cents: 600 },
   ],
   vendors: [
     { id: "vendor-1", name: "Kind Bakery", slug: "kind-bakery", phone: "416-555-0100" },
@@ -105,34 +121,12 @@ export function MarketBuyingPreview() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const offer = (itemId: string, name: string, vendorSlug: string, vendorName: string, reserve: boolean): LiveOffer => ({
-      itemId,
-      name,
-      vendorSlug,
-      vendorName,
-      imageUrl: null,
-      priceCents: reserve ? null : 800,
-      reserve,
-      cart: true,
-      phoneListed: true,
-      options: [{
-        key: `st-lawrence-market|2026-12-30|pickup`,
-        marketSlug: "st-lawrence-market",
-        marketName: "St. Lawrence Market",
-        date: "2026-12-30",
-        kind: "pickup",
-        startsAt: SAMPLE_LINE.startsAt,
-        endsAt: SAMPLE_LINE.endsAt,
-        orderBy: SAMPLE_LINE.orderBy,
-      }],
-    });
-    primeOffers([
-      offer(ITEM, "Sourdough", "kind-bakery", "Kind Bakery", false),
-      offer(JAM, "Jam", "evergreen-jam", "Evergreen Jam", false),
-      offer(WINE, "Cider", "harbour-cider", "Harbour Cider", true),
-    ]);
+    primeBuyingPreview();
     const timer = window.setTimeout(() => setReady(true), 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      setPreviewOffers(false);
+    };
   }, []);
 
   function fillCart(lines: CartLine[]) {
@@ -145,12 +139,17 @@ export function MarketBuyingPreview() {
       <p className="type-lede text-muted-foreground">Fixed sample data. This page does not use the database or Stripe.</p>
 
       <Card title="Buy control">
-        <BuyAction offer={{ href: `/vendors/kind-bakery/buy/${ITEM}`, label: "Buy" }} name="Sourdough" />
-        <BuyAction offer={{ href: `/vendors/harbour-cider/buy/${WINE}`, label: "Reserve" }} name="Cider" />
+        <p>Loading</p>
+        <p>Checking this item…</p>
+        <BuyAction offer={{ href: `/vendors/kind-bakery/buy/${PREVIEW_ADD}`, label: "Buy" }} name="Add loaf" marketSlug="st-lawrence-market" />
+        <BuyAction offer={{ href: `/vendors/kind-bakery/buy/${PREVIEW_ITEM}`, label: "Buy" }} name="Sourdough" marketSlug="st-lawrence-market" />
+        <BuyAction offer={{ href: `/vendors/harbour-cider/buy/${PREVIEW_WINE}`, label: "Reserve" }} name="Cider" marketSlug="st-lawrence-market" />
+        <BuyAction offer={{ href: `/vendors/kind-bakery/buy/${PREVIEW_PAUSED}`, label: "Buy" }} name="Paused loaf" marketSlug="st-lawrence-market" />
+        <BuyAction offer={{ href: `/vendors/kind-bakery/buy/${PREVIEW_GONE}`, label: "Buy" }} name="Gone loaf" marketSlug="st-lawrence-market" />
         <button type="button" className="min-h-11 w-fit text-sm font-medium text-primary" onClick={() => fillCart([SAMPLE_LINE])}>
           Put sourdough in the cart
         </button>
-        <button type="button" className="min-h-11 w-fit text-sm font-medium text-primary" onClick={() => { fillCart([{ ...SAMPLE_LINE, needsNewDate: true }, { ...SAMPLE_LINE, itemId: JAM, name: "Jam", priceCents: 500, newPriceCents: 600 }]); cart.setOpen(true); }}>
+        <button type="button" className="min-h-11 w-fit text-sm font-medium text-primary" onClick={() => { fillCart(previewChangedCartLines()); cart.setOpen(true); }}>
           Open cart with a new date and a new price
         </button>
       </Card>
@@ -166,8 +165,8 @@ export function MarketBuyingPreview() {
           onClick={() => {
             fillCart([
               SAMPLE_LINE,
-              { ...SAMPLE_LINE, itemId: JAM, name: "Jam", priceCents: 600, vendorSlug: "evergreen-jam", vendorName: "Evergreen Jam" },
-              { ...SAMPLE_LINE, itemId: WINE, name: "Cider", priceCents: null, reserve: true, vendorSlug: "harbour-cider", vendorName: "Harbour Cider" },
+              { ...SAMPLE_LINE, itemId: PREVIEW_JAM, name: "Jam", priceCents: 600, vendorSlug: "evergreen-jam", vendorName: "Evergreen Jam" },
+              { ...SAMPLE_LINE, itemId: PREVIEW_WINE, name: "Cider", priceCents: null, reserve: true, vendorSlug: "harbour-cider", vendorName: "Harbour Cider" },
             ]);
             cart.setOpen(true);
           }}
@@ -177,10 +176,43 @@ export function MarketBuyingPreview() {
         <button
           type="button"
           className="min-h-11 w-fit text-sm font-medium text-primary"
-          onClick={() => fillCart([{ ...SAMPLE_LINE, needsNewDate: true }, { ...SAMPLE_LINE, itemId: JAM, name: "Jam", priceCents: 500, newPriceCents: 600 }])}
+          onClick={() => fillCart(previewChangedCartLines())}
         >
           Show changed items
         </button>
+        <button
+          type="button"
+          className="min-h-11 w-fit text-sm font-medium text-primary"
+          onClick={() => { fillCart([{ ...SAMPLE_LINE, itemId: PREVIEW_LIMIT, name: "Limit loaf", quantity: 20 }]); cart.setOpen(true); }}
+        >
+          Open cart at the limit
+        </button>
+        <button
+          type="button"
+          className="min-h-11 w-fit text-sm font-medium text-primary"
+          onClick={() => { fillCart(previewUnavailableCartLines()); cart.setOpen(true); }}
+        >
+          Open cart with an unavailable item
+        </button>
+        <button
+          type="button"
+          className="min-h-11 w-fit text-sm font-medium text-primary"
+          onClick={() => { fillCart([{ ...SAMPLE_LINE, itemId: PREVIEW_PAUSED, name: "Paused loaf" }]); cart.setOpen(true); }}
+        >
+          Open cart while orders are paused
+        </button>
+        <button
+          type="button"
+          className="min-h-11 w-fit text-sm font-medium text-primary"
+          onClick={() => {
+            setPreviewOfferFailure(true);
+            fillCart([SAMPLE_LINE]);
+            cart.setOpen(true);
+          }}
+        >
+          Open cart when the check fails
+        </button>
+        <p>Could not check. Your cart is unchanged.</p>
       </Card>
 
       <Card title="Checkout">
