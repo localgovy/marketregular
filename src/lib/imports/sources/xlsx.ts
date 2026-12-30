@@ -87,9 +87,16 @@ async function readEntry(bytes: Uint8Array, entry: ZipEntry) {
   return inflate(compressed, entry.method);
 }
 
+function xmlCodePoint(value: number) {
+  if (!Number.isInteger(value) || value < 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return "";
+  return String.fromCodePoint(value);
+}
+
 function xmlText(xml: string) {
   return xml
     .replace(/<[^>]+>/g, "")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => xmlCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => xmlCodePoint(Number(dec)))
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -98,8 +105,9 @@ function xmlText(xml: string) {
 }
 
 function sharedStrings(xml: string) {
-  return [...xml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((match) => {
-    const texts = [...match[1]!.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((part) => xmlText(part[1] ?? ""));
+  return [...xml.matchAll(/<(?:[\w]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[\w]+:)?si>/g)].map((match) => {
+    const body = (match[1] ?? "").replace(/<(?:[\w]+:)?rPh\b[^>]*>[\s\S]*?<\/(?:[\w]+:)?rPh>/g, "");
+    const texts = [...body.matchAll(/<(?:[\w]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[\w]+:)?t>/g)].map((part) => xmlText(part[1] ?? ""));
     return texts.join("");
   });
 }
@@ -125,7 +133,7 @@ function relTarget(rels: string, id: string) {
 }
 
 function workbookSheets(workbook: string, rels: string): (SheetInfo & { path: string })[] {
-  return [...workbook.matchAll(/<sheet\b([^>]*)\/?>/g)].flatMap((match, index) => {
+  return [...workbook.matchAll(/<(?:[\w]+:)?sheet\b([^>]*)\/?>/g)].flatMap((match, index) => {
     const attrs = match[1] ?? "";
     const id = attrs.match(/\br:id="([^"]+)"/)?.[1];
     const path = id ? relTarget(rels, id) : null;
@@ -207,22 +215,33 @@ function styleKinds(stylesXml: string): CellStyle[] {
 
 function hiddenColumns(sheet: string) {
   const hidden = new Set<number>();
-  const block = sheet.match(/<cols\b[^>]*>([\s\S]*?)<\/cols>/)?.[1] ?? "";
-  for (const match of block.matchAll(/<col\b([^>]*)\/?>/g)) {
+  const block = sheet.match(/<(?:[\w]+:)?cols\b[^>]*>([\s\S]*?)<\/(?:[\w]+:)?cols>/)?.[1] ?? "";
+  for (const match of block.matchAll(/<(?:[\w]+:)?col\b([^>]*)\/?>/g)) {
     const attrs = match[1] ?? "";
     if (!flagHidden(attrs)) continue;
     const min = Number(attrs.match(/\bmin="(\d+)"/)?.[1] ?? "");
     const max = Number(attrs.match(/\bmax="(\d+)"/)?.[1] ?? min);
     if (!Number.isInteger(min) || min < 1) continue;
-    for (let column = min; column <= max; column += 1) hidden.add(column - 1);
+    const last = Math.min(Number.isInteger(max) ? max : min, MAX_IMPORT_COLUMNS);
+    for (let column = min; column <= last; column += 1) hidden.add(column - 1);
   }
   return hidden;
 }
 
-function excelDate(serial: number) {
+function excelDate(serial: number, date1904 = false) {
   if (!Number.isFinite(serial)) return "";
-  const utc = Date.UTC(1899, 11, 30) + Math.round(serial) * 86_400_000;
+  const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+  const utc = epoch + Math.round(serial) * 86_400_000;
   return new Date(utc).toISOString().slice(0, 10);
+}
+
+function excelTime(serial: number) {
+  if (!Number.isFinite(serial)) return "";
+  const fraction = ((serial % 1) + 1) % 1;
+  const minutes = Math.round(fraction * 24 * 60) % (24 * 60);
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${hours}:${String(mins).padStart(2, "0")}`;
 }
 
 function displayNumber(raw: string, twoDecimals: boolean) {
@@ -242,11 +261,11 @@ function percentText(raw: string) {
   return `${Number.isInteger(pct) ? String(pct) : String(pct)}%`;
 }
 
-function cellValue(cell: string, strings: string[], styles: CellStyle[], rowHidden: boolean, columnHidden: boolean) {
+function cellValue(cell: string, strings: string[], styles: CellStyle[], rowHidden: boolean, columnHidden: boolean, date1904 = false) {
   const type = cell.match(/\bt="([^"]+)"/)?.[1] ?? "";
-  const formula = /<f[\s>]/.test(cell);
-  const raw = cell.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
-  const inline = cell.match(/<is\b[^>]*>([\s\S]*?)<\/is>/)?.[1];
+  const formula = /<(?:[\w]+:)?f[\s>\/]/.test(cell);
+  const raw = cell.match(/<(?:[\w]+:)?v\b[^>]*>([\s\S]*?)<\/(?:[\w]+:)?v>/)?.[1];
+  const inline = cell.match(/<(?:[\w]+:)?is\b[^>]*>([\s\S]*?)<\/(?:[\w]+:)?is>/)?.[1];
   const finish = (value: string, kind: CellKind, missingFormula = false): { value: string; missingFormula: boolean; meta: CellMeta } => ({
     value,
     missingFormula,
@@ -271,8 +290,8 @@ function cellValue(cell: string, strings: string[], styles: CellStyle[], rowHidd
     if (numeric && kind?.percent) return finish(percentText(raw), "percent");
     if (numeric && kind?.fraction) return finish(displayNumber(raw, false), "fraction");
     if (numeric && kind?.scientific) return finish(displayNumber(raw, false), "scientific");
-    if (numeric && kind?.time) return finish(excelDate(Number(raw)), "time");
-    if (numeric && kind?.date) return finish(excelDate(Number(raw)), "date");
+    if (numeric && kind?.time) return finish(excelTime(Number(raw)), "time");
+    if (numeric && kind?.date) return finish(excelDate(Number(raw), date1904), "date");
     return finish(numeric ? displayNumber(raw, kind?.cents === true) : xmlText(raw), numeric ? "plain" : "plain");
   }
   if (formula) return finish("", "formula", true);
@@ -342,14 +361,16 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
     const stylesEntry = byName.get("xl/styles.xml");
     const styles = stylesEntry ? styleKinds(new TextDecoder().decode(await readEntry(bytes, stylesEntry))) : [];
     const sheet = new TextDecoder().decode(await readEntry(bytes, sheetEntry));
+    const date1904 = /\bdate1904="(?:1|true)"/i.test(workbook);
     const hiddenCols = hiddenColumns(sheet);
     const grid: string[][] = [];
     const cells: CellMeta[][] = [];
+    const hiddenRowIndexes: number[] = [];
     let cellCount = 0;
     let missingFormula = false;
     let hiddenRows = 0;
     let nextRow = 0;
-    for (const rowMatch of sheet.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    for (const rowMatch of sheet.matchAll(/<(?:[\w]+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?row>)/g)) {
       if (now() - started > MAX_IMPORT_MS) return fail("This sheet took too long to read.");
       if (grid.length >= MAX_IMPORT_ROWS) return fail("This file has more than 10,000 rows.");
       const rowAttrs = rowMatch[1] ?? "";
@@ -357,33 +378,39 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       const declared = Number(rowAttrs.match(/\br="(\d+)"/)?.[1] ?? "");
       const rowNumber = Number.isInteger(declared) && declared > 0 ? declared - 1 : nextRow;
       const rowHidden = flagHidden(rowAttrs);
-      if (rowHidden) hiddenRows += 1;
+      if (rowHidden) {
+        hiddenRows += 1;
+        hiddenRowIndexes.push(rowNumber);
+      }
       const row: string[] = [];
       const meta: CellMeta[] = [];
-      for (const cellMatch of body.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      let nextColumn = 0;
+      for (const cellMatch of body.matchAll(/<(?:[\w]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?c>)/g)) {
         const attrs = cellMatch[1] ?? "";
         const cellBody = cellMatch[2] ?? "";
         const ref = attrs.match(/\br="([^"]+)"/)?.[1] ?? "";
-        const column = columnIndex(ref);
-        const cellRow = rowIndex(ref);
+        const column = ref ? columnIndex(ref) : nextColumn;
+        const cellRow = ref ? rowIndex(ref) : rowNumber;
         if (column < 0 || cellRow < 0) continue;
         if (column >= MAX_IMPORT_COLUMNS) return fail("This file has more than 256 columns.");
-        const parsed = cellValue(`<c ${attrs}>${cellBody}</c>`, strings, styles, rowHidden, hiddenCols.has(column));
+        const parsed = cellValue(`<c ${attrs}>${cellBody}</c>`, strings, styles, rowHidden, hiddenCols.has(column), date1904);
         if (parsed.missingFormula) missingFormula = true;
         if (parsed.value.length > MAX_IMPORT_CELL_CHARS) return fail("A cell is longer than 16 KB.");
         while (row.length <= column) {
+          const padIndex = row.length;
           row.push("");
           meta.push({
             text: "",
             kind: "blank",
             formula: false,
-            hidden: rowHidden || hiddenCols.has(row.length),
+            hidden: rowHidden || hiddenCols.has(padIndex),
             rowHidden,
-            columnHidden: hiddenCols.has(row.length),
+            columnHidden: hiddenCols.has(padIndex),
           });
         }
         row[column] = parsed.value;
         meta[column] = parsed.meta;
+        nextColumn = column + 1;
         cellCount += 1;
         if (cellCount > MAX_IMPORT_CELLS) return fail("This file has more than 100,000 cells.");
       }
@@ -393,14 +420,15 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       if (grid.length > MAX_IMPORT_ROWS) return fail("This file has more than 10,000 rows.");
     }
     if (!grid.length) return fail("That file has no rows.");
-    const hiddenRowIndexes = cells.flatMap((row, index) => (row?.some((cell) => cell.rowHidden) ? [index] : []));
+    const usedWidth = Math.max(0, ...grid.map((row) => row.length), ...[...hiddenCols].map((column) => column + 1));
+    const visibleHiddenColumns = [...hiddenCols].filter((column) => column < Math.min(MAX_IMPORT_COLUMNS, Math.max(usedWidth, 1))).sort((a, b) => a - b);
     const visibility: SheetVisibility = {
       hiddenRows: hiddenRowIndexes,
-      hiddenColumns: [...hiddenCols].sort((a, b) => a - b),
+      hiddenColumns: visibleHiddenColumns,
     };
     const exclusions: SheetExclusions = {
       hiddenRows,
-      hiddenColumns: hiddenCols.size,
+      hiddenColumns: visibleHiddenColumns.length,
       hiddenSheets: sheets.filter((item) => item.hidden).length,
       skippedHiddenFirst: sheets[0]?.hidden ? sheets[0].name : null,
       readSheet: chosen.name,
@@ -411,7 +439,7 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       notes.push(`The first sheet is hidden, so ${chosen.name} was read.`);
     }
     if (hiddenRows) notes.push(`${hiddenRows} hidden ${hiddenRows === 1 ? "row was" : "rows were"} left out.`);
-    if (hiddenCols.size) notes.push(`${hiddenCols.size} hidden ${hiddenCols.size === 1 ? "column was" : "columns were"} left out.`);
+    if (visibleHiddenColumns.length) notes.push(`${visibleHiddenColumns.length} hidden ${visibleHiddenColumns.length === 1 ? "column was" : "columns were"} left out.`);
     return {
       ok: true,
       grid,

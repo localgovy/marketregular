@@ -121,14 +121,29 @@ export type ColumnContext = {
   grid?: readonly (readonly string[])[];
   firstRow?: number;
   lastRow?: number;
+  hiddenRows?: Iterable<number>;
+  hiddenColumns?: Iterable<number>;
 };
+
+function hiddenSets(context?: ColumnContext) {
+  return {
+    hiddenRows: new Set(context?.hiddenRows ?? []),
+    hiddenColumns: new Set(context?.hiddenColumns ?? []),
+  };
+}
 
 function emptyColumns(headers: readonly string[], context?: ColumnContext) {
   const empty = new Set<number>();
   if (!context?.grid || context.firstRow == null || context.lastRow == null) return empty;
+  const { hiddenRows, hiddenColumns } = hiddenSets(context);
   for (let index = 0; index < headers.length; index += 1) {
+    if (hiddenColumns.has(index)) {
+      empty.add(index);
+      continue;
+    }
     let filled = false;
     for (let row = context.firstRow; row <= context.lastRow; row += 1) {
+      if (hiddenRows.has(row)) continue;
       if ((context.grid[row]?.[index] ?? "").trim()) {
         filled = true;
         break;
@@ -144,8 +159,11 @@ const SAMPLE_PHONE = /^(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}
 
 function columnSamples(context: ColumnContext | undefined, index: number) {
   if (!context?.grid || context.firstRow == null || context.lastRow == null) return [];
+  const { hiddenRows, hiddenColumns } = hiddenSets(context);
+  if (hiddenColumns.has(index)) return [];
   const samples: string[] = [];
   for (let row = context.firstRow; row <= context.lastRow; row += 1) {
+    if (hiddenRows.has(row)) continue;
     const value = (context.grid[row]?.[index] ?? "").trim();
     if (value) samples.push(value);
   }
@@ -280,9 +298,10 @@ function toCents(whole: string, fraction: string) {
   return cents > 0 && cents <= 1_000_000 ? cents : null;
 }
 
-/** A whole number the owner has said is already in cents. Decimals stay unread. */
+/** A whole number the owner has said is already in cents. Decimals stay unread. Dollar marks stay dollars. */
 export function plainCents(raw: unknown) {
   if (typeof raw !== "string") return null;
+  if (/\$|cad|ca\$|c\$/i.test(raw)) return null;
   const text = stripCurrency(raw).replace(/[\s$]/g, "");
   if (!/^\d{1,7}$/.test(text)) return null;
   const cents = Number.parseInt(text, 10);

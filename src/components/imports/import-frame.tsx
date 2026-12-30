@@ -5,8 +5,9 @@ import { ImportDesk } from "@/components/imports/import-desk";
 import { parseDeskMessage, sameFrame, snapshotWithImportedPrices, type DeskEnvelope } from "@/lib/imports/desk-channel";
 import type { MarketImportSnapshot, VendorImportSnapshot } from "@/lib/imports/snapshot";
 
-function subscribe() {
-  return () => undefined;
+function subscribe(onStoreChange: () => void) {
+  window.addEventListener("hashchange", onStoreChange);
+  return () => window.removeEventListener("hashchange", onStoreChange);
 }
 
 function readFrameMode(): "framed" | "direct" {

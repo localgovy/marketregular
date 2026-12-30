@@ -20,9 +20,32 @@ import { cellRef, displayCell, foldLabel, headerKey, looksLikeSize, matchKey, me
 import { extremePriceChange, heldMenuIds, menuProtected, savedFold } from "@/lib/imports/prices";
 import { sensitiveCell } from "@/lib/imports/privacy";
 import { isTotalLabel, sameHeaderRow, type CellGrid, type TableRange } from "@/lib/imports/regions";
-import type { ImportKind } from "@/lib/imports/registry";
+import { DESTINATIONS, type ImportKind } from "@/lib/imports/registry";
 import { collectOptionSize, interpretCrossColumns } from "@/lib/imports/cross-column";
 import { unsafePriceKind, unsafePriceReason, visibilityFromCells, type CellMeta, type SheetVisibility } from "@/lib/imports/sources/cells";
+
+const RETAIL_HEADERS = new Set<string>([
+  ...DESTINATIONS.menu.retail,
+  "price",
+  "prix",
+  "cad",
+  "unit price",
+  "prix unitaire",
+]);
+
+function packSize(value: string) {
+  const trimmed = value.trim();
+  return looksLikeSize(trimmed) || /^(?:xxs|xs|s|m|l|xl|xxl)$/i.test(trimmed) || /^\d+(?:[.,]\d+)?$/.test(trimmed);
+}
+
+function bareSizeAmount(value: string) {
+  const trimmed = value.trim().replace(",", ".");
+  return /^\d+(?:\.\d+)?$/.test(trimmed) ? trimmed : "";
+}
+
+function retailHeader(header: string) {
+  return RETAIL_HEADERS.has(headerKey(header));
+}
 
 export type MenuSnapshotItem = {
   id: string;
@@ -109,21 +132,24 @@ function pushCount(counts: Record<ReviewState, number>, state: ReviewState) {
   counts[state] += 1;
 }
 
-function looseMenuMatch(sheetName: string, menuName: string) {
-  if (!sheetName.trim() || foldLabel(sheetName) === foldLabel(menuName)) return false;
-  const sheetKey = menuMatchKey(sheetName);
+function looseMenuMatch(sheetName: string, menuName: string, size?: string | null) {
+  const sheet = size ? `${sheetName} ${size}` : sheetName;
+  if (!sheet.trim() || foldLabel(sheetName) === foldLabel(menuName) || foldLabel(sheet) === foldLabel(menuName)) return false;
+  if (sizeKey(sheet) === sizeKey(menuName) || sizeKey(sheetName) === sizeKey(menuName)) return false;
+  const sheetKey = menuMatchKey(sheet);
   return Boolean(sheetKey) && sheetKey === menuMatchKey(menuName);
 }
 
 function priceFlags(input: {
   sheetName: string;
+  size?: string | null;
   matched: { name: string; priceCents: number | null } | null;
   priceCents: number | null;
   unitBlocked: boolean;
   confirmed: boolean;
   formula: boolean;
 }) {
-  const loose = input.matched ? looseMenuMatch(input.sheetName, input.matched.name) : false;
+  const loose = input.matched ? looseMenuMatch(input.sheetName, input.matched.name, input.size) : false;
   const extreme = Boolean(
     input.matched && input.priceCents != null && extremePriceChange(input.matched.priceCents, input.priceCents),
   );
@@ -201,18 +227,45 @@ function namedRecords(index: MenuIndex, key: string) {
   return index.byKey.get(key) ?? [];
 }
 
-function suggestionForMenu(index: MenuIndex, name: string, size: string | null) {
+function ignoredSize(size: string | null) {
+  return Boolean(size && ["each", "unit", "regular", "default title"].includes(menuMatchKey(size)));
+}
+
+function packedSizeOf(size: string | null) {
+  return size && !ignoredSize(size) && packSize(size) ? sizeKey(size) : "";
+}
+
+function menuSizeHits(index: MenuIndex, name: string, size: string | null) {
   const nameKey = menuMatchKey(name);
-  if (!nameKey) return null;
-  const ignoredSize = size && ["each", "unit", "regular", "default title"].includes(menuMatchKey(size));
-  const packedSize = size && !ignoredSize ? sizeKey(size) : "";
-  if (!packedSize) {
-    const hits = namedRecords(index, nameKey);
-    return hits.length === 1 ? hits[0]! : null;
-  }
+  if (!nameKey) return [];
+  const packedSize = packedSizeOf(size);
+  if (!packedSize) return namedRecords(index, nameKey);
   const sizeInName = ` ${nameKey} `.includes(` ${packedSize} `);
   const combinedKey = menuMatchKey(`${name} ${size ?? ""}`);
-  const hits = index.items.filter((record) => record.key === combinedKey || (sizeInName && record.key === nameKey));
+  const bare = size ? bareSizeAmount(size) : "";
+  return index.items.filter((record) => {
+    if (record.key === combinedKey || (sizeInName && record.key === nameKey)) return true;
+    if (!bare) return false;
+    const prefix = `${nameKey} ${bare}`;
+    return record.key === prefix || record.key.startsWith(`${prefix} `);
+  });
+}
+
+function menuFitsSize(menuName: string, name: string, size: string | null) {
+  if (!packedSizeOf(size)) return true;
+  const nameKey = menuMatchKey(name);
+  const menuKey = menuMatchKey(menuName);
+  const packedSize = packedSizeOf(size);
+  const sizeInName = ` ${nameKey} `.includes(` ${packedSize} `);
+  if (menuKey === menuMatchKey(`${name} ${size ?? ""}`) || (sizeInName && menuKey === nameKey)) return true;
+  const bare = size ? bareSizeAmount(size) : "";
+  if (!bare) return false;
+  const prefix = `${nameKey} ${bare}`;
+  return menuKey === prefix || menuKey.startsWith(`${prefix} `);
+}
+
+function suggestionForMenu(index: MenuIndex, name: string, size: string | null) {
+  const hits = menuSizeHits(index, name, size);
   return hits.length === 1 ? hits[0]! : null;
 }
 
@@ -227,9 +280,10 @@ function suggestionForRoster(records: readonly RosterSnapshotItem[], name: strin
   return stalls.length === 1 ? stalls[0]! : null;
 }
 
-function filledValues(grid: CellGrid, row: number, range: TableRange) {
+function filledValues(grid: CellGrid, row: number, range: TableRange, hiddenColumns?: ReadonlySet<number>) {
   const values: string[] = [];
   for (let column = range.firstColumn; column <= range.lastColumn; column += 1) {
+    if (hiddenColumns?.has(column)) continue;
     const value = (grid[row]?.[column] ?? "").trim();
     if (value) values.push(value);
   }
@@ -249,6 +303,8 @@ function sectionHeadings(
   range: TableRange,
   header: readonly string[],
   names: readonly string[],
+  hiddenRows?: ReadonlySet<number>,
+  hiddenColumns?: ReadonlySet<number>,
 ) {
   const key = [
     range.headerRow,
@@ -258,20 +314,38 @@ function sectionHeadings(
     range.lastColumn,
     header.join("\0"),
     names.join("\0"),
+    [...(hiddenRows ?? [])].join(","),
+    [...(hiddenColumns ?? [])].join(","),
   ].join("\n");
   const cached = headingCache.get(grid);
   if (cached?.key === key) return cached.headings;
   const foldedNames = new Set(names.map((name) => foldLabel(name)));
+  const matchNames = new Set(names.map((name) => menuMatchKey(name)));
   const headings = new Set<number>();
+  let visibleWidth = 0;
+  for (let column = range.firstColumn; column <= range.lastColumn; column += 1) {
+    if (!hiddenColumns?.has(column)) visibleWidth += 1;
+  }
   let contentBelow = false;
   for (let row = range.lastRow; row >= range.firstRow; row -= 1) {
+    if (hiddenRows?.has(row)) continue;
     if (sameHeaderRow(header, grid[row] ?? [])) continue;
-    const values = filledValues(grid, row, range);
+    const values: string[] = [];
+    for (let column = range.firstColumn; column <= range.lastColumn; column += 1) {
+      if (hiddenColumns?.has(column)) continue;
+      const value = (grid[row]?.[column] ?? "").trim();
+      if (value) values.push(value);
+    }
+    const label = values[0] ?? "";
+    const tokens = foldLabel(label).split(" ").filter(Boolean);
     if (
       values.length === 1 &&
       contentBelow &&
-      !isTotalLabel(values[0]!) &&
-      !foldedNames.has(foldLabel(values[0]!))
+      !isTotalLabel(label) &&
+      !foldedNames.has(foldLabel(label)) &&
+      !matchNames.has(menuMatchKey(label)) &&
+      (tokens.length < 2 || visibleWidth >= 3) &&
+      !looksLikeSize(label)
     ) {
       headings.add(row);
     }
@@ -281,9 +355,10 @@ function sectionHeadings(
   return headings;
 }
 
-function contentEnd(row: readonly string[]) {
+function contentEnd(row: readonly string[], hiddenColumns?: ReadonlySet<number>) {
   let end = -1;
   row.forEach((cell, index) => {
+    if (hiddenColumns?.has(index)) return;
     if (cell.trim()) end = index;
   });
   return end;
@@ -394,10 +469,15 @@ export function reviewGrid(input: {
   const presence = statusPresence(header, inactive);
   const applications = applicationLike(header);
   const namedApplication = applicationHeader(header);
-  const columns = classifyColumns(kindFor(input.purpose), header, input.overrides, {
+  const columns = classifyColumns(kindFor(input.purpose), header, {
+    skip: [...(input.overrides?.skip ?? []), ...visibility.hiddenColumns],
+    fields: input.overrides?.fields,
+  }, {
     grid: input.grid,
     firstRow: input.range.firstRow,
     lastRow: input.range.lastRow,
+    hiddenRows: visibility.hiddenRows,
+    hiddenColumns: visibility.hiddenColumns,
   });
   const visible = columns.filter(
     (column) =>
@@ -410,11 +490,16 @@ export function reviewGrid(input: {
     if (!column.hint || (column.action !== "unmapped" && column.action !== "skip")) continue;
     warnings.push(columnHintMessage(column.index, header[column.index] ?? "", column.hint));
   }
+  const hiddenRetailIndex = [...visibility.hiddenColumns].find((index) => {
+    if (index < input.range.firstColumn || index > input.range.lastColumn) return false;
+    return retailHeader(header[index] ?? "");
+  });
   const retailColumn = visible.find((column) => column.field === "retail" && column.action === "review");
   let unitCaution: string | null = null;
   if (retailColumn) {
     const samples: string[] = [];
     for (let row = input.range.firstRow; row <= input.range.lastRow; row += 1) {
+      if (visibility.hiddenRows.has(row)) continue;
       samples.push(cell(input.grid, row, retailColumn.index));
     }
     unitCaution = dollarWarning(header[retailColumn.index] ?? "", samples);
@@ -434,7 +519,7 @@ export function reviewGrid(input: {
   );
   const useMarks = !hasDaysField && dayColumns.length >= 1;
   const existingNames = (input.purpose === "menu" ? input.menu ?? [] : input.roster ?? []).map((record) => record.name);
-  const headings = sectionHeadings(input.grid, input.range, header, existingNames);
+  const headings = sectionHeadings(input.grid, input.range, header, existingNames, visibility.hiddenRows, visibility.hiddenColumns);
   const menuIndex = buildMenuIndex(input.menu ?? []);
   const held = menuIndex.held;
   const rows: ReviewRow[] = [];
@@ -457,9 +542,9 @@ export function reviewGrid(input: {
     }
     if (!inRange.some((value, offset) => !visibility.hiddenColumns.has(input.range.firstColumn + offset) && value.trim())) continue;
     if (sameHeaderRow(header, source)) continue;
-    const occupied = filledValues(input.grid, sourceRow, input.range);
+    const occupied = filledValues(input.grid, sourceRow, input.range, visibility.hiddenColumns);
     if (occupied.length > 0 && isTotalLabel(occupied[0]!)) continue;
-    if (parsedWidth > 0 && contentEnd(source) >= parsedWidth) {
+    if (parsedWidth > 0 && contentEnd(source, visibility.hiddenColumns) >= parsedWidth) {
       const row = blankRow(sourceRow, input.range, "held", "This row does not line up with the header.");
       pushCount(counts, row.state);
       rows.push(row);
@@ -502,7 +587,7 @@ export function reviewGrid(input: {
     }
 
     const priceMeta = retailColumn ? cellMeta(input.cells, sourceRow, retailColumn.index) : undefined;
-    const priceHidden = Boolean(retailColumn && visibility.hiddenColumns.has(retailColumn.index));
+    const priceHidden = !retailColumn && hiddenRetailIndex != null;
     const priceDisplay = retailColumn && !priceHidden ? cell(input.grid, sourceRow, retailColumn.index) : "";
     const unsafePrice = unsafePriceKind(priceMeta?.kind) ? priceMeta?.kind : undefined;
     const formulaPrice = priceMeta?.formula === true;
@@ -543,7 +628,7 @@ export function reviewGrid(input: {
       priceDisplay,
       priceCents,
       retailCollision: visible.some((column) => column.action === "collision" && !column.field) && Boolean(priceDisplay),
-      hasRetail: Boolean(retailColumn),
+      hasRetail: Boolean(retailColumn) || priceHidden,
       weekdays,
       dayOutcome: parsedDays,
       stall: values.get("stall") ?? null,
@@ -575,9 +660,19 @@ export function reviewGrid(input: {
   for (const row of rows) {
     if (!row.suggestedRecordId || row.selectedRecordId) continue;
     if ((suggestionCounts.get(row.suggestedRecordId) ?? 0) < 2) continue;
-    row.reason = "Pick one item for this price.";
+    if (row.state === "held" || row.state === "excluded" || row.needsFormulaConfirm || /dollars or cents|formula/i.test(row.reason)) {
+      row.includeInBatch = false;
+      continue;
+    }
+    row.reason = input.purpose === "menu" ? "Pick one item for this price." : row.reason;
     row.includeInBatch = false;
-    row.state = "review";
+    if (input.purpose === "menu") row.state = "review";
+  }
+  const taken = new Set(rows.flatMap((row) => (row.selectedRecordId ? [row.selectedRecordId] : [])));
+  for (const row of rows) {
+    if (row.suggestedRecordId && taken.has(row.suggestedRecordId) && !row.selectedRecordId) {
+      row.includeInBatch = false;
+    }
   }
   counts.ready = 0;
   counts.review = 0;
@@ -751,42 +846,43 @@ function menuRow(
   const suggestion = suggestionForMenu(index, args.itemName, args.size);
   const selected = args.selected ? index.byId.get(args.selected) ?? null : null;
   const target = selected;
+  const flavour = interpretCrossColumns({
+    headers: args.header ?? [],
+    values: args.rowValues ?? [],
+    hiddenColumns: args.hiddenColumns,
+    matchedName: (target ?? suggestion)?.name ?? null,
+  });
   if (!target) {
+    if (flavour) {
+      return { ...base, suggestedRecordId: null, includeInBatch: false, state: "review", reason: flavour.reason };
+    }
     if (suggestion && index.protectedIds.has(suggestion.id)) {
       return { ...base, state: "held", reason: "Change this price on the item. Items for sale, and alcohol, stay on the item." };
     }
-    if (suggestion && args.held.has(suggestion.id)) {
-      return { ...base, state: "held", reason: "Another item shares this name." };
-    }
     const nameKey = menuMatchKey(args.itemName);
     const hits = nameKey ? namedRecords(index, nameKey) : [];
+    const sizeHits = menuSizeHits(index, args.itemName, args.size);
+    if ((suggestion && args.held.has(suggestion.id)) || (!suggestion && hits.length > 1)) {
+      return { ...base, state: "held", reason: "Another item shares this name." };
+    }
+    if (!suggestion && sizeHits.length > 1) {
+      return { ...base, state: "review", reason: "Pick one item for this price." };
+    }
+    if (!suggestion && hits.length > 0 && packedSizeOf(args.size) && !hits.some((item) => menuFitsSize(item.name, args.itemName ?? "", args.size))) {
+      return { ...base, state: "review", reason: "The size on the sheet does not match this menu item." };
+    }
     if (!suggestion && hits.length > 0) {
       return { ...base, state: "review", reason: "Pick one item for this price." };
     }
     const flags = priceFlags({
       sheetName: args.itemName,
+      size: args.size,
       matched: suggestion,
       priceCents: args.priceCents,
       unitBlocked: args.unitBlocked,
       confirmed: args.confirmed,
       formula: args.formulaPrice === true,
     });
-    const flavour = suggestion
-      ? interpretCrossColumns({
-          headers: args.header ?? [],
-          values: args.rowValues ?? [],
-          hiddenColumns: args.hiddenColumns,
-          matchedName: suggestion.name,
-        })
-      : interpretCrossColumns({
-          headers: args.header ?? [],
-          values: args.rowValues ?? [],
-          hiddenColumns: args.hiddenColumns,
-          matchedName: "",
-        });
-    if (flavour) {
-      return { ...base, suggestedRecordId: null, includeInBatch: false, state: "review", reason: flavour.reason };
-    }
     const matchReason = suggestion ? matchReasonFor(args.itemName ?? "", args.size, suggestion.name) : "";
     return {
       ...base,
@@ -812,6 +908,9 @@ function menuRow(
   if (index.protectedIds.has(target.id) || menuProtected(target)) {
     return { ...base, state: "held", reason: "Change this price on the item. Items for sale, and alcohol, stay on the item." };
   }
+  if (!menuFitsSize(target.name, args.itemName ?? "", args.size)) {
+    return { ...base, selectedRecordId: null, includeInBatch: false, state: "review", reason: "The size on the sheet does not match this menu item." };
+  }
   const sameName = index.items.filter((item) => item.fold === foldLabel(target.name) || item.saved === savedFold(target.name));
   if (sameName.length > 1) {
     return { ...base, state: "held", reason: "Another item shares this name." };
@@ -830,6 +929,7 @@ function menuRow(
   }
   const flags = priceFlags({
     sheetName: args.itemName,
+    size: args.size,
     matched: target,
     priceCents: args.priceCents,
     unitBlocked: args.unitBlocked,

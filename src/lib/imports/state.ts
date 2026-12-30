@@ -59,7 +59,7 @@ export function withGrid(
   cells?: CellMeta[][],
   visibility?: import("@/lib/imports/sources/cells").SheetVisibility,
 ): ImportDesk {
-  const presented = presentGrid(grid);
+  const presented = presentGrid(grid, visibility, cells);
   return {
     ...desk,
     grid: presented.grid,
@@ -70,8 +70,8 @@ export function withGrid(
     selections: {},
     moneyUnit: null,
     confirmedRows: [],
-    cells,
-    visibility,
+    cells: presented.cells,
+    visibility: presented.visibility,
   };
 }
 
@@ -85,7 +85,7 @@ export function reviewDesk(desk: ImportDesk): ReviewResult {
       amountUnitRequired: false,
     };
   }
-  const suggested = suggestRange(desk.grid);
+  const suggested = suggestRange(desk.grid, desk.visibility);
   const warnings = [
     ...(desk.sourceWarning ? [desk.sourceWarning] : []),
     ...(suggested.ok

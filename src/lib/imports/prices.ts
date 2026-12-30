@@ -1,5 +1,5 @@
 import { savedItemName } from "@/lib/product-saves";
-import { foldLabel } from "@/lib/imports/normalize";
+import { foldLabel, menuMatchKey } from "@/lib/imports/normalize";
 
 export type MenuIdentity = {
   id: string;
@@ -35,6 +35,7 @@ export function heldMenuIds(records: readonly { id: string; name: string }[]) {
   for (const record of records) {
     add(`exact:${foldLabel(record.name)}`, record.id);
     add(`saved:${savedFold(record.name)}`, record.id);
+    add(`match:${menuMatchKey(record.name)}`, record.id);
   }
   for (const ids of groups.values()) {
     if (new Set(ids).size < 2) continue;

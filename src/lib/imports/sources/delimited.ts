@@ -91,8 +91,14 @@ function brokenQuote(errors: Papa.ParseError[]) {
   return errors.some((error) => error.type === "Quotes" || error.code === "MissingQuotes" || error.code === "InvalidQuotes");
 }
 
-/** UTF-8 first. Windows-1252 only when the bytes are not valid UTF-8. */
+/** UTF-8 first. UTF-16 when a BOM is present. Windows-1252 only when the bytes are not valid UTF-8. */
 export function decodeImportText(bytes: Uint8Array) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return { text: new TextDecoder("utf-16le").decode(bytes.subarray(2)), windows: false };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return { text: new TextDecoder("utf-16be").decode(bytes.subarray(2)), windows: false };
+  }
   try {
     return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), windows: false };
   } catch {

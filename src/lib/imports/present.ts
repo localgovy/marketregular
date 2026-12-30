@@ -135,9 +135,10 @@ function headerLabel(header: readonly string[], index: number) {
   return label || `Column ${index + 1}`;
 }
 
-function columnFilled(grid: CellGrid, range: TableRange, index: number, label: string) {
+function columnFilled(grid: CellGrid, range: TableRange, index: number, label: string, hiddenRows?: ReadonlySet<number>) {
   if (label !== `Column ${index + 1}`) return true;
   for (let row = range.firstRow; row <= range.lastRow; row += 1) {
+    if (hiddenRows?.has(row)) continue;
     if ((grid[row]?.[index] ?? "").trim()) return true;
   }
   return false;
@@ -148,16 +149,22 @@ export function columnPicture(
   grid: CellGrid,
   range: TableRange | null,
   overrides?: ColumnOverrides,
-  visibility?: { hiddenColumns: number[] },
+  visibility?: { hiddenRows?: number[]; hiddenColumns: number[] },
 ): ColumnPicture {
   if (!range) return EMPTY_PICTURE;
   const hiddenColumns = new Set(visibility?.hiddenColumns ?? []);
+  const hiddenRows = new Set(visibility?.hiddenRows ?? []);
   const header = [...(grid[range.headerRow] ?? [])];
   while (header.length <= range.lastColumn) header.push("");
-  const columns = classifyColumns(kind, header, overrides, {
+  const columns = classifyColumns(kind, header, {
+    skip: [...(overrides?.skip ?? []), ...hiddenColumns],
+    fields: overrides?.fields,
+  }, {
     grid,
     firstRow: range.firstRow,
     lastRow: range.lastRow,
+    hiddenRows: visibility?.hiddenRows,
+    hiddenColumns,
   }).filter((column) => column.index >= range.firstColumn && column.index <= range.lastColumn && !hiddenColumns.has(column.index));
   const hasDays = columns.some((column) => column.field === "days" && column.action !== "skip" && column.action !== "collision");
   const dayColumns = columns.filter(
@@ -198,12 +205,12 @@ export function columnPicture(
         if (!leftOut.includes(label)) leftOut.push(label);
         continue;
       }
-      if (skipped.has(column.index) && columnFilled(grid, range, column.index, label)) {
+      if (skipped.has(column.index) && columnFilled(grid, range, column.index, label, hiddenRows)) {
         unused.push({ index: column.index, label });
       }
       continue;
     }
-    if (column.action === "unmapped" && columnFilled(grid, range, column.index, label)) {
+    if (column.action === "unmapped" && columnFilled(grid, range, column.index, label, hiddenRows)) {
       unused.push({ index: column.index, label, hint: column.hint });
     }
   }
@@ -241,11 +248,19 @@ export function inferMarketPurpose(grid: CellGrid, range: TableRange | null, ina
  * Amounts that fit both, or neither, leave the choice open.
  * A blank cell is ignored. A value that fits neither does not override a clear amount.
  */
-export function inferPriceLocale(grid: CellGrid, range: TableRange | null, column: number | null): "en-CA" | "fr-CA" | null {
+export function inferPriceLocale(
+  grid: CellGrid,
+  range: TableRange | null,
+  column: number | null,
+  visibility?: { hiddenRows?: number[]; hiddenColumns?: number[] },
+): "en-CA" | "fr-CA" | null {
   if (!range || column == null) return null;
+  if (visibility?.hiddenColumns?.includes(column)) return null;
+  const hiddenRows = new Set(visibility?.hiddenRows ?? []);
   let enOnly = 0;
   let frOnly = 0;
   for (let row = range.firstRow; row <= range.lastRow; row += 1) {
+    if (hiddenRows.has(row)) continue;
     const value = (grid[row]?.[column] ?? "").trim();
     if (!value) continue;
     const en = cad(value, "en-CA") != null;

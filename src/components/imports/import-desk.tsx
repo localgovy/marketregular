@@ -20,7 +20,7 @@ import { presentGrid } from "@/lib/imports/regions";
 import type { ImportSnapshot } from "@/lib/imports/snapshot";
 import { TEXT_EXPORT_NOTE } from "@/lib/imports/sources/limits";
 import { decodeImportText } from "@/lib/imports/sources/delimited";
-import { blankHiddenCells, type CellMeta, type SheetInfo, type SheetVisibility } from "@/lib/imports/sources/cells";
+import { type CellMeta, type SheetInfo, type SheetVisibility } from "@/lib/imports/sources/cells";
 import { looksLikeXls, looksLikeXlsx } from "@/lib/imports/sources/xlsx";
 import { readDelimited, readXlsx } from "@/lib/imports/sources/worker-client";
 import type { MoneyUnit } from "@/lib/imports/diff";
@@ -127,12 +127,12 @@ export function ImportDesk({
     [snapshot.kind, grid, range, overrides, visibility],
   );
   const inferredPurpose = useMemo(
-    () => (snapshot.kind === "market" ? inferMarketPurpose(grid, range, overrides.skip ?? []) : null),
-    [snapshot.kind, grid, range, overrides],
+    () => (snapshot.kind === "market" ? inferMarketPurpose(grid, range, [...(overrides.skip ?? []), ...(visibility?.hiddenColumns ?? [])]) : null),
+    [snapshot.kind, grid, range, overrides, visibility],
   );
   const inferredLocale = useMemo(
-    () => (snapshot.kind === "vendor" ? inferPriceLocale(grid, range, picture.retailIndex) : null),
-    [snapshot.kind, grid, range, picture.retailIndex],
+    () => (snapshot.kind === "vendor" ? inferPriceLocale(grid, range, picture.retailIndex, visibility) : null),
+    [snapshot.kind, grid, range, picture.retailIndex, visibility],
   );
   const purpose: ImportPurpose | null =
     snapshot.kind === "vendor" ? "menu" : purposeChoice === "auto" ? (inferredPurpose === "ask" || !inferredPurpose ? null : inferredPurpose) : purposeChoice;
@@ -219,7 +219,7 @@ export function ImportDesk({
           setSourceError("This is an older Excel file. Export a CSV, or copy the cells.");
           return;
         }
-        if (looksLikeXlsx(bytes) || source.name.toLowerCase().endsWith(".xlsx")) {
+        if (looksLikeXlsx(bytes)) {
           setPaste("");
           const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
           setXlsxBuffer(buffer);
@@ -234,22 +234,28 @@ export function ImportDesk({
         }
       }
     } catch {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        setReading(false);
+        return;
+      }
       setReading(false);
       setSourceError("That file couldn’t be read. Try choosing it again.");
       return;
     }
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) {
+      setReading(false);
+      return;
+    }
     setReading(false);
     if (!result.ok) {
       setSourceError(result.error);
       setPhase("paste");
       return;
     }
-    const presented = presentGrid(result.grid);
-    setGrid(blankHiddenCells(presented.grid, result.visibility));
-    setCells(result.cells);
-    setVisibility(result.visibility);
+    const presented = presentGrid(result.grid, result.visibility, result.cells);
+    setGrid(presented.grid);
+    setCells(presented.cells);
+    setVisibility(presented.visibility);
     setSheets(result.sheets ?? []);
     setSheetIndex(result.sheets?.find((sheet) => !sheet.hidden)?.index ?? null);
     setNote(result.note);
@@ -271,24 +277,31 @@ export function ImportDesk({
     readRef.current = controller;
     setReading(true);
     const result = await readXlsx(xlsxBuffer.slice(0), controller.signal, index);
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) {
+      setReading(false);
+      return;
+    }
     setReading(false);
     if (!result.ok) {
       setSourceError(result.error);
+      setMessage(result.error);
       return;
     }
-    const presented = presentGrid(result.grid);
+    const presented = presentGrid(result.grid, result.visibility, result.cells);
     setSheetIndex(index);
-    setGrid(blankHiddenCells(presented.grid, result.visibility));
-    setCells(result.cells);
-    setVisibility(result.visibility);
+    setGrid(presented.grid);
+    setCells(presented.cells);
+    setVisibility(presented.visibility);
     setNote(result.note);
     setRange(presented.suggestion.ok ? presented.suggestion.range : null);
     setOverrides({});
     setSelections({});
     setMoneyUnit(null);
     setConfirmedRows([]);
+    setPurposeChoice("auto");
+    setLocaleChoice("auto");
     setServerCheck(null);
+    setSourceError(null);
     setMessage(presented.suggestion.ok ? null : presented.suggestion.abstain);
   }
 
@@ -441,6 +454,8 @@ export function ImportDesk({
         <>
           <fieldset disabled={pending || attempt?.uncertain} className="contents">
           <button type="button" className={importQuiet + " w-fit"} onClick={() => {
+            readRef.current?.abort();
+            setReading(false);
             setServerCheck(null);
             setPaste("");
             setGrid([]);
@@ -469,7 +484,7 @@ export function ImportDesk({
                   <input
                     type="radio"
                     name="import-sheet"
-                    checked={sheetIndex === sheet.index && range != null}
+                    checked={sheetIndex === sheet.index}
                     onChange={() => void chooseSheet(sheet.index)}
                   />
                   {sheet.name}
@@ -552,8 +567,10 @@ export function ImportDesk({
               </button>
             </p>
           ) : null}
+          {sourceError ? <p role="alert" className="text-base">{sourceError}</p> : null}
           {range && review ? (
             <ReviewStep
+              key={`${sheetIndex ?? "sheet"}-${range.headerRow}-${range.firstRow}-${range.lastRow}`}
               snapshot={snapshot}
               review={review}
               warnings={review.warnings.filter((warning) => usefulWarning(warning) && !warning.includes("Choose dollars or cents"))}

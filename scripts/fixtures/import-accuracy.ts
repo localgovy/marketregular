@@ -52,7 +52,7 @@ export const englishMenuSheet = {
     [10, "match", "focaccia"],
     [11, "unmatched"],
     [12, "held"],
-    [13, "ambiguous"],
+    [13, "held"],
     [14, "excluded"],
   ] satisfies ExpectedRow[],
 };

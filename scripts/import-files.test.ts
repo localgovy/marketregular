@@ -211,7 +211,7 @@ test("held-out exports count wrong matches, misses, held rows, and sheet abstent
   }
   t.diagnostic(JSON.stringify(counts));
   assert.deepEqual(differences, []);
-  assert.deepEqual(counts, { correctMatches: 14, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 3, heldRows: 5, excludedRows: 2, abstainedSheets: 2 });
+  assert.deepEqual(counts, { correctMatches: 14, wrongMatches: 0, missedMatches: 1, unmatchedRows: 2, ambiguousRows: 2, heldRows: 6, excludedRows: 2, abstainedSheets: 2 });
 });
 
 function crc32(bytes: Uint8Array) {
