@@ -8,7 +8,7 @@ import {
   type HeaderSearchSuggestions,
 } from "@/app/actions/directory";
 import { TagMark } from "@/components/marks";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import { SearchField } from "@/components/search-field";
 import { StallEmblem } from "@/components/stall-emblem";
 import { buttonVariants } from "@/components/ui/button";
@@ -216,8 +216,16 @@ export function HeaderSearch({
       setOpen(false);
       setActiveIndex(-1);
     }
+    function onClose() {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    window.addEventListener("mr-close-header-search", onClose);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("mr-close-header-search", onClose);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -403,11 +411,7 @@ export function HeaderSearch({
                         {row.price ? (
                           <span className="type-nums text-sm whitespace-nowrap">{row.price}</span>
                         ) : null}
-                        <SaleOfferLink
-                          href={row.saleOffer.href}
-                          label={row.saleOffer.label}
-                          onClick={closePanel}
-                        />
+                        <BuyAction offer={row.saleOffer} name={row.name ?? "item"} />
                       </span>
                     </div>
                   ) : (

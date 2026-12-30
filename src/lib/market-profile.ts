@@ -5,7 +5,7 @@ import { buildRosterMenus, isProductionBuild } from "@/lib/data/build-snapshot";
 import { cachedMenusForVendors, getListingContact, getMarketBySlug } from "@/lib/data/catalog";
 import { FIND_AREAS, sortTagsForDisplay } from "@/lib/find-paths";
 import { toGeoMarket, type GeoMarket } from "@/lib/geo";
-import { PRODUCT_TAGS, WEEKDAYS } from "@/lib/constants";
+import { WEEKDAYS } from "@/lib/constants";
 import { listingIsClaimed } from "@/lib/listing-claimed";
 import { directionsHref } from "@/lib/listing-copy";
 import { openMarketApplyHref } from "@/lib/open-market-apply";
@@ -25,15 +25,15 @@ import { lineCanStart, saleWindows } from "@/lib/web-pickup";
 import { stripeChargesConfigured } from "@/lib/stripe";
 import { serverNowMs } from "@/lib/clock";
 import { formatSeasonRange, orderWeekdays } from "@/lib/schedule";
-import { tagLabel } from "@/lib/tag-label";
 import { formatStallPlace, stallPlaceWord } from "@/lib/stall-place";
 import { createServiceClient } from "@/lib/supabase/admin";
+import { rankMarketProducts } from "@/lib/rank-market-products";
+import type { MarketDateOverride } from "@/lib/pickup-dates";
 import { categoryIdsForVendor } from "@/lib/vendor-category";
 import { publishesVendorRoster } from "@/lib/vendor-roster";
 import type { SeasonPlace } from "@/components/market-seasons";
 import type { FloorItem, MarketSchedule, MenuItem } from "@/types/database";
 
-const PRODUCT_TAG_SET = new Set<string>(PRODUCT_TAGS);
 const FEATURED_ITEMS = 3;
 
 export const MARKET_PROFILE_SAMPLES = [
@@ -52,6 +52,9 @@ export type MarketProfileMenuItem = {
   category: string | null;
   categoryLabel: string | null;
   saleOffer: SaleOffer | null;
+  canBuy?: boolean;
+  containsAlcohol?: boolean;
+  cursor?: string | null;
   /** Set only when this line can be bought, so the clock can refresh the button. */
   saleInput?: SaleClockInput;
 };
@@ -135,11 +138,41 @@ export type MarketProfilePreview = {
   seasonPlaces: SeasonPlace[];
   mapMarkets: MapMarket[];
   vendors: MarketProfileVendor[];
+  /** First 24 products for the static page. Later pages load from list_market_products. */
+  products: Array<MarketProfileMenuItem & { vendorSlug: string; vendorName: string; vendorId: string }>;
+  productCount: number;
+  overrides: MarketDateOverride[];
   categories: MarketProfileCategory[];
   feed: FloorItem[];
   geo: GeoMarket;
   nowMs: number;
 };
+
+async function loadMarketOverrides(marketId: string): Promise<MarketDateOverride[]> {
+  const db = createServiceClient();
+  if (!db) {
+    if (isProductionBuild()) throw new Error("special hours could not be read");
+    return [];
+  }
+  const { data, error } = await db
+    .from("market_date_overrides")
+    .select("on_date, closed, opens_at, closes_at")
+    .eq("market_id", marketId);
+  if (error) {
+    const missing = /market_date_overrides|schema cache|does not exist/i.test(error.message ?? "");
+    if (isProductionBuild() && !missing) throw new Error("special hours could not be read");
+    return [];
+  }
+  return (data ?? []).flatMap((row) => {
+    if (typeof row.on_date !== "string") return [];
+    return [{
+      date: row.on_date,
+      closed: row.closed === true,
+      opensAt: typeof row.opens_at === "string" ? row.opens_at : null,
+      closesAt: typeof row.closes_at === "string" ? row.closes_at : null,
+    }];
+  });
+}
 
 async function menusForRoster(ids: string[]): Promise<MenuItem[]> {
   if (!ids.length) return [];
@@ -280,11 +313,12 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
     .filter((item) => !seasonPlace(item.slug))
     .map((item) => ({ slug: item.slug, name: item.name }));
 
-  const [contact, taken, menus, applyHref] = await Promise.all([
+  const [contact, taken, menus, applyHref, overrides] = await Promise.all([
     getListingContact("market", market.slug),
     listingIsClaimed("market", market.id),
     menusForRoster(market.vendors.map((vendor) => vendor.id)),
     openMarketApplyHref(market.id),
+    loadMarketOverrides(market.id),
   ]);
 
   const menusByVendor = new Map<string, MenuItem[]>();
@@ -326,22 +360,21 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
       reviewCount: vendor.review_count,
       categoryId: categoryIdsForVendor(vendor.name, vendor.tags)[0] ?? null,
       items: menu.slice(0, FEATURED_ITEMS),
-      menu,
-      itemSearch: menu.map((item) => item.name).join(" "),
+      menu: [],
+      itemSearch: "",
     };
   });
 
   const categoryCounts = new Map<string, number>();
-  for (const vendor of vendors) {
-    for (const tag of vendor.tags) {
-      if (!PRODUCT_TAG_SET.has(tag)) continue;
-      categoryCounts.set(tag, (categoryCounts.get(tag) ?? 0) + 1);
-    }
+  for (const item of menus) {
+    const category = item.product_category?.trim();
+    if (!category) continue;
+    categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
   }
   const categories = [...categoryCounts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 12)
-    .map(([tag, count]) => ({ tag, label: tagLabel(tag), count }));
+    .slice(0, 11)
+    .map(([tag, count]) => ({ tag, label: menuCategoryLabel(tag), count }));
 
   const weekdays = orderWeekdays(
     market.schedules.map((row) => Number(row.weekday)),
@@ -408,6 +441,25 @@ export const loadMarketProfilePreview = cache(async function loadMarketProfilePr
       address: item.address,
     })),
     vendors,
+    products: rankMarketProducts(
+      vendors.flatMap((vendor) =>
+        menuLines(
+          menusByVendor.get(vendor.id) ?? [],
+          vendor.slug,
+          cardSalesOpen,
+          { days: vendor.days, schedules: market.schedules },
+          new Date(nowMs),
+        ).map((item) => ({
+          ...item,
+          vendorSlug: vendor.slug,
+          vendorName: vendor.name,
+          vendorId: vendor.id,
+          canBuy: Boolean(item.saleOffer),
+        })),
+      ),
+    ).slice(0, 24),
+    productCount: menus.length,
+    overrides,
     categories,
     feed: market.feed,
     geo: toGeoMarket(market),

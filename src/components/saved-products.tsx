@@ -10,7 +10,7 @@ import { ListingScore } from "@/components/listing-score";
 import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { menuItemPhotoPairKey } from "@/lib/menu-item-photo-match";
 import { savedSaleLookupKey } from "@/lib/selling";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import { ProductSaveButton } from "@/components/save-button";
 import { WEEKDAYS } from "@/lib/constants";
 import { formatPrice } from "@/lib/format";
@@ -87,7 +87,7 @@ function SavedProductCard({
                   {price ? (
                     <span className="type-nums whitespace-nowrap text-sm text-foreground">{price}</span>
                   ) : null}
-                  {offer ? <SaleOfferLink href={offer.href} label={offer.label} /> : null}
+                  {offer ? <BuyAction offer={offer} name={item.name} /> : null}
                 </div>
               ) : null}
             </li>

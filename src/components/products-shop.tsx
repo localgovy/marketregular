@@ -224,12 +224,15 @@ export function ProductsShop({
       next.page === initialQuery.page &&
       next.open === initialQuery.open;
     const shortPage = next.page > 1 && initialItems.length < Math.min(initialTotal, PRODUCT_PAGE * next.page);
-    if (!same || shortPage) void syncFromUrl(next);
+    const timer = !same || shortPage ? window.setTimeout(() => void syncFromUrl(next), 0) : 0;
     function onPop() {
       void syncFromUrl(parseShopQuery(new URLSearchParams(window.location.search)));
     }
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener("popstate", onPop);
+    };
     // First load restores the address bar. Later changes go through apply and Back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -8,12 +8,19 @@ import type Stripe from "stripe";
 export { capabilityFlags, CONNECT_PREVIEW_API_VERSION } from "../src/lib/stripe.ts";
 
 const handlerUrl = import.meta.resolve("../src/lib/stall-payments.ts");
+const vendorOrdersUrl = import.meta.resolve("../src/lib/vendor-orders.ts");
+const cartPaymentsUrl = import.meta.resolve("../src/lib/app-cart-payments.ts");
 const boundaries = new Set([
   "next/server",
   "@/lib/app-cart-payments",
   "@/lib/ops-mail",
   "@/lib/order-mail",
   "@/lib/revalidate-directory",
+  "@/lib/stripe",
+  "@/lib/supabase/admin",
+]);
+const vendorOrderBoundaries = new Set([
+  "@/lib/order-mail",
   "@/lib/stripe",
   "@/lib/supabase/admin",
 ]);
@@ -26,11 +33,20 @@ before(async () => {
       if (context.parentURL === handlerUrl && boundaries.has(specifier)) {
         return { url: import.meta.url, shortCircuit: true };
       }
+      const parent = context.parentURL ?? "";
+      if (
+        (parent === vendorOrdersUrl || parent === cartPaymentsUrl || parent.includes("/vendor-orders.ts") || parent.includes("/app-cart-payments.ts")) &&
+        vendorOrderBoundaries.has(specifier)
+      ) {
+        return { url: import.meta.url, shortCircuit: true };
+      }
       return nextResolve(specifier, context);
     },
   });
   try {
     handlers = await import("../src/lib/stall-payments.ts");
+    await import("../src/lib/vendor-orders.ts");
+    await import("../src/lib/app-cart-payments.ts");
   } finally {
     hooks.deregister();
   }
@@ -55,6 +71,9 @@ export {
   unexpectedIO as clearCartDispute,
   unexpectedIO as markCartDispute,
 };
+export async function reconcileOpenCartCheckouts() {
+  return 0;
+}
 
 const NOW = "2026-12-05T15:15:00.000Z";
 const OPENS = "2026-12-05T14:00:00.000Z";

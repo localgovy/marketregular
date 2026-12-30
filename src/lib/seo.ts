@@ -237,6 +237,7 @@ export function marketJsonLd(
   market: Market & { schedules: MarketSchedule[] },
   now = new Date(),
   contact?: { phone: string | null; email: string | null } | null,
+  overrides: Array<{ date: string; closed: boolean; opensAt: string | null; closesAt: string | null }> = [],
 ) {
   const aggregateRating = aggregateRatingJsonLd(market);
   const url = absoluteUrl(`/markets/${market.slug}`);
@@ -261,6 +262,16 @@ export function marketJsonLd(
       closes: clock(row.closes_at),
       ...seasonWindow(row.season_start, row.season_end, now),
     })),
+    ...(overrides.length
+      ? {
+          specialOpeningHoursSpecification: overrides.slice(0, 30).map((row) => ({
+            "@type": "OpeningHoursSpecification",
+            validFrom: row.date,
+            validThrough: row.date,
+            ...(row.closed ? { opens: "00:00", closes: "00:00" } : { opens: clock(row.opensAt ?? ""), closes: clock(row.closesAt ?? "") }),
+          })),
+        }
+      : {}),
     ...(aggregateRating ? { aggregateRating } : {}),
   };
 }

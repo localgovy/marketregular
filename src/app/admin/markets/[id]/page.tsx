@@ -15,7 +15,7 @@ import { openMarketApplyHref } from "@/lib/open-market-apply";
 import { isSupabaseConfigured, WEEKDAYS } from "@/lib/constants";
 import { formatSchedule, sortScheduleRows } from "@/lib/schedule";
 import { readVendorPassword } from "@/lib/vendor-password";
-import { deleteMarket, deleteSchedule, saveSchedule } from "@/app/actions/admin";
+import { deleteMarket, deleteMarketDateOverride, deleteSchedule, saveMarketDateOverride, saveSchedule } from "@/app/actions/admin";
 import { Input } from "@/components/ui/input";
 import type { Market, MarketSchedule, Vendor } from "@/types/database";
 
@@ -58,8 +58,9 @@ export default async function EditMarketPage({
   if (!supabase) return null;
   const { data: market } = await supabase.from("markets").select("*").eq("id", id).maybeSingle();
   if (!market) notFound();
-  const [schedulesRes, rosterRes, vendors, owner, secret, audience, search, applyHref] = await Promise.all([
+  const [schedulesRes, closuresRes, rosterRes, vendors, owner, secret, audience, search, applyHref] = await Promise.all([
     supabase.from("market_schedules").select("*").eq("market_id", id),
+    supabase.from("market_date_overrides").select("on_date, closed, opens_at, closes_at, note").eq("market_id", id).order("on_date"),
     supabase
       .from("market_vendors")
       .select("vendor_id, stall, days, vendors(name, maintenance_opt_outs)")
@@ -197,6 +198,42 @@ export default async function EditMarketPage({
           <AdminSubmit className="sm:col-span-5 w-fit" pendingLabel="Saving…">
             Add hours
           </AdminSubmit>
+        </AdminForm>
+      </section>
+      <section>
+        <h2>Special dates</h2>
+        <p className="mt-2 text-sm text-muted-foreground">A closed date is not offered for pickup. Special hours replace that day&apos;s weekly hours.</p>
+        {(closuresRes.data ?? []).length ? (
+          <ul className="mt-3 divide-y divide-border">
+            {(closuresRes.data ?? []).map((row) => (
+              <li key={String(row.on_date)} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span>
+                  <span className="type-nums">{String(row.on_date)}</span>
+                  {row.closed ? " · Closed" : ` · ${String(row.opens_at).slice(0, 5)} to ${String(row.closes_at).slice(0, 5)}`}
+                  {row.note ? ` · ${row.note}` : ""}
+                </span>
+                <AdminForm action={deleteMarketDateOverride}>
+                  <input type="hidden" name="market_id" value={id} />
+                  <input type="hidden" name="on_date" value={String(row.on_date)} />
+                  <AdminSubmit pendingLabel="Removing…">Remove</AdminSubmit>
+                </AdminForm>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-muted-foreground">No special dates.</p>
+        )}
+        <AdminForm action={saveMarketDateOverride} resetOnSuccess className="mt-4 grid gap-2 sm:grid-cols-3">
+          <input type="hidden" name="market_id" value={id} />
+          <Input name="on_date" type="date" required aria-label="Date" />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="closed" value="1" />
+            Closed
+          </label>
+          <Input name="opens_at" type="time" aria-label="Opens" />
+          <Input name="closes_at" type="time" aria-label="Closes" />
+          <Input name="note" placeholder="Note" aria-label="Note" />
+          <AdminSubmit className="w-fit" pendingLabel="Saving…">Save date</AdminSubmit>
         </AdminForm>
       </section>
       <section>

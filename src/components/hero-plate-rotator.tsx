@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import type { SaleOffer } from "@/lib/selling";
 import { cn } from "@/lib/utils";
 
@@ -141,7 +141,7 @@ export function HeroPlateRotator({
         <small className="mt-0.5 block break-words text-sm">{plate.caption}</small>
         {plate.saleOffer ? (
           <div className="pointer-events-auto mt-2">
-            <SaleOfferLink href={plate.saleOffer.href} label={plate.saleOffer.label} />
+            <BuyAction offer={plate.saleOffer} name={plate.caption} />
           </div>
         ) : null}
       </div>

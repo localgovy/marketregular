@@ -11,7 +11,7 @@ import type {
 import { HeroPlateRotator } from "@/components/hero-plate-rotator";
 import { useNow } from "@/lib/use-now";
 import { CaretDownMark, CaretLeftMark, CaretRightMark, PinMark } from "@/components/marks";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import { HomeSignupCard } from "@/components/home-signup-card";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
@@ -600,10 +600,7 @@ export function MergedHomepage({
                         See menu
                       </Link>
                       {product.saleOffer ? (
-                        <SaleOfferLink
-                          href={product.saleOffer.href}
-                          label={product.saleOffer.label}
-                        />
+                        <BuyAction offer={product.saleOffer} name={product.name} />
                       ) : null}
                     </div>
                   </div>
@@ -767,10 +764,7 @@ export function MergedHomepage({
                           </Link>
                           {photo.saleOffer ? (
                             <div className="mt-1.5">
-                              <SaleOfferLink
-                                href={photo.saleOffer.href}
-                                label={photo.saleOffer.label}
-                              />
+                              <BuyAction offer={photo.saleOffer} name={photo.name ?? "item"} />
                             </div>
                           ) : null}
                         </div>

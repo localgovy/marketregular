@@ -71,7 +71,7 @@ export default function TermsPage() {
       <section className="mt-10">
         <h2>{siteCopy["/terms"].accounts}</h2>
         <p className={body}>
-          You need an account to buy. {SITE_NAME} is not for children under 13. A person who buys,
+          Where a vendor offers online orders, you can buy as a guest. {SITE_NAME} is not for children under 13. A person who buys,
           or who opens a vendor or market account, confirms they are allowed to enter a contract.
         </p>
         <p className={body}>
@@ -148,11 +148,13 @@ export default function TermsPage() {
           sets up payments.
         </p>
         <p className={body}>
-          Website checkout is one item, in a quantity from 1 to 20, at a price of at least $1. You pay
-          by card. Bank debit and pay-later are not offered. Pickup is at the stall during the selected
+          Website checkout can include more than one item and more than one vendor. Each item is a
+          quantity from 1 to 20, at a price of at least $1. You pay each vendor separately by card.
+          Bank debit and pay-later are not offered. Pickup is at the stall during the selected
           market&apos;s hours, in Toronto time. Preorder is a later pickup. Delivery is not offered. A
           checkout for pickup closes when that market&apos;s hours end, and no later than two hours
-          after it starts. A preorder checkout closes two hours after it starts.
+          after it starts. A preorder checkout closes two hours after it starts. Ordering for a later
+          date ends at midnight the night before.
         </p>
         <p className={body}>
           You pay the menu price plus the service fee. Both are shown before you pay. The menu price
@@ -217,8 +219,8 @@ export default function TermsPage() {
           {LEGAL_ENTITY} keeps 4% of the item subtotal plus $0.25 on each paid order, unless that
           vendor&apos;s account shows a different rate. The rate on the account when the order is paid
           is the one that applies. Both come out of the vendor&apos;s charge, and neither is charged on
-          the service fee. The shopper also pays a service fee of $0.50 CAD when that subtotal is under
-          $15, or $0.99 CAD when it is $15 or more, once per checkout. The service fee is its own line.
+          the service fee. The shopper also pays a service fee of $0.50 CAD when that vendor payment
+          is under $15, or $0.99 CAD when it is $15 or more, once per vendor payment. The service fee is its own line.
           The vendor pays Stripe&apos;s card processing fee. Stripe usually keeps that processing fee
           on a refund, and that cost stays with the vendor.
         </p>

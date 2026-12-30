@@ -491,6 +491,57 @@ export async function saveSchedule(
   return { error: null };
 }
 
+export async function saveMarketDateOverride(
+  _prev: AdminFormState | undefined,
+  formData: FormData,
+): Promise<AdminFormState> {
+  const { supabase } = await requireAdmin();
+  if (!supabase) return { error: "Supabase is not configured yet." };
+  const market_id = String(formData.get("market_id") ?? "");
+  const on_date = String(formData.get("on_date") ?? "");
+  const closed = String(formData.get("closed") ?? "") === "1";
+  const opens_at = String(formData.get("opens_at") ?? "").trim();
+  const closes_at = String(formData.get("closes_at") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+  if (!isUuid(market_id)) return { error: "That market is missing." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on_date)) return { error: "Pick a date." };
+  if (note.length > 200) return { error: "That note is too long." };
+  if (!closed && (!/^\d{2}:\d{2}$/.test(opens_at) || !/^\d{2}:\d{2}$/.test(closes_at) || opens_at >= closes_at)) {
+    return { error: "Special hours need an opening time before the closing time." };
+  }
+  const { error } = await supabase.from("market_date_overrides").upsert({
+    market_id,
+    on_date,
+    closed,
+    opens_at: closed ? null : opens_at,
+    closes_at: closed ? null : closes_at,
+    note: note || null,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) return { error: loggedDbError(error, "Could not save that date.") };
+  const path = await listingPath(supabase, "markets", market_id);
+  revalidatePublishedDirectory(path ? [path] : []);
+  revalidatePath(`/admin/markets/${market_id}`);
+  return { error: null };
+}
+
+export async function deleteMarketDateOverride(
+  _prev: AdminFormState | undefined,
+  formData: FormData,
+): Promise<AdminFormState> {
+  const { supabase } = await requireAdmin();
+  if (!supabase) return { error: "Supabase is not configured yet." };
+  const market_id = String(formData.get("market_id") ?? "");
+  const on_date = String(formData.get("on_date") ?? "");
+  if (!isUuid(market_id) || !/^\d{4}-\d{2}-\d{2}$/.test(on_date)) return { error: "That date is missing." };
+  const { error } = await supabase.from("market_date_overrides").delete().eq("market_id", market_id).eq("on_date", on_date);
+  if (error) return { error: loggedDbError(error, "Could not remove that date.") };
+  const path = await listingPath(supabase, "markets", market_id);
+  revalidatePublishedDirectory(path ? [path] : []);
+  revalidatePath(`/admin/markets/${market_id}`);
+  return { error: null };
+}
+
 export async function deleteSchedule(
   _prev: AdminFormState | undefined,
   formData: FormData,

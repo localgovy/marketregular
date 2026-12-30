@@ -13,5 +13,7 @@ initBotId({
     { path: "/account/password", method: "POST" },
     { path: "/markets/*", method: "POST" },
     { path: "/vendors/*", method: "POST" },
+    { path: "/checkout", method: "POST" },
+    { path: "/orders/*", method: "POST" },
   ],
 });

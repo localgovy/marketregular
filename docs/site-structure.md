@@ -498,6 +498,14 @@ Checkout and refund handlers bind events to stored sessions or payment intents. 
 
 The hourly sweep reconciles stale `refund_pending` orders against Stripe, retries outstanding application fee work regardless of refund status, sends confirmation reminders, and applies confirmation and pickup deadlines. It checks up to 200 card-inactive accounts in least-recently-checked order. The route returns 500 for a sweep failure and logs the error. A missing or rejected Stripe key triggers an ops email; the route still attempts the sweep and returns 503 if the sweep itself does not fail.
 
+### Website cart
+
+The market, products and vendor pages share one cart. Checkout stays off until `checkout_settings.mode` is `test` or `open`. `off` stops new cart payments without a deploy. Open Stripe sessions still settle. Each vendor, market and pickup date is its own payment on that vendor's Stripe account. Guests check out with a name and email. The order page opens from a signed link. Phone app checkout stays closed.
+
+`resolveOffers` is the only availability answer. Buy controls use `BuyAction`. Cart orders confirm, refund and hand over on `vendor_charges`. Refund cents are recalculated from Stripe's full refund list. A finished refund stays finished: later checks do not reopen it or send another email. `claim_cart_refund_mail` sends one letter for each higher refunded total. Guest links use `/orders/{id}/open?t=` and an HMAC cookie.
+
+`supabase/migrations/20261230060000_cart_order_fixes.sql` adds `refund_actor`, `refund_mailed_cents`, `refund_failed_at` and `dispute_lost_cents`, plus `expire_cart_charge`, `abandon_cart_payment`, `cancel_cart_reservation` and `claim_cart_refund_mail`. The hourly sweep reads five small pages: pending, refund pending, fee pending, unconfirmed, and pickup reminders after 5 PM Toronto.
+
 ### App checkout (closed)
 
 `APP_CHECKOUT_OPEN` is `false`. `POST /api/app/checkout`, `POST /api/app/purchases/{id}/confirm`, and `POST /api/app/charges/{id}/cancel` return 503. Catalog and purchase reads stay open. Do not flip the flag until these cart bugs are fixed:
@@ -507,7 +515,6 @@ The hourly sweep reconciles stale `refund_pending` orders against Stripe, retrie
 - Cart application-fee refunds ignore `refund_cause`. A shopper cancel returns the 4% and $0.25. A partial refund returns none of the 4% on that line.
 - Cancelling a cart charge marks it `expired` without expiring the Stripe Checkout Session, so a later completion can mark it paid.
 - Checkout has no client idempotency key, so a retried POST opens a second charge.
-- `allocateReturned` throws unless a refund is every line plus the exact service fee. Any other amount makes the webhook retry until Stripe gives up.
 - Order rows store a $0 service fee. The paid email and the vendor page then show $0. The real fee is on `vendor_charges`.
 - An app reservation does not email the stall.
 - Two cart lines whose remainder is the same amount, with or without the service fee, can take each other's refund. The sweep then records the line instead of refunding it.

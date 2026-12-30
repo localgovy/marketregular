@@ -19,6 +19,8 @@ export const ROBOTS_DISALLOW = [
   ...privateRoot("/auth"),
   ...privateRoot("/onboarding"),
   ...privateRoot("/saved"),
+  ...privateRoot("/checkout"),
+  ...privateRoot("/orders"),
   ...privateRoot("/kept"),
   ...privateRoot("/preview"),
   "/products?",

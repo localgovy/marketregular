@@ -8,7 +8,7 @@ import { CaretRightMark, WeekMark } from "@/components/marks";
 import { StallEmblem } from "@/components/stall-emblem";
 import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { NowLabel } from "@/components/now-label";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import { ProductSaveButton, SaveButton } from "@/components/save-button";
 import { VerifiedName } from "@/components/verified-stamp";
 import { WEEKDAYS } from "@/lib/constants";
@@ -268,7 +268,7 @@ export function ProductListing({
                       </span>
                     )}
                     {item.saleOffer ? (
-                      <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} />
+                      <BuyAction offer={item.saleOffer} name={item.name} />
                     ) : null}
                     {singleItemProduct ? (
                       <ProductSaveButton product={singleItemProduct} size="sm" />

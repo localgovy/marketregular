@@ -546,7 +546,8 @@ export async function cancelAppCharge(buyerId: string, chargeId: string) {
   const { data: purchase } = await db.from("purchases").select("buyer_id").eq("id", charge.purchase_id).maybeSingle();
   if (purchase?.buyer_id !== buyerId) return { error: "That payment is missing." };
   if (charge.status !== "pending") return { error: null };
-  await db.from("orders").update({ status: "expired" }).eq("vendor_charge_id", chargeId).eq("status", "pending");
-  await db.from("vendor_charges").update({ status: "expired" }).eq("id", chargeId).eq("status", "pending");
+  const { expireCartChargeSession } = await import("@/lib/app-cart-payments");
+  const closed = await expireCartChargeSession(chargeId);
+  if (closed.paid) return { error: "That payment already went through." };
   return { error: null };
 }

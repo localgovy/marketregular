@@ -30,7 +30,7 @@ import {
 import { MenuItemPhoto } from "@/components/menu-item-photo";
 import { ProductPhotoFrame } from "@/components/product-photo-frame";
 import { ReviewCard } from "@/components/review-card";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import { ProductSaveButton, SaveButton } from "@/components/save-button";
 import { directPublicImageSrc, StallEmblem } from "@/components/stall-emblem";
 import { TagList } from "@/components/tag-list";
@@ -866,10 +866,7 @@ export function VendorAtlas({
                                     </div>
 
                                     {item.saleOffer ? (
-                                      <SaleOfferLink
-                                        href={item.saleOffer.href}
-                                        label={item.saleOffer.label}
-                                      />
+                                      <BuyAction offer={item.saleOffer} name={item.name} />
                                     ) : null}
                                   </div>
                                 </div>

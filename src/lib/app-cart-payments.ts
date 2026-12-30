@@ -1,16 +1,7 @@
 import "server-only";
 
 import type Stripe from "stripe";
-import { allocateReturned, type CartLine } from "@/lib/app-cart-allocate";
-import { sendOrderMail } from "@/lib/order-mail";
-import {
-  checkoutAmountMatches,
-  confirmationDeadline,
-  introUntilFromFirstPaid,
-  stallCheckoutBinds,
-  stallMailTo,
-  torontoDate,
-} from "@/lib/selling";
+import { checkoutAmountMatches, introUntilFromFirstPaid, stallCheckoutBinds, torontoDate } from "@/lib/selling";
 import { getStripe } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
 
@@ -24,10 +15,18 @@ type VendorCharge = {
   commission_cents: number;
   commission_bps: number;
   flat_fee_cents: number;
-  service_fee_refunded: boolean;
   stripe_account_id: string | null;
   stripe_checkout_session_id: string | null;
   stripe_payment_intent_id: string | null;
+  pickup_starts_at?: string | null;
+  pickup_ends_at?: string | null;
+  pickup_code?: string | null;
+  refund_cause?: string | null;
+  refund_version?: number | null;
+  confirmed_at?: string | null;
+  paid_at?: string | null;
+  payment_application_fee_cents?: number | null;
+  fee_pending?: boolean | null;
 };
 
 function service() {
@@ -39,83 +38,23 @@ function intentId(value: Stripe.Checkout.Session["payment_intent"] | Stripe.Char
   return typeof value === "string" ? value : value.id;
 }
 
-function lineStatus(chargeCents: number, refundedCents: number, previous: string) {
-  if (previous === "reserved" || previous === "cancelled" || previous === "expired" || previous === "pending") {
-    return previous;
-  }
-  if (refundedCents >= chargeCents && chargeCents > 0) return "refunded";
-  if (refundedCents > 0) return "partially_refunded";
-  return previous === "refund_pending" ? "paid" : previous;
-}
-
 async function chargeByIntent(paymentIntent: string) {
   const db = service();
   if (!db) throw new Error("vendor refund was not recorded");
   const { data, error } = await db
     .from("vendor_charges")
-    .select(
-      "id, purchase_id, vendor_id, status, subtotal_cents, service_fee_cents, commission_cents, commission_bps, flat_fee_cents, service_fee_refunded, stripe_account_id, stripe_checkout_session_id, stripe_payment_intent_id",
-    )
+    .select("*")
     .eq("stripe_payment_intent_id", paymentIntent)
     .maybeSingle();
   if (error) throw new Error("vendor refund was not recorded");
   return (data as VendorCharge | null) ?? null;
 }
 
-async function linesFor(chargeId: string): Promise<CartLine[]> {
-  const db = service();
-  if (!db) throw new Error("vendor refund was not recorded");
-  const { data, error } = await db
-    .from("orders")
-    .select("id, charge_cents, refunded_cents, status, created_at")
-    .eq("vendor_charge_id", chargeId)
-    .order("created_at", { ascending: true });
-  if (error) throw new Error("vendor refund was not recorded");
-  return (data ?? []).flatMap((row) => {
-    if (typeof row.id !== "string") return [];
-    return [
-      {
-        id: row.id,
-        chargeCents: Number(row.charge_cents ?? 0),
-        refundedCents: Number(row.refunded_cents ?? 0),
-        status: typeof row.status === "string" ? row.status : "paid",
-      },
-    ];
-  });
-}
-
-export async function cartLineRefundCents(vendorChargeId: string, orderId: string) {
-  const db = service();
-  if (!db) return null;
-  const { data: charge } = await db
-    .from("vendor_charges")
-    .select("id, service_fee_cents, service_fee_refunded, stripe_account_id, stripe_payment_intent_id, status")
-    .eq("id", vendorChargeId)
-    .maybeSingle();
-  if (!charge || typeof charge.stripe_payment_intent_id !== "string" || typeof charge.stripe_account_id !== "string") {
-    return null;
-  }
-  const lines = await linesFor(vendorChargeId);
-  const line = lines.find((item) => item.id === orderId);
-  if (!line) return null;
-  const remaining = line.chargeCents - line.refundedCents;
-  if (remaining <= 0) return null;
-  const othersOpen = lines.some(
-    (item) => item.id !== orderId && item.chargeCents > item.refundedCents && item.status !== "cancelled",
-  );
-  const servicePart =
-    !othersOpen && charge.service_fee_refunded !== true ? Number(charge.service_fee_cents ?? 0) : 0;
-  return {
-    amount: remaining + servicePart,
-    paymentIntentId: charge.stripe_payment_intent_id,
-    accountId: charge.stripe_account_id,
-  };
-}
-
 export async function applyCartChargeReturn(
   charge: Stripe.Charge,
   returned: number,
   stripeAccount: string | null,
+  lostCents = 0,
 ) {
   const paymentIntent = intentId(charge.payment_intent);
   if (!paymentIntent || returned <= 0) return false;
@@ -125,57 +64,52 @@ export async function applyCartChargeReturn(
     throw new Error("vendor refund was not recorded");
   }
   if (charge.currency?.toLowerCase() !== "cad") throw new Error("vendor refund was not recorded");
-  const lines = await linesFor(row.id);
-  const allocated = allocateReturned(
-    lines,
-    Number(row.service_fee_cents ?? 0),
-    row.service_fee_refunded === true,
-    returned,
-  );
-  const db = service();
-  if (!db) throw new Error("vendor refund was not recorded");
-  for (const line of allocated.lines) {
-    const previous = lines.find((item) => item.id === line.id);
-    if (!previous || line.refundedCents === previous.refundedCents) continue;
-    const status = lineStatus(line.chargeCents, line.refundedCents, previous.status);
-    const { error } = await db
-      .from("orders")
-      .update({ refunded_cents: line.refundedCents, status })
-      .eq("id", line.id)
-      .eq("vendor_charge_id", row.id);
-    if (error) throw new Error("vendor refund was not recorded");
+  if (lostCents > 0) {
+    const db = service();
+    if (!db) throw new Error("vendor refund was not recorded");
+    const current = await db.from("vendor_charges").select("dispute_lost_cents").eq("id", row.id).maybeSingle();
+    if (current.error) throw new Error("vendor refund was not recorded");
+    const kept = Math.max(Number(current.data?.dispute_lost_cents ?? 0), lostCents);
+    const saved = await db.from("vendor_charges").update({ dispute_lost_cents: kept }).eq("id", row.id);
+    if (saved.error) throw new Error("vendor refund was not recorded");
   }
-  const fully =
-    allocated.serviceRefunded &&
-    allocated.lines.every((line) => line.refundedCents >= line.chargeCents);
-  const any = allocated.lines.some((line) => line.refundedCents > 0);
-  const { error } = await db
-    .from("vendor_charges")
-    .update({
-      service_fee_refunded: allocated.serviceRefunded,
-      status: fully ? "refunded" : any ? "partially_refunded" : row.status,
-    })
-    .eq("id", row.id);
-  if (error) throw new Error("vendor refund was not recorded");
-  if (fully) {
-    await db.from("platform_fees").update({ voided: true }).eq("vendor_charge_id", row.id);
-    await refundApplicationFee(charge);
-  }
+  const { reconcileVendorOrder } = await import("@/lib/vendor-orders");
+  await reconcileVendorOrder(row.id);
   return true;
 }
 
-async function refundApplicationFee(charge: Stripe.Charge) {
+async function cartPaymentFacts(session: Stripe.Checkout.Session, stripeAccount: string | null) {
   const stripe = getStripe();
-  if (!stripe || !charge.application_fee) return;
-  const feeId = typeof charge.application_fee === "string" ? charge.application_fee : charge.application_fee.id;
-  const fee = await stripe.applicationFees.retrieve(feeId);
-  const left = fee.amount - fee.amount_refunded;
-  if (left <= 0) return;
-  await stripe.applicationFees.createRefund(
-    feeId,
-    { amount: left },
-    { idempotencyKey: `app-fee-cart-${charge.id}` },
+  const paymentIntent = intentId(session.payment_intent);
+  if (!stripe || !paymentIntent) {
+    return { paidAt: new Date().toISOString(), fee: null as number | null, email: checkoutEmail(session) };
+  }
+  const intent = await stripe.paymentIntents.retrieve(
+    paymentIntent,
+    { expand: ["latest_charge"] },
+    stripeAccount ? { stripeAccount } : {},
   );
+  const latest = intent.latest_charge && typeof intent.latest_charge === "object" ? intent.latest_charge : null;
+  const paidAt = latest?.created ? new Date(latest.created * 1000).toISOString() : new Date().toISOString();
+  let fee: number | null = intent.application_fee_amount === 0 ? 0 : null;
+  const feeId = latest && typeof latest.application_fee === "string"
+    ? latest.application_fee
+    : latest && latest.application_fee && typeof latest.application_fee === "object"
+      ? latest.application_fee.id
+      : null;
+  if (feeId) {
+    try {
+      fee = (await stripe.applicationFees.retrieve(feeId)).amount;
+    } catch {
+      fee = null;
+    }
+  }
+  return { paidAt, fee, email: checkoutEmail(session) };
+}
+
+function checkoutEmail(session: Stripe.Checkout.Session) {
+  const email = session.customer_details?.email ?? session.customer_email;
+  return typeof email === "string" && email.includes("@") ? email : null;
 }
 
 export async function recordStallCartCheckout(session: Stripe.Checkout.Session, stripeAccount: string | null) {
@@ -203,107 +137,92 @@ export async function recordStallCartCheckout(session: Stripe.Checkout.Session, 
     throw new Error("vendor checkout session mismatch");
   }
   const paymentIntent = intentId(session.payment_intent);
-  const wasUnpaid = charge.status === "pending" || charge.status === "expired";
-  if (wasUnpaid) {
-    const paidAt = new Date().toISOString();
-    const { error: chargeError } = await db
-      .from("vendor_charges")
-      .update({
-        status: "paid",
-        paid_at: paidAt,
-        stripe_payment_intent_id: paymentIntent,
-      })
-      .eq("id", charge.id)
-      .in("status", ["pending", "expired"]);
-    if (chargeError) throw new Error("vendor checkout was not recorded");
-    const { data: orders, error: orderError } = await db
-      .from("orders")
-      .update({ status: "paid", paid_at: paidAt })
-      .eq("vendor_charge_id", charge.id)
-      .in("status", ["pending", "expired"])
-      .select("id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, buyer_email, pickup_name, market_name, status");
-    if (orderError) throw new Error("vendor checkout was not recorded");
-    await recordCartFee(charge);
-    await stampIntro(charge.vendor_id, paidAt);
-    await mailPaid(charge.vendor_id, orders ?? []);
-  } else {
-    await recordCartFee(charge);
+  const facts = await cartPaymentFacts(session, stripeAccount);
+  const wasUnpaid = charge.status === "pending" || charge.status === "expired" || charge.status === "cancelled";
+  const recorded = await db.rpc("record_cart_charge_paid", {
+    p_charge_id: charge.id,
+    p_session_id: session.id,
+    p_payment_intent_id: paymentIntent,
+    p_paid_at: facts.paidAt,
+    p_application_fee_cents: facts.fee,
+    p_buyer_email: facts.email,
+  });
+  if (recorded.error) throw new Error("vendor checkout was not recorded");
+  const freshRead = await db.from("vendor_charges").select("*").eq("id", charge.id).maybeSingle();
+  if (freshRead.error) throw new Error("vendor checkout was not recorded");
+  const fresh = freshRead.data as VendorCharge | null;
+  if (!fresh || (fresh.status !== "paid" && fresh.status !== "partially_refunded" && fresh.status !== "refund_pending" && fresh.status !== "refunded")) {
+    if (wasUnpaid) throw new Error("vendor checkout was not recorded");
+  }
+  await recordCartFee(fresh ?? charge, facts.fee);
+  await stampIntro(charge.vendor_id, facts.paidAt);
+  if (fresh?.pickup_ends_at && Date.parse(fresh.pickup_ends_at) <= Date.now() && !fresh.confirmed_at) {
+    const { cancelByMarketRegular } = await import("@/lib/vendor-orders");
+    await cancelByMarketRegular({ chargeId: fresh.id, reason: "closed" });
+    return;
+  }
+  if (fresh?.status === "cancelled" || charge.status === "cancelled") {
+    const { cancelByMarketRegular } = await import("@/lib/vendor-orders");
+    await cancelByMarketRegular({ chargeId: charge.id, reason: "late" });
+    return;
+  }
+  if (wasUnpaid && recorded.data !== false) {
+    const { mailVendorOrder } = await import("@/lib/vendor-orders");
+    await mailVendorOrder(charge.id, "paid");
   }
 }
 
-async function recordCartFee(charge: VendorCharge) {
+async function recordCartFee(charge: VendorCharge, actualFee: number | null) {
   const db = service();
-  if (!db) return;
+  if (!db) throw new Error("vendor fee was not recorded");
+  if ((charge.refund_version ?? 0) > 0) return;
+  if (charge.status !== "paid") return;
+  if (actualFee == null) {
+    const pending = await db.from("vendor_charges").update({ fee_pending: true }).eq("id", charge.id).is("payment_application_fee_cents", null);
+    if (pending.error) throw new Error("vendor fee was not recorded");
+    return;
+  }
   const percent = Math.max(0, Number(charge.commission_cents) - Number(charge.flat_fee_cents));
-  const row = {
-    vendor_id: charge.vendor_id,
-    order_id: null,
-    vendor_charge_id: charge.id,
-    percent_cents: percent,
-    flat_cents: Number(charge.flat_fee_cents),
-    service_fee_cents: Number(charge.service_fee_cents),
-    voided: false,
-    collected_on_charge: true,
-    earned_on: torontoDate(),
-  };
-  const { error } = await db.from("platform_fees").insert(row);
-  if (error && error.code !== "23505") throw new Error("vendor fee was not recorded");
+  const expected = percent + Number(charge.flat_fee_cents) + Number(charge.service_fee_cents);
+  if (actualFee !== expected) {
+    const pending = await db
+      .from("vendor_charges")
+      .update({ fee_pending: true, payment_application_fee_cents: actualFee })
+      .eq("id", charge.id);
+    if (pending.error) throw new Error("vendor fee was not recorded");
+    return;
+  }
+  const recorded = await db.rpc("record_cart_fee", {
+    p_charge_id: charge.id,
+    p_version: 0,
+    p_percent: percent,
+    p_flat: Number(charge.flat_fee_cents),
+    p_service: Number(charge.service_fee_cents),
+    p_voided: false,
+    p_earned_on: torontoDate(charge.paid_at ? new Date(charge.paid_at) : new Date()),
+  });
+  if (recorded.error) throw new Error("vendor fee was not recorded");
+  const saved = await db
+    .from("vendor_charges")
+    .update({ payment_application_fee_cents: actualFee })
+    .eq("id", charge.id);
+  if (saved.error) throw new Error("vendor fee was not recorded");
 }
 
 async function stampIntro(vendorId: string, paidAt: string) {
   const db = service();
   if (!db) return;
-  await db
+  const { error } = await db
     .from("vendor_fee_overrides")
     .update({ intro_until: introUntilFromFirstPaid(new Date(paidAt)) })
     .eq("vendor_id", vendorId)
     .is("intro_until", null);
+  if (error) throw new Error("vendor fee was not recorded");
 }
 
-async function mailPaid(
-  vendorId: string,
-  orders: Array<{
-    id: string;
-    item_name: string;
-    quantity: number;
-    charge_cents: number;
-    service_fee_cents: number;
-    fulfillment: string;
-    buyer_email: string | null;
-    pickup_name?: string | null;
-    market_name?: string | null;
-    status?: string;
-  }>,
-) {
-  const db = service();
-  if (!db || !orders.length) return;
-  const { data: vendor } = await db.from("vendors").select("name, slug, email, claimed_by").eq("id", vendorId).maybeSingle();
-  if (!vendor || typeof vendor.name !== "string" || typeof vendor.slug !== "string") return;
-  let ownerEmail: string | null = null;
-  if (typeof vendor.claimed_by === "string") {
-    try {
-      const { data } = await db.auth.admin.getUserById(vendor.claimed_by);
-      ownerEmail = data.user?.email ?? null;
-    } catch {
-      ownerEmail = null;
-    }
-  }
-  const stallEmails = stallMailTo(ownerEmail, typeof vendor.email === "string" ? vendor.email : null);
-  for (const order of orders) {
-    try {
-      await sendOrderMail({
-        kind: "paid",
-        order,
-        vendorId,
-        vendorName: vendor.name,
-        vendorSlug: vendor.slug,
-        stallEmails,
-        confirmBy: confirmationDeadline(new Date().toISOString()),
-      });
-    } catch (err) {
-      console.error("cart order mail", err instanceof Error ? err.message : "mail");
-    }
-  }
+export async function mailCartReservation(chargeId: string) {
+  const { mailVendorOrder } = await import("@/lib/vendor-orders");
+  await mailVendorOrder(chargeId, "reserved");
 }
 
 export async function expireStallCartCheckout(session: Stripe.Checkout.Session) {
@@ -311,15 +230,56 @@ export async function expireStallCartCheckout(session: Stripe.Checkout.Session) 
   const chargeId = session.metadata.vendor_charge_id;
   if (!chargeId) return;
   const db = service();
-  if (!db) return;
-  const { data } = await db
+  if (!db) throw new Error("vendor checkout was not recorded");
+  const { data, error } = await db
     .from("vendor_charges")
     .select("id, stripe_checkout_session_id, status")
     .eq("id", chargeId)
     .maybeSingle();
+  if (error) throw new Error("vendor checkout was not recorded");
   if (!data || data.stripe_checkout_session_id !== session.id || data.status !== "pending") return;
-  await db.from("vendor_charges").update({ status: "expired" }).eq("id", chargeId).eq("status", "pending");
-  await db.from("orders").update({ status: "expired" }).eq("vendor_charge_id", chargeId).eq("status", "pending");
+  const expired = await db.rpc("expire_cart_charge", { p_charge_id: chargeId, p_session_id: session.id });
+  if (expired.error) throw new Error("vendor checkout was not recorded");
+}
+
+export async function expireCartChargeSession(chargeId: string, sessionId?: string) {
+  const db = service();
+  const stripe = getStripe();
+  if (!db) return { paid: false };
+  const { data: charge, error } = await db
+    .from("vendor_charges")
+    .select("id, status, stripe_account_id, stripe_checkout_session_id")
+    .eq("id", chargeId)
+    .maybeSingle();
+  if (error) throw new Error("vendor checkout could not be closed");
+  const target = sessionId ?? (typeof charge?.stripe_checkout_session_id === "string" ? charge.stripe_checkout_session_id : null);
+  if (!charge || !target || typeof charge.stripe_account_id !== "string" || !stripe) {
+    return { paid: charge?.status === "paid" };
+  }
+  try {
+    const session = await stripe.checkout.sessions.expire(target, {}, { stripeAccount: charge.stripe_account_id });
+    if (session.payment_status === "paid") {
+      await recordStallCartCheckout(session, charge.stripe_account_id);
+      return { paid: true };
+    }
+  } catch {
+    const session = await stripe.checkout.sessions.retrieve(target, {}, { stripeAccount: charge.stripe_account_id });
+    if (session.payment_status === "paid") {
+      await recordStallCartCheckout(session, charge.stripe_account_id);
+      return { paid: true };
+    }
+    if (session.status === "open") throw new Error("vendor checkout could not be closed");
+  }
+  if (charge.stripe_checkout_session_id === target && charge.status === "pending") {
+    const expired = await db.rpc("expire_cart_charge", { p_charge_id: chargeId, p_session_id: target });
+    if (expired.error) throw new Error("vendor checkout could not be closed");
+  }
+  return { paid: false };
+}
+
+export async function reconcileOpenCartCheckouts() {
+  const { sweepVendorOrders } = await import("@/lib/vendor-orders");
+  return sweepVendorOrders();
 }
 
 export async function markCartDispute(charge: Stripe.Charge, stripeAccount: string | null, at: string) {
@@ -330,12 +290,14 @@ export async function markCartDispute(charge: Stripe.Charge, stripeAccount: stri
   if (stripeAccount && row.stripe_account_id && stripeAccount !== row.stripe_account_id) return false;
   const db = service();
   if (!db) throw new Error("dispute was not recorded");
-  const { error } = await db
+  const lines = await db
     .from("orders")
     .update({ disputed_at: at })
     .eq("vendor_charge_id", row.id)
     .is("disputed_at", null);
-  if (error) throw new Error("dispute was not recorded");
+  if (lines.error) throw new Error("dispute was not recorded");
+  const chargeWrite = await db.from("vendor_charges").update({ disputed_at: at }).eq("id", row.id).is("disputed_at", null);
+  if (chargeWrite.error) throw new Error("dispute was not recorded");
   return true;
 }
 
@@ -351,16 +313,26 @@ export async function clearCartDispute(
   if (stripeAccount && row.stripe_account_id && stripeAccount !== row.stripe_account_id) return false;
   const db = service();
   if (!db) throw new Error("dispute was not recorded");
-  const { error } = await db.from("orders").update({ disputed_at: null }).eq("vendor_charge_id", row.id);
-  if (error) throw new Error("dispute was not recorded");
+  const lines = await db.from("orders").update({ disputed_at: null }).eq("vendor_charge_id", row.id);
+  if (lines.error) throw new Error("dispute was not recorded");
+  const chargeWrite = await db.from("vendor_charges").update({ disputed_at: null }).eq("id", row.id);
+  if (chargeWrite.error) throw new Error("dispute was not recorded");
   if (restartConfirm) {
-    const { error: restartError } = await db
+    const now = new Date().toISOString();
+    const restartCharge = await db
+      .from("vendor_charges")
+      .update({ confirm_after: now, confirm_reminded_at: null })
+      .eq("id", row.id)
+      .is("confirmed_at", null)
+      .in("status", ["paid", "partially_refunded", "reserved"]);
+    if (restartCharge.error) throw new Error("dispute was not recorded");
+    const restartLines = await db
       .from("orders")
-      .update({ confirm_after: new Date().toISOString(), confirm_reminded_at: null })
+      .update({ confirm_after: now, confirm_reminded_at: null })
       .eq("vendor_charge_id", row.id)
       .is("confirmed_at", null)
       .in("status", ["paid", "partially_refunded", "reserved"]);
-    if (restartError) throw new Error("dispute was not recorded");
+    if (restartLines.error) throw new Error("dispute was not recorded");
   }
   return true;
 }

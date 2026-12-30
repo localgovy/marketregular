@@ -13,7 +13,7 @@ import type {
   MarketsFloorView,
 } from "@/lib/markets-floor-types";
 import { useNow } from "@/lib/use-now";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import { StallEmblem, formatCensus } from "@/components/stall-emblem";
 import { AddressLink } from "@/components/address-link";
 import { Hours } from "@/components/hours";
@@ -722,7 +722,7 @@ function FloorItemLine({
         {item.name}
         {price ? <span className="type-nums ml-1.5">{price}</span> : null}
       </Link>
-      {item.saleOffer ? <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} /> : null}
+      {item.saleOffer ? <BuyAction offer={item.saleOffer} name={item.name} /> : null}
     </span>
   );
 }
@@ -1022,11 +1022,7 @@ export function MarketsFloor({
 
   useEffect(() => {
     const queryText = q.trim();
-    if (queryText.length < SEARCH_MIN) {
-      setMenuHits([]);
-      setMenuFor("");
-      return;
-    }
+    if (queryText.length < SEARCH_MIN) return;
     let cancel = false;
     const timer = window.setTimeout(() => {
       void menuVendorsForSearch(queryText)
@@ -1143,7 +1139,7 @@ export function MarketsFloor({
     };
   }, [indexed, data]);
   const index = directory.markets;
-  const readyMenu = menuFor === q.trim() ? menuHits : NO_MENU_HITS;
+  const readyMenu = q.trim().length >= SEARCH_MIN && menuFor === q.trim() ? menuHits : NO_MENU_HITS;
   const provenStallIds = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (needle.length < SEARCH_MIN) return null;
@@ -1945,7 +1941,7 @@ function SearchAnswer({
                       <Hours value={offer.hours} />
                       {price ? <p className="type-nums text-sm">{price}</p> : null}
                       {offer.saleOffer ? (
-                        <SaleOfferLink href={offer.saleOffer.href} label={offer.saleOffer.label} />
+                        <BuyAction offer={offer.saleOffer} name={product.name} />
                       ) : null}
                     </div>
                   </div>

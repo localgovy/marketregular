@@ -39,6 +39,11 @@ export default async function BuyItemPage({
   const { slug, itemId } = await params;
   const query = await searchParams;
   if (!isUuid(itemId) || !VENDOR_SALES_OPEN) notFound();
+  const { webCartOpenFor } = await import("@/lib/checkout-mode");
+  const itemPreview = await loadSellable(slug, itemId);
+  if (itemPreview && (await webCartOpenFor(itemPreview.vendor_id))) {
+    redirect(`/vendors/${slug}?item=${itemId}`);
+  }
   const { user } = await createAuthedServerClient();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/vendors/${slug}/buy/${itemId}`)}`);
   const item = await loadSellable(slug, itemId);

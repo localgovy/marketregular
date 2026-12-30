@@ -167,6 +167,17 @@ export async function confirmStallOrderAction(formData: FormData) {
   const gate = await ownedListing(vendorId);
   if (!gate.user) return { error: gate.error ?? "That vendor is not yours." };
   if (!isUuid(orderId)) return { error: "That order is missing." };
+  const db = createServiceClient();
+  const { data: line } = db
+    ? await db.from("orders").select("vendor_charge_id").eq("id", orderId).maybeSingle()
+    : { data: null };
+  if (typeof line?.vendor_charge_id === "string") {
+    const { confirmWebCartCharge } = await import("@/lib/web-cart");
+    const grouped = await confirmWebCartCharge(vendorId, line.vendor_charge_id, gate.user.id);
+    if (grouped.error) return { error: grouped.error };
+    revalidatePublishedDirectory([`/vendor/${vendorId}`]);
+    return { error: null, message: grouped.message ?? "Confirmed." };
+  }
   const saved = await confirmStallOrder(vendorId, orderId, gate.user.id);
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
@@ -183,7 +194,7 @@ export async function declineStallOrderAction(formData: FormData) {
   const saved = await declineStallOrder(vendorId, orderId, gate.user.id);
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
-  return { error: null, message: saved.message ?? "Declined. The shopper is refunded." };
+  return { error: null, message: "Declined. The shopper is refunded." };
 }
 
 export async function refundStallOrderAction(formData: FormData) {
@@ -197,10 +208,28 @@ export async function refundStallOrderAction(formData: FormData) {
   if ((cause !== "shopper" && cause !== "vendor") || extraCauses.length) {
     return { error: "Choose who requested the cancellation." };
   }
+  const db = createServiceClient();
+  const { data: line } = db
+    ? await db.from("orders").select("vendor_charge_id").eq("id", orderId).maybeSingle()
+    : { data: null };
+  if (typeof line?.vendor_charge_id === "string") {
+    const itemId = String(formData.get("refund_item_id") ?? "");
+    const { refundVendorOrder } = await import("@/lib/vendor-orders");
+    const saved = await refundVendorOrder({
+      vendorId,
+      chargeId: line.vendor_charge_id,
+      userId: gate.user.id,
+      orderId: isUuid(itemId) ? itemId : undefined,
+      cause,
+    });
+    if (saved.error) return { error: saved.error };
+    revalidatePublishedDirectory([`/vendor/${vendorId}`]);
+    return { error: null, message: saved.message ?? "Refund requested." };
+  }
   const saved = await refundConfirmedStallOrder(vendorId, orderId, gate.user.id, cause);
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
-  return { error: null, message: saved.message ?? (cause === "vendor" ? "Order cancelled." : "Refund requested.") };
+  return { error: null, message: cause === "vendor" ? "Order cancelled." : "Refund requested." };
 }
 
 export async function markStallOrderReady(formData: FormData) {
@@ -226,7 +255,7 @@ export async function markStallOrderPickedUp(formData: FormData) {
   const saved = await markOrderPickedUp(vendorId, orderId, gate.user.id);
   if (saved.error) return { error: saved.error };
   revalidatePublishedDirectory([`/vendor/${vendorId}`]);
-  return { error: null, message: saved.message ?? "Marked as picked up." };
+  return { error: null, message: "message" in saved && saved.message ? saved.message : "Marked as picked up." };
 }
 
 export async function saveStallPickupStart(formData: FormData) {
@@ -254,7 +283,7 @@ export async function cancelBuyerOrder(formData: FormData) {
   if (!isUuid(orderId)) return { error: "That order is missing." };
   const saved = await cancelShopperOrder(orderId, user.id);
   if (saved.error) return { error: saved.error };
-  return { error: null, message: saved.message ?? "Cancelled." };
+  return { error: null, message: "Cancelled." };
 }
 
 export async function reportBuyerNoShow(formData: FormData) {
@@ -264,7 +293,7 @@ export async function reportBuyerNoShow(formData: FormData) {
   if (!isUuid(orderId)) return { error: "That order is missing." };
   const saved = await reportVendorNoShow(orderId, user.id);
   if (saved.error) return { error: saved.error };
-  return { error: null, message: saved.message ?? "Reported. You are refunded in full." };
+  return { error: null, message: "Reported. You are refunded in full." };
 }
 
 export async function settleStallFeeReturn(vendorId: string, sessionId: string) {
@@ -371,14 +400,22 @@ export async function loadBuyerOrders(userId: string) {
   const { data, error } = await db
     .from("orders")
     .select(
-      "id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, status, paid_at, ready_at, confirmed_at, picked_up_at, pickup_starts_at, disputed_at, vendor_id, vendors(name, slug)",
+      "id, item_name, quantity, charge_cents, service_fee_cents, fulfillment, status, paid_at, ready_at, confirmed_at, picked_up_at, pickup_starts_at, disputed_at, vendor_id, vendor_charge_id, purchase_id, vendors(name, slug)",
     )
     .eq("buyer_id", userId)
     .in("status", ["paid", "partially_refunded", "refunded", "refund_pending", "reserved", "cancelled"])
     .order("paid_at", { ascending: false })
     .limit(40);
   if (error || !data) return [];
-  return data.flatMap((row) => {
+  const grouped = new Map<string, typeof data>();
+  for (const row of data) {
+    const key = typeof row.vendor_charge_id === "string" ? `charge:${row.vendor_charge_id}` : `order:${row.id}`;
+    const list = grouped.get(key) ?? [];
+    list.push(row);
+    grouped.set(key, list);
+  }
+  return [...grouped.values()].flatMap((rows) => {
+    const row = rows[0]!;
     const joined = Array.isArray(row.vendors) ? row.vendors[0] : row.vendors;
     const name =
       joined && typeof joined === "object" && "name" in joined && typeof joined.name === "string"
@@ -388,12 +425,17 @@ export async function loadBuyerOrders(userId: string) {
       joined && typeof joined === "object" && "slug" in joined && typeof joined.slug === "string"
         ? joined.slug
         : "";
+    const purchaseId = typeof row.purchase_id === "string" ? row.purchase_id : null;
+    const itemName = rows.length === 1
+      ? String(row.item_name)
+      : `${String(row.item_name)} and ${rows.length - 1} more`;
     return [
       {
         id: String(row.id),
-        itemName: String(row.item_name),
-        quantity: Number(row.quantity),
-        chargeCents: Number(row.charge_cents),
+        purchaseId,
+        itemName,
+        quantity: rows.reduce((sum, line) => sum + Number(line.quantity ?? 0), 0),
+        chargeCents: rows.reduce((sum, line) => sum + Number(line.charge_cents ?? 0), 0),
         serviceFeeCents: Number(row.service_fee_cents ?? 0),
         fulfillment: String(row.fulfillment),
         status: String(row.status),

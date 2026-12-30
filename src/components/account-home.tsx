@@ -112,6 +112,7 @@ export function AccountHome({
   visitPlanEmailedAt?: string | null;
   orders: Array<{
     id: string;
+    purchaseId?: string | null;
     itemName: string;
     quantity: number;
     chargeCents: number;
@@ -189,7 +190,7 @@ export function AccountHome({
                   <li key={order.id} className="grid gap-1 py-3">
                     <p className="text-base font-medium">
                       {order.vendorSlug ? (
-                        <Link href={`/vendors/${order.vendorSlug}/orders/${order.id}`} className="hover:underline">
+                        <Link href={order.purchaseId ? `/orders/${order.purchaseId}` : `/vendors/${order.vendorSlug}/orders/${order.id}`} className="hover:underline">
                           {order.itemName}
                         </Link>
                       ) : (

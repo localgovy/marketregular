@@ -91,7 +91,7 @@ export default async function MarketPage({
 
   return (
     <>
-      <JsonLd data={marketJsonLd({ ...market, schedules: openSchedules }, new Date(data.nowMs), data.contact)} />
+      <JsonLd data={marketJsonLd({ ...market, schedules: openSchedules }, new Date(data.nowMs), data.contact, data.overrides.filter((row) => row.date >= new Date(data.nowMs).toISOString().slice(0, 10)))} />
       <JsonLd
         data={breadcrumbJsonLd([
           MARKETS_CRUMB,

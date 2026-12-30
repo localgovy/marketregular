@@ -14,7 +14,11 @@ export type MailKind =
   | "mail_site"
   | "reset"
   | "owner_save"
-  | "invite";
+  | "invite"
+  | "checkout"
+  | "checkout_ip"
+  | "offers"
+  | "market_products";
 
 export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   claim: { hour: 3, day: 10 },
@@ -35,6 +39,14 @@ export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   owner_save: { hour: 30, day: 150 },
   /** Invitations from one market. */
   invite: { hour: 20, day: 60 },
+  /** One checkout start for one email. */
+  checkout: { hour: 8, day: 20 },
+  /** Checkout starts from one address, whatever email they type. */
+  checkout_ip: { hour: 60, day: 300 },
+  /** Live offer reads from one address. */
+  offers: { hour: 600, day: 4000 },
+  /** Market product pages from one address. */
+  market_products: { hour: 240, day: 1500 },
 };
 
 export function hashMailKey(value: string) {
@@ -60,12 +72,12 @@ export async function clientIp() {
   return ip.slice(0, 64);
 }
 
-export async function takeMailSlot(
+export async function checkMailSlot(
   service: SupabaseClient,
   kind: MailKind,
   keys: string[],
-): Promise<boolean> {
-  if (!keys.length) return false;
+): Promise<"ok" | "limited" | "error"> {
+  if (!keys.length) return "limited";
   const { hour, day } = MAIL_LIMITS[kind];
   const { data, error } = await service.rpc("take_mail_slot", {
     p_kind: kind,
@@ -73,8 +85,16 @@ export async function takeMailSlot(
     p_hour_limit: hour,
     p_day_limit: day,
   });
-  if (error) return false;
-  return data === true;
+  if (error) return "error";
+  return data === true ? "ok" : "limited";
+}
+
+export async function takeMailSlot(
+  service: SupabaseClient,
+  kind: MailKind,
+  keys: string[],
+): Promise<boolean> {
+  return (await checkMailSlot(service, kind, keys)) === "ok";
 }
 
 /** Drop the slots just taken when the send itself fails. */

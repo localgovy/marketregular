@@ -8,6 +8,9 @@ import { GuestSignInSlip } from "@/components/guest-signin-slip";
 import { NavHistory } from "@/components/nav-history";
 import { SiteAnalytics } from "@/components/site-analytics";
 import { SiteHeader } from "@/components/site-header";
+import { CartProvider } from "@/components/cart/cart-provider";
+import { CartChrome } from "@/components/cart/cart-chrome";
+import { QuickViewGate } from "@/components/quick-view-gate";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteFooterGate } from "@/components/site-footer-gate";
 import { JsonLd } from "@/components/json-ld";
@@ -78,8 +81,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: SIGNED_IN_BOOT }} />
         <SiteGeo>
           <JsonLd data={websiteJsonLd()} />
+          <CartProvider>
           <SiteHeader />
           <main className="flex-1">{children}</main>
+          <CartChrome />
+          <QuickViewGate />
+          </CartProvider>
           <SiteFooterGate>
             <SiteFooter />
           </SiteFooterGate>

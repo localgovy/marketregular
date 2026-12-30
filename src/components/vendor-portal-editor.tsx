@@ -1365,14 +1365,24 @@ export function VendorPortalEditor({
         <ul className="divide-y divide-border">
           {listing.orders.map((order) => {
             const pickupStamp = order.pickup_starts_at ? formatTorontoStamp(order.pickup_starts_at) : null;
+            const siblings = order.vendor_charge_id
+              ? listing.orders.filter((row) => row.vendor_charge_id === order.vendor_charge_id)
+              : [order];
+            if (siblings[0]?.id !== order.id) return null;
             return (
               <li key={order.id} className="grid gap-1 px-4 py-4">
                 <p className="text-base font-medium">{order.pickup_name || "Shopper"}</p>
+                {order.pickup_code ? (
+                  <p className="text-sm">Pickup code <span className="type-nums">{order.pickup_code}</span></p>
+                ) : null}
+                {siblings.map((line) => (
+                  <p key={line.id} className="text-sm text-muted-foreground">
+                    {line.quantity} × {line.item_name}
+                    {line.charge_cents > 0 ? <> · <span className="type-nums">{formatPrice(line.charge_cents)}</span></> : <> · Pay at the vendor</>}
+                  </p>
+                ))}
                 <p className="text-sm text-muted-foreground">
-                  {order.quantity} × {order.item_name}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  <span className="type-nums">{formatPrice(order.charge_cents)}</span>
+                  <span className="type-nums">{formatPrice(siblings.reduce((sum, line) => sum + line.charge_cents, 0))}</span>
                   {order.service_fee_cents > 0 ? (
                     <>
                       {" "}plus <span className="type-nums">{formatPrice(order.service_fee_cents)}</span> service fee
@@ -1385,6 +1395,29 @@ export function VendorPortalEditor({
                   {vendorOrderLabel(order)}
                 </p>
                 {order.market_name ? <p className="text-sm text-muted-foreground">{order.market_name}</p> : null}
+                {order.vendor_charge_id && order.confirmed_at && siblings.length > 1 ? (
+                  <div className="mt-2 grid gap-2">
+                    {siblings.filter((line) => line.charge_cents > 0).map((line) => (
+                      <form
+                        key={`refund-${line.id}`}
+                        action={async (formData) => { await refundStallOrderAction(formData); }}
+                        onSubmit={(event) => {
+                          if (!window.confirm(`Refund ${line.item_name} for ${formatPrice(line.charge_cents)}?`)) {
+                            event.preventDefault();
+                          }
+                        }}
+                      >
+                        <input type="hidden" name="vendor_id" value={listing.id} />
+                        <input type="hidden" name="order_id" value={order.id} />
+                        <input type="hidden" name="refund_item_id" value={line.id} />
+                        <input type="hidden" name="refund_cause" value="vendor" />
+                        <Button type="submit" variant="outline" className="h-11 px-4">
+                          Refund one item: {line.item_name} · {formatPrice(line.charge_cents)}
+                        </Button>
+                      </form>
+                    ))}
+                  </div>
+                ) : null}
                 {order.buyer_email ? <p className="text-sm text-muted-foreground">{order.buyer_email}</p> : null}
                 {order.fulfillment_note ? <p className="whitespace-pre-wrap text-sm text-muted-foreground">{order.fulfillment_note}</p> : null}
                 {order.status === "refund_pending" ? <p className="text-sm text-muted-foreground">The refund is on its way.</p> : null}

@@ -5,6 +5,7 @@ import "@/lib/native-history";
 import { Suspense, useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { CartButton } from "@/components/cart/cart-button";
 import { HeaderAccount } from "@/components/header-account";
 import { HeaderSearch } from "@/components/header-search";
 import { BookmarkMark, CaretDownMark } from "@/components/marks";
@@ -172,6 +173,7 @@ function HeaderBody({ q }: { q: string }) {
       </nav>
       <div className="order-2 flex min-w-0 items-center justify-between lg:order-none lg:col-start-2 lg:row-start-2 lg:justify-end">
         <SavedLink />
+        <CartButton />
         <span className="flex min-w-0 flex-wrap items-center justify-end">
           <PortalNav />
           <HeaderAccount tone="chalk" />

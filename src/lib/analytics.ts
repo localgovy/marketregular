@@ -10,6 +10,7 @@ const REDACT_PARAMS = [
   "access_token",
   "refresh_token",
   "session_id",
+  "t",
 ] as const;
 
 export const ANALYTICS_REDACT_PARAMS = REDACT_PARAMS;

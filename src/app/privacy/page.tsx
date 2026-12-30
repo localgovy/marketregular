@@ -93,8 +93,10 @@ export default function PrivacyPage() {
           for sale, and the pickup or preorder terms the vendor writes. An order stores the item,
           quantity, prices and fees, whether it is pickup or a preorder, the market, the pickup
           window, the pickup name, an optional note, the buyer&apos;s email, and the vendor terms
-          shown at checkout. It does not store a delivery address. Card numbers stay with Stripe. We
-          do not store them.
+          shown at checkout. Where a vendor offers online orders, you can buy as a guest. A guest
+          order keeps that email so we can send the receipt and the order link. The cart itself stays
+          in this browser until checkout. It does not store a delivery address. Card numbers stay
+          with Stripe. We do not store them.
         </p>
         <p className={body}>
           When we assign a vendor or market, we email a link to that portal. We do not replace the
@@ -114,7 +116,7 @@ export default function PrivacyPage() {
         <p className={body}>
           Sign-in needs cookies for the session and to remember where to send you after Google or
           email confirm. Signed-in saves may also sit in this browser so the site feels instant.
-          We use this browser to remember that you dismissed the sign-in slip or welcome note.
+          We use this browser to remember the cart, and that you dismissed the sign-in slip or welcome note.
           Google sign-in keeps a short handoff in session storage, then drops it.
         </p>
         <p className={body}>

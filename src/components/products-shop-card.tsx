@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { SaleOfferLink } from "@/components/sale-offer-link";
+import { BuyAction } from "@/components/buy-action";
 import {
   categoryName,
   dietTags,
@@ -211,7 +211,7 @@ export function ProductCard({
             <p className="text-sm text-muted-foreground">Alcohol listing. Sold at the stall.</p>
           ) : null}
           {item.saleOffer ? (
-            <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} className="w-full justify-center" />
+            <BuyAction offer={item.saleOffer} name={item.name} fullWidth />
           ) : (
             <Link
               href={`/vendors/${item.vendorSlug}#menu`}
@@ -375,7 +375,7 @@ export function QuickView({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {item.saleOffer ? (
-                    <SaleOfferLink href={item.saleOffer.href} label={item.saleOffer.label} />
+                    <BuyAction offer={item.saleOffer} name={item.name} onChoose={onClose} />
                   ) : (
                     <Link
                       href={`/vendors/${item.vendorSlug}#menu`}

@@ -821,3 +821,13 @@
 details[open] > summary .directory-caret {
   transform: rotate(180deg);
 }
+
+body.cart-bar-visible {
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  body.cart-bar-visible {
+    padding-bottom: 0;
+  }
+}

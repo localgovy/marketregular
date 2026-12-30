@@ -3,6 +3,7 @@ import "server-only";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { formatPrice } from "@/lib/format";
 import { sanitizeMailHeader } from "@/lib/mail-header";
+import { orderLinkKey, signOrderLink } from "@/lib/order-link";
 import { formatTorontoStamp, fulfillmentLabel } from "@/lib/selling";
 import { Resend } from "resend";
 
@@ -22,6 +23,7 @@ export type OrderMailKind =
   | "cancelled"
   | "declined"
   | "refunded"
+  | "expired"
   | "pickup"
   | "reminder";
 
@@ -54,6 +56,10 @@ export type OrderMailInput = {
     place?: string | null;
     enteredOn?: string | null;
   } | null;
+  buyerUrl?: { purchaseId: string; linkVersion: number } | null;
+  items?: Array<{ name: string; quantity: number; chargeCents: number }>;
+  hidePrice?: boolean;
+  refundCents?: number | null;
 };
 
 function purchaseRecord(input: OrderMailInput, audience: "shopper" | "stall") {
@@ -76,6 +82,13 @@ function orderUrl(vendorSlug: string, orderId: string) {
   return `${SITE_URL}/vendors/${vendorSlug}/orders/${orderId}`;
 }
 
+function cartBuyerUrl(input: OrderMailInput) {
+  if (!input.buyerUrl) return null;
+  const token = signOrderLink(input.buyerUrl.purchaseId, input.buyerUrl.linkVersion, orderLinkKey());
+  if (!token) return null;
+  return `${SITE_URL}/orders/${input.buyerUrl.purchaseId}/open?t=${token}`;
+}
+
 /** The receipt page only opens for the buyer. Vendors confirm from the portal. */
 function portalUrl(vendorId: string) {
   return `${SITE_URL}/vendor/${vendorId}?view=orders`;
@@ -92,14 +105,21 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
   const price = formatPrice(input.order.charge_cents) ?? "";
   const service = formatPrice(input.order.service_fee_cents);
   const how = fulfillmentLabel(input.order.fulfillment);
-  const url = audience === "stall" ? portalUrl(input.vendorId) : orderUrl(input.vendorSlug, input.order.id);
+  const url = audience === "stall"
+    ? portalUrl(input.vendorId)
+    : cartBuyerUrl(input) ?? orderUrl(input.vendorSlug, input.order.id);
   const when = input.order.pickup_starts_at ? formatTorontoStamp(input.order.pickup_starts_at) : null;
   const by = input.confirmBy ? formatTorontoStamp(input.confirmBy) : null;
-  const reserved = input.kind === "reserved" || input.order.status === "reserved";
+  const reserved = input.hidePrice || input.kind === "reserved" || input.order.status === "reserved";
   const deadline = audience === "stall" ? deadlineLine(reserved, by) : null;
-  const priceLine = service
-    ? `${input.order.quantity} · ${price} plus ${service} service fee · ${how}`
-    : `${input.order.quantity} · ${price} · ${how}`;
+  const itemLines = (input.items ?? []).map((item) =>
+    reserved ? `${item.quantity} × ${item.name}` : `${item.quantity} × ${item.name} · ${formatPrice(item.chargeCents) ?? ""}`,
+  );
+  const priceLine = reserved
+    ? "Pay at the vendor and show ID."
+    : service
+      ? `${input.order.quantity} · ${price} plus ${service} service fee · ${how}`
+      : `${input.order.quantity} · ${price} · ${how}`;
   const lines =
     input.kind === "reminder"
       ? [
@@ -155,7 +175,19 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
         ? [
             audience === "stall"
               ? `You refunded ${input.order.item_name}.`
-              : `${input.vendorName} refunded ${input.order.item_name}.`,
+              : reserved
+                ? `${input.vendorName} refunded ${input.order.item_name}.`
+                : `You are refunded ${formatPrice(input.refundCents ?? input.order.charge_cents) ?? ""}.`,
+            priceLine,
+            url,
+          ]
+      : input.kind === "expired"
+        ? [
+            audience === "stall"
+              ? `${input.vendorName} did not confirm ${input.order.item_name} in time.`
+              : reserved
+                ? `${input.vendorName} did not confirm in time. The reservation is cancelled. Nothing was charged.`
+                : `${input.vendorName} did not confirm in time. You are refunded in full.`,
             priceLine,
             url,
           ]
@@ -205,6 +237,8 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
           ? `${input.order.item_name} was cancelled`
           : input.kind === "refunded"
             ? `${input.order.item_name} was refunded`
+            : input.kind === "expired"
+              ? `${input.order.item_name} was cancelled`
             : input.kind === "cancelled"
               ? `Cancelled order for ${input.order.item_name}`
         : input.kind === "reserved"
@@ -217,7 +251,8 @@ export function orderLetter(input: OrderMailInput, audience: "shopper" | "stall"
   ]
     .filter(Boolean)
     .join(" · ");
-  const body = who ? [lines[0], who, ...lines.slice(1)] : lines;
+  const withItems = itemLines.length ? [lines[0], ...itemLines, ...lines.slice(1)] : lines;
+  const body = who ? [withItems[0], who, ...withItems.slice(1)] : withItems;
   const text = body.join("\n\n");
   const html = `<!doctype html>
 <html><body style="margin:0;background:#F1EDE3;color:#141414;font-family:ui-sans-serif,system-ui,sans-serif">

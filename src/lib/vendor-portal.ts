@@ -64,6 +64,8 @@ export type PortalOrder = {
     pickup_starts_at: string | null;
     pickup_ends_at: string | null;
   disputed_at: string | null;
+  vendor_charge_id: string | null;
+  pickup_code: string | null;
 };
 
 export type PortalStall = {
@@ -377,6 +379,8 @@ function parseOrder(value: unknown): PortalOrder | null {
     pickup_starts_at: textOrNull(row.pickup_starts_at),
     pickup_ends_at: textOrNull(row.pickup_ends_at),
     disputed_at: textOrNull(row.disputed_at),
+    vendor_charge_id: textOrNull(row.vendor_charge_id),
+    pickup_code: textOrNull(row.pickup_code),
   };
 }
 

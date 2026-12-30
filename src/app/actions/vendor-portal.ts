@@ -20,6 +20,7 @@ import {
   isUuid,
   ownedLogoObjectName,
   parseVendorPortal,
+  type PortalOrder,
   portalListingHref,
   portalSocialHref,
   priceCents,
@@ -59,7 +60,85 @@ async function loadOwned(
 ) {
   const { data, error } = await supabase.rpc("my_vendor_portal");
   if (error) return { listing: null, error };
-  return { listing: parseVendorPortal(data).find((row) => row.id === id) ?? null, error: null };
+  const listing = parseVendorPortal(data).find((row) => row.id === id) ?? null;
+  if (!listing) return { listing, error: null };
+  await attachVendorOrders([listing]);
+  return { listing, error: null };
+}
+
+async function attachVendorOrders(listings: Array<{ orders: PortalOrder[] }>) {
+  const service = createServiceClient();
+  if (!service) return;
+  for (const listing of listings) {
+    if (!listing.orders.length) continue;
+    const ids = listing.orders.map((order) => order.id);
+    const { data: rows, error } = await service
+      .from("orders")
+      .select("id, vendor_charge_id, pickup_code, service_fee_cents")
+      .in("id", ids);
+    if (error) continue;
+    const chargeIds = [...new Set((rows ?? []).flatMap((row) => (typeof row.vendor_charge_id === "string" ? [row.vendor_charge_id] : [])))];
+    const { data: charges } = chargeIds.length
+      ? await service.from("vendor_charges").select("id, service_fee_cents, pickup_code, pickup_starts_at, pickup_ends_at, confirmed_at, ready_at, picked_up_at, status").in("id", chargeIds)
+      : { data: [] };
+    const chargeById = new Map((charges ?? []).map((row) => [row.id, row]));
+    const extraLines = chargeIds.length
+      ? await service
+        .from("orders")
+        .select("id, item_name, quantity, charge_cents, fulfillment, status, fulfillment_note, pickup_name, market_name, buyer_email, paid_at, service_fee_cents, ready_at, confirmed_at, picked_up_at, pickup_starts_at, pickup_ends_at, disputed_at, vendor_charge_id, pickup_code")
+        .in("vendor_charge_id", chargeIds)
+      : { data: [] };
+    const known = new Map(listing.orders.map((order) => [order.id, order]));
+    for (const row of extraLines.data ?? []) {
+      if (typeof row.id !== "string" || known.has(row.id)) continue;
+      if (typeof row.vendor_charge_id !== "string" || !chargeIds.includes(row.vendor_charge_id)) continue;
+      known.set(row.id, {
+        id: row.id,
+        item_name: typeof row.item_name === "string" ? row.item_name : "Item",
+        quantity: Number(row.quantity ?? 1),
+        charge_cents: Number(row.charge_cents ?? 0),
+        fulfillment: typeof row.fulfillment === "string" ? row.fulfillment : "pickup",
+        status: typeof row.status === "string" ? row.status : "paid",
+        fulfillment_note: typeof row.fulfillment_note === "string" ? row.fulfillment_note : null,
+        pickup_name: typeof row.pickup_name === "string" ? row.pickup_name : null,
+        market_name: typeof row.market_name === "string" ? row.market_name : null,
+        delivery_name: null,
+        delivery_line1: null,
+        delivery_city: null,
+        delivery_region: null,
+        delivery_postal: null,
+        buyer_email: typeof row.buyer_email === "string" ? row.buyer_email : null,
+        paid_at: typeof row.paid_at === "string" ? row.paid_at : null,
+        service_fee_cents: Number(row.service_fee_cents ?? 0),
+        ready_at: typeof row.ready_at === "string" ? row.ready_at : null,
+        confirmed_at: typeof row.confirmed_at === "string" ? row.confirmed_at : null,
+        picked_up_at: typeof row.picked_up_at === "string" ? row.picked_up_at : null,
+        pickup_starts_at: typeof row.pickup_starts_at === "string" ? row.pickup_starts_at : null,
+        pickup_ends_at: typeof row.pickup_ends_at === "string" ? row.pickup_ends_at : null,
+        disputed_at: typeof row.disputed_at === "string" ? row.disputed_at : null,
+        vendor_charge_id: row.vendor_charge_id,
+        pickup_code: typeof row.pickup_code === "string" ? row.pickup_code : null,
+      });
+    }
+    const byId = new Map((rows ?? []).map((row) => [row.id, row]));
+    listing.orders = [...known.values()].map((order) => {
+      const extra = byId.get(order.id);
+      const chargeId = typeof extra?.vendor_charge_id === "string" ? extra.vendor_charge_id : order.vendor_charge_id;
+      const charge = chargeId ? chargeById.get(chargeId) : null;
+      return {
+        ...order,
+        vendor_charge_id: chargeId,
+        pickup_code: typeof charge?.pickup_code === "string" ? charge.pickup_code : (typeof extra?.pickup_code === "string" ? extra.pickup_code : order.pickup_code),
+        service_fee_cents: charge ? Number(charge.service_fee_cents ?? 0) : order.service_fee_cents,
+        pickup_starts_at: typeof charge?.pickup_starts_at === "string" ? charge.pickup_starts_at : order.pickup_starts_at,
+        pickup_ends_at: typeof charge?.pickup_ends_at === "string" ? charge.pickup_ends_at : order.pickup_ends_at,
+        confirmed_at: typeof charge?.confirmed_at === "string" ? charge.confirmed_at : order.confirmed_at,
+        ready_at: typeof charge?.ready_at === "string" ? charge.ready_at : order.ready_at,
+        picked_up_at: typeof charge?.picked_up_at === "string" ? charge.picked_up_at : order.picked_up_at,
+        status: typeof charge?.status === "string" ? charge.status : order.status,
+      };
+    }).sort((a, b) => String(a.pickup_starts_at ?? "").localeCompare(String(b.pickup_starts_at ?? "")));
+  }
 }
 
 async function loadOwnedAlcoholFlags(actorId: string, ids: readonly string[]) {
@@ -547,6 +626,7 @@ export async function loadVendorPortal() {
     ...listing,
     menus: listing.menus.map((item) => projectOwnedMenuItem(item, flags.get(item.id))),
   }));
+  await attachVendorOrders(listings);
   for (const listing of listings) {
     if (!listing.selling_approved || !listing.payments_started || listing.card_payments_active) continue;
     try {
