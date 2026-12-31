@@ -407,11 +407,35 @@ const searchRowsInFlight = new Map<string, Promise<RpcRow[]>>();
 const searchRowMemory = new Map<string, { at: number; rows: RpcRow[] }>();
 const vendorSearchMemory = new Map<string, { at: number; rows: VendorHit[] }>();
 
+const listRowMemory = new Map<string, { at: number; rows: unknown }>();
+const listRowsInFlight = new Map<string, Promise<unknown>>();
+
 /** Drop short in-process price copies after a menu price write. */
 export function clearPriceSearchMemory() {
   findMenuMemory.clear();
   searchRowMemory.clear();
   vendorSearchMemory.clear();
+  listRowMemory.clear();
+}
+
+/** Share one product-list read for a minute. Failures are not stored. */
+export function shareListRows<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = listRowMemory.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_MEMORY_TTL_MS) return Promise.resolve(hit.rows as T);
+  const pending = listRowsInFlight.get(key);
+  if (pending) return pending as Promise<T>;
+  const work = load()
+    .then((rows) => {
+      listRowMemory.set(key, { at: Date.now(), rows });
+      if (listRowMemory.size > SEARCH_MEMORY_CAP) {
+        const oldest = listRowMemory.keys().next().value;
+        if (oldest !== undefined) listRowMemory.delete(oldest);
+      }
+      return rows;
+    })
+    .finally(() => listRowsInFlight.delete(key));
+  listRowsInFlight.set(key, work);
+  return work;
 }
 
 function rememberMapEntry<T>(

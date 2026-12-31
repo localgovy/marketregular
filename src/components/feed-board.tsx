@@ -7,7 +7,8 @@ import { siteCopy } from "@/content/site-copy";
 import { FloorComposer } from "@/components/floor-composer";
 import { NowLabel } from "@/components/now-label";
 import { ReviewCard } from "@/components/review-card";
-import { SearchField } from "@/components/search-field";
+import { SearchCombobox } from "@/components/search-combobox";
+import { filterByHeader } from "@/lib/header-match";
 import {
   feedIsFiltered,
   feedSearchString,
@@ -149,29 +150,43 @@ export function FeedBoard({
           </p>
         </header>
 
-        <form
-          className="mt-4 flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            go({ ...query, q: search.trim() });
+        <SearchCombobox
+          className="mt-4"
+          value={search}
+          onChange={setSearch}
+          rows={
+            search.trim().length < 2
+              ? []
+              : filterByHeader(items, search, (item) => [
+                  item.body,
+                  item.author_name,
+                  item.market_name,
+                  item.vendor_name,
+                  item.tags.join(" "),
+                ])
+                  .slice(0, 6)
+                  .map((item) => ({
+                    kind: "post" as const,
+                    href: `#feed-post-${item.id}`,
+                    name: item.author_name || "Post",
+                    detail: item.body.slice(0, 80),
+                    logoUrl: null,
+                    price: null,
+                    saleOffer: null,
+                    onPick: () => document.getElementById(`feed-post-${item.id}`)?.scrollIntoView({ block: "start" }),
+                  }))
+          }
+          status={search.trim().length < 2 ? "idle" : "ready"}
+          onSubmit={(next) => go({ ...query, q: next })}
+          onClear={() => {
+            if (query.q) go({ ...query, q: "" });
           }}
-        >
-          <SearchField
-            value={search}
-            onChange={setSearch}
-            placeholder="Post, author, market, or vendor"
-            aria-label="Find posts"
-            onClear={() => {
-              if (query.q) go({ ...query, q: "" });
-            }}
-          />
-          <button
-            type="submit"
-            className="h-14 bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/80"
-          >
-            Find
-          </button>
-        </form>
+          placeholder="Post, author, market, or vendor"
+          label="Find posts"
+          size="page"
+          submitLabel="Find"
+          submitClassName="h-14 bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/80"
+        />
         {topics.length ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {topics.map((tag) => {
@@ -222,7 +237,7 @@ export function FeedBoard({
           {visible.length ? (
             <ol>
               {visible.map((item) => (
-                <ReviewCard key={item.id} item={item} stalls={stalls} />
+                <ReviewCard key={item.id} id={`feed-post-${item.id}`} item={item} stalls={stalls} />
               ))}
             </ol>
           ) : (

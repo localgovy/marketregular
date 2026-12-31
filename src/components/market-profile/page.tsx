@@ -21,6 +21,7 @@ import { ProductGrid } from "@/components/market-profile/product-grid";
 import { MarketReviews } from "@/components/market-profile/reviews";
 import { VendorGrid } from "@/components/market-profile/vendor-grid";
 import { siteCopy } from "@/content/site-copy";
+import { filterByHeader } from "@/lib/header-match";
 import { provinceTz } from "@/lib/constants";
 import { externalHref, formatPhone, listingEmail, socialProfileHref } from "@/lib/format";
 import { noteListingAudience } from "@/lib/listing-audience-note";
@@ -245,6 +246,29 @@ export function MarketProfileMock({
   const siblingNote = floorSwitch ? null : data.siblingNote;
   const shownProducts = browse.products;
   const shownVendors = browse.vendors.slice(0, vendorLimit);
+  const searchRows = query.trim().length < 2
+    ? []
+    : [
+        ...filterByHeader(browse.products, query, (item) => [item.name, item.vendorName]).slice(0, 4).map((item) => ({
+          kind: "product" as const,
+          href: `/vendors/${item.vendorSlug}`,
+          name: item.name,
+          detail: item.vendorName,
+          logoUrl: null,
+          price: null,
+          saleOffer: null,
+        })),
+        ...filterByHeader(browse.vendors, query, (vendor) => [vendor.name, vendor.itemSearch]).slice(0, 4).map((vendor) => ({
+          kind: "vendor" as const,
+          href: `/vendors/${vendor.slug}`,
+          name: vendor.name,
+          detail: vendor.stall,
+          logoUrl: vendor.logoUrl,
+          price: null,
+          saleOffer: null,
+        })),
+      ];
+  const searchStatus = query.trim().length < 2 ? "idle" as const : browse.status === "loading" ? "pending" as const : browse.status === "error" ? "failed" as const : "ready" as const;
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6 sm:py-7">
@@ -280,6 +304,8 @@ export function MarketProfileMock({
           setQuery(value);
           writeUrl({ q: value });
         }}
+        rows={searchRows}
+        status={searchStatus}
         productCount={data.productCount}
         vendorCount={data.vendorCount}
         reviewCount={data.feed.length}
@@ -291,6 +317,8 @@ export function MarketProfileMock({
           setQuery(value);
           writeUrl({ q: value });
         }}
+        rows={searchRows}
+        status={searchStatus}
         category={category}
         onCategory={(value) => {
           setCategory(value);

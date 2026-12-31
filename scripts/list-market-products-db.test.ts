@@ -6,6 +6,16 @@ import { test, type TestContext } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
 const MIGRATION = "supabase/migrations/20261230040000_list_market_products.sql";
+const WORD_RULES = "supabase/migrations/20261231000000_search_word_rules.sql";
+const MARKET_WORDS = "supabase/migrations/20261231000100_market_search_words.sql";
+const FOLD = `
+  create function public.fold_search_text(input text)
+  returns text language sql immutable strict as $$
+    select replace(translate(lower(input),
+      'ÀÁÂÃÄÅàáâãäåÈÉÊËèéêëÌÍÎÏìíîïÒÓÔÕÖòóôõöÙÚÛÜùúûüÝŸýÿÑñÇçø’',
+      'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuYYyyNnCco'''), '/', ' ')
+  $$;
+`;
 
 async function database(t: TestContext) {
   const db = new PGlite();
@@ -54,8 +64,11 @@ async function database(t: TestContext) {
       image_url text not null
     );
   `);
-  const sql = (await readFile(new URL(`../${MIGRATION}`, import.meta.url), "utf8")).replaceAll("notify pgrst, 'reload schema';", "");
-  await db.exec(sql);
+  await db.exec(FOLD);
+  for (const file of [MIGRATION, WORD_RULES, MARKET_WORDS]) {
+    const sql = (await readFile(new URL(`../${file}`, import.meta.url), "utf8")).replaceAll("notify pgrst, 'reload schema';", "");
+    await db.exec(sql);
+  }
   return db;
 }
 
@@ -199,4 +212,43 @@ test("ranked pages mix vendors, hide alcohol prices, and search every word", asy
   );
   assert.equal(vendors.rows.some((row) => row.vendor_slug === "alpha-stall" && Number(row.match_count) === 30), true);
   assert.equal(vendors.rows.filter((row) => row.vendor_slug === "alpha-stall").length, 3);
+});
+
+test("market search uses header word rules and falls back to partial matches", async (t) => {
+  const db = await database(t);
+  const market = randomUUID();
+  const vendor = randomUUID();
+  await db.query("insert into public.markets (id, slug) values ($1, 'word-market')", [market]);
+  await db.query("insert into public.vendors (id, slug, name) values ($1, 'word-stall', 'Word stall')", [vendor]);
+  await db.query("insert into public.market_vendors (market_id, vendor_id) values ($1, $2)", [market, vendor]);
+  const rows = [
+    ["Cheese", "cheese-and-dairy"],
+    ["Cheeses", "cheese-and-dairy"],
+    ["Apple pie", "pies-and-sweets"],
+    ["Meat pies", "pies-and-sweets"],
+    ["Carrot", "vegetables"],
+    ["Caraway rye", "bread-and-bakery"],
+  ] as const;
+  for (const [name, category] of rows) {
+    const id = randomUUID();
+    await db.query(
+      "insert into public.vendor_menus (id, vendor_id, name, price_cents, product_category) values ($1, $2, $3, 500, $4)",
+      [id, vendor, name, category],
+    );
+    await db.query("insert into public.published_menus (id, can_buy) values ($1, false)", [id]);
+  }
+  const names = async (query: string) => {
+    const result = await db.query<{ item_name: string }>(
+      "select item_name from public.list_market_products('word-market', null, null, $1, false, false, false, 'name', null, 24, null)",
+      [query],
+    );
+    return result.rows.map((row) => row.item_name).sort();
+  };
+  assert.deepEqual(await names("cheeses"), ["Cheese", "Cheeses"]);
+  assert.deepEqual(await names("cheese"), ["Cheese", "Cheeses"]);
+  assert.deepEqual(await names("pies"), ["Apple pie", "Meat pies"]);
+  assert.deepEqual(await names("pie"), ["Apple pie", "Meat pies"]);
+  assert.deepEqual(await names("car"), []);
+  assert.equal((await names("the")).length, 6);
+  assert.deepEqual(await names("apple zzz"), ["Apple pie"]);
 });

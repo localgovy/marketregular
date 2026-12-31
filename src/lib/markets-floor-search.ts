@@ -1,4 +1,4 @@
-import { headerNameScore } from "@/lib/header-match";
+import { foldHeaderName, headerNameScore, headerNeedles } from "@/lib/header-match";
 
 /**
  * Header rank, with a miss dropped. 0 is the exact name, 1 is a whole word
@@ -49,8 +49,9 @@ export function buildBigramIndex(docs: readonly (readonly string[])[]) {
   docs.forEach((fields, id) => {
     const seen = new Set<string>();
     for (const field of fields) {
-      for (let index = 0; index < field.length - 1; index += 1) {
-        seen.add(field.slice(index, index + 2));
+      const folded = foldHeaderName(field);
+      for (let index = 0; index < folded.length - 1; index += 1) {
+        seen.add(folded.slice(index, index + 2));
       }
     }
     for (const gram of seen) {
@@ -86,6 +87,7 @@ function intersectSorted(left: Uint32Array, right: Uint32Array) {
 
 /** Empty when nothing can match. Null when the query is too short to index. */
 export function bigramCandidates(index: BigramIndex, needle: string) {
+  needle = foldHeaderName(needle);
   if (needle.length < 2) return null;
   const grams: string[] = [];
   const seen = new Set<string>();
@@ -108,4 +110,20 @@ export function bigramCandidates(index: BigramIndex, needle: string) {
     if (matched.length === 0) break;
   }
   return matched;
+}
+
+/** Union of the header needles. A needle shorter than two letters cannot narrow the index. */
+export function headerCandidates(index: BigramIndex, query: string, size: number) {
+  const needles = headerNeedles(query);
+  if (!needles.length) return new Uint32Array();
+  if (needles.some((needle) => needle.length < 2)) {
+    return Uint32Array.from({ length: size }, (_, id) => id);
+  }
+  const found = new Set<number>();
+  for (const needle of needles) {
+    const ids = bigramCandidates(index, needle);
+    if (!ids) continue;
+    for (const id of ids) found.add(id);
+  }
+  return Uint32Array.from(found);
 }

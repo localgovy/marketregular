@@ -5,7 +5,10 @@ import Link from "next/link";
 import { listShopProducts } from "@/app/actions/products";
 import { BackButton } from "@/components/back-button";
 import { CaretLeftMark, CaretRightMark, WeekMark } from "@/components/marks";
-import { SearchField } from "@/components/search-field";
+import { headerSuggestionRows, SearchCombobox } from "@/components/search-combobox";
+import type { HeaderSearchSuggestions } from "@/lib/header-search-rank";
+import { headerQueryWords } from "@/lib/header-match";
+import { useSuggestions } from "@/lib/use-suggestions";
 import { StallEmblem } from "@/components/stall-emblem";
 import { useSaves } from "@/components/save-button";
 import {
@@ -495,6 +498,14 @@ export function ProductsShop({
   );
 }
 
+const EMPTY_SUGGESTIONS: HeaderSearchSuggestions = {
+  guides: [],
+  products: [],
+  vendors: [],
+  markets: [],
+  productsFirst: false,
+};
+
 function SearchBox({
   query,
   onSearch,
@@ -504,19 +515,64 @@ function SearchBox({
   onSearch: (q: string) => void;
   placeholder?: string;
 }) {
+  const [value, setValue] = useState(query);
+  const [seen, setSeen] = useState(query);
+  if (query !== seen) {
+    setSeen(query);
+    setValue(query);
+  }
+  const suggestions = useSuggestions("/api/suggest", value, EMPTY_SUGGESTIONS);
+  const rows = useMemo(
+    () =>
+      suggestions.status === "ready"
+        ? headerSuggestionRows(suggestions.data, value.trim(), {
+            markets: false,
+            seeAllHref: `/products?q=${encodeURIComponent(value.trim())}`,
+          }).map((row) =>
+            row.kind === "all" ? { ...row, onPick: () => onSearch(value.trim()) } : row,
+          )
+        : [],
+    [onSearch, suggestions.data, suggestions.status, value],
+  );
   return (
-    <form
-      role="search"
-      className="flex max-w-xl items-stretch rounded-[2px] border border-foreground bg-receipt focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const value = new FormData(event.currentTarget).get("q");
-        onSearch(typeof value === "string" ? value : "");
-      }}
-    >
-      <SearchField name="q" key={query} defaultValue={query} size="page" joined aria-label="Search products or vendors" placeholder={placeholder} />
-      <button type="submit" className="find-go stall-chip h-14 shrink-0 px-4 text-base font-medium text-receipt">Search</button>
-    </form>
+    <SearchCombobox
+      className="max-w-xl"
+      fieldClassName="rounded-[2px] border border-foreground bg-receipt focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
+      value={value}
+      onChange={setValue}
+      rows={rows}
+      status={suggestions.status}
+      onRetry={suggestions.retry}
+      onSubmit={onSearch}
+      placeholder={placeholder}
+      label="Search products or vendors"
+      size="page"
+      joined
+      submitLabel="Search"
+      submitClassName="find-go stall-chip h-14 shrink-0 px-4 text-base font-medium text-receipt"
+    />
+  );
+}
+
+function CloseMatches({ query }: { query: string }) {
+  const suggestions = useSuggestions("/api/suggest", query, EMPTY_SUGGESTIONS);
+  const rows = suggestions.status === "ready"
+    ? headerSuggestionRows(suggestions.data, query.trim(), { markets: false, seeAllHref: null }).filter((row) => row.kind !== "all")
+    : [];
+  if (headerQueryWords(query).length < 2 || rows.length === 0) return null;
+  return (
+    <div className="mt-4">
+      <h3>Close matches</h3>
+      <ul className="mt-2 divide-y divide-border border-t border-border">
+        {rows.map((row) => (
+          <li key={`${row.kind}-${row.href}-${row.name}`}>
+            <Link href={row.href} prefetch={false} className="block py-2 font-medium hover:underline">
+              {row.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1040,6 +1096,7 @@ function Results({
                 <button type="button" className={cn(shopPrimaryButtonClass, "mt-3")} onClick={() => onApply(clearShopFilters(query))}>
                   Reset all filters
                 </button>
+                <CloseMatches query={query.q} />
               </div>
             ) : (
               <>

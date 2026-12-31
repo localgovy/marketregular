@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { headerNameScore } from "../src/lib/header-match.ts";
 import {
   bestFieldRank,
   bigramCandidates,
   buildBigramIndex,
   fieldRank,
+  headerCandidates,
   narrowBlobs,
   searchBlob,
 } from "../src/lib/markets-floor-search.ts";
@@ -60,6 +62,33 @@ test("bigram candidates never miss a substring and recheck drops split fields", 
   assert.ok(split);
   assert.equal(split.length, 0);
   assert.equal(bigramCandidates(index, "h"), null);
+});
+
+test("header matches survive the markets prefilter", () => {
+  const docs = [
+    ["apple pie"],
+    ["Crème brûlée"],
+    ["mom's pantry"],
+    ["gluten-free bread"],
+    ["cherry"],
+    ["St. Lawrence market"],
+    ["Loaves"],
+  ];
+  const index = buildBigramIndex(docs);
+  const cases: Array<[string, string]> = [
+    ["pies", "apple pie"],
+    ["creme", "Crème brûlée"],
+    ["moms", "mom's pantry"],
+    ["gluten free", "gluten-free bread"],
+    ["cherries", "cherry"],
+    ["st lawrence", "St. Lawrence market"],
+    ["loaf", "Loaves"],
+  ];
+  for (const [query, name] of cases) {
+    const id = docs.findIndex((fields) => fields[0] === name);
+    assert.equal(headerNameScore(name, query).rank < 3, true, `${query} should match ${name}`);
+    assert.equal([...headerCandidates(index, query, docs.length)].includes(id), true, `${query} dropped ${name}`);
+  }
 });
 
 test("a needle cannot match by bridging two fields", () => {

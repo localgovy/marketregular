@@ -12,6 +12,8 @@ const FILES = [
   "supabase/migrations/20261230040000_list_market_products.sql",
   "supabase/migrations/20261230050000_checkout_mail_limits.sql",
   "supabase/migrations/20261230060000_cart_order_fixes.sql",
+  "supabase/migrations/20261231000000_search_word_rules.sql",
+  "supabase/migrations/20261231000100_market_search_words.sql",
 ];
 
 async function apply(db: PGlite) {
@@ -37,6 +39,12 @@ async function database(t: TestContext) {
     insert into auth.session (role, uid) values ('service_role', null);
     create function auth.role() returns text language sql stable as $$ select role from auth.session $$;
     create table public.profiles (id uuid primary key);
+    create function public.fold_search_text(input text)
+    returns text language sql immutable strict as $$
+      select replace(translate(lower(input),
+        'ÀÁÂÃÄÅàáâãäåÈÉÊËèéêëÌÍÎÏìíîïÒÓÔÕÖòóôõöÙÚÛÜùúûüÝŸýÿÑñÇçø’',
+        'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuYYyyNnCco'''), '/', ' ')
+    $$;
     create table public.markets (
       id uuid primary key,
       slug text,

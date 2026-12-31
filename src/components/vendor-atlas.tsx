@@ -22,7 +22,6 @@ import {
   CategoryMark,
   CheckMark,
   PinMark,
-  SearchMark,
   SproutMark,
   StallMark,
   WeekMark,
@@ -37,6 +36,8 @@ import { TagList } from "@/components/tag-list";
 import { VerifiedName } from "@/components/verified-stamp";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { formatPrice } from "@/lib/format";
+import { filterByHeader } from "@/lib/header-match";
+import { SearchCombobox } from "@/components/search-combobox";
 import { menuItemPhotoUrl } from "@/lib/menu-item-photo-url";
 import { formatStallNote } from "@/lib/stall-note";
 import { tagLabel } from "@/lib/find-paths";
@@ -294,8 +295,7 @@ export function VendorAtlas({
   }, [menus]);
 
   const filteredMenus = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return menus.filter((item) => {
+    const rows = menus.filter((item) => {
       if (selectedSection !== "all" && item.section !== selectedSection) return false;
       if (selectedCategoryId !== "all" && item.productCategory !== selectedCategoryId) {
         return false;
@@ -303,12 +303,14 @@ export function VendorAtlas({
       if (selectedDietary !== "all" && !item.dietary.includes(selectedDietary)) return false;
       if (fulfillmentFilter === "pickup" && !item.pickup) return false;
       if (fulfillmentFilter === "preorder" && !item.preorder) return false;
-      if (q) {
-        const hay = `${item.name} ${item.description ?? ""} ${item.productCategoryLabel} ${item.section}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
+    return filterByHeader(rows, searchQuery, (item) => [
+      item.name,
+      item.description,
+      item.productCategoryLabel,
+      item.section,
+    ]);
   }, [
     menus,
     selectedSection,
@@ -608,18 +610,36 @@ export function VendorAtlas({
 
                 {/* Filter & Search Bar */}
                 <div className="mt-4 flex flex-col gap-3 border-b border-border pb-4">
-                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                    <label className="flex items-center gap-2.5 bg-receipt px-3.5 py-2 ring-1 ring-border focus-within:ring-2 focus-within:ring-primary">
-                      <SearchMark size="control" className="shrink-0 text-muted-foreground" />
-                      <input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        aria-label={`Search ${vendor.name}'s menu`}
-                        placeholder={`Search ${vendor.name}'s ${menus.length} ${menus.length === 1 ? "item" : "items"}…`}
-                        className="w-full bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
-                      />
-                    </label>
+                  <div className="grid gap-3 sm:grid-cols-[minmax(16rem,1fr)_auto]">
+                    <SearchCombobox
+                      value={searchQuery}
+                      onChange={setSearchQuery}
+                      rows={
+                        searchQuery.trim().length < 2
+                          ? []
+                          : filterByHeader(menus, searchQuery, (item) => [item.name, item.description, item.productCategoryLabel, item.section])
+                              .slice(0, 6)
+                              .map((item) => ({
+                                kind: "product" as const,
+                                href: `#${menuItemElementId(item.id)}`,
+                                name: item.name,
+                                detail: item.section,
+                                logoUrl: null,
+                                price: null,
+                                saleOffer: null,
+                                onPick: () => {
+                                  pendingMenuItem.current = menuItemElementId(item.id);
+                                  setSearchQuery(item.name);
+                                },
+                              }))
+                      }
+                      status={searchQuery.trim().length < 2 ? "idle" : "ready"}
+                      onSubmit={() => undefined}
+                      enterSubmits={false}
+                      label={`Search ${vendor.name}'s menu`}
+                      placeholder={`Search ${vendor.name}'s ${menus.length} ${menus.length === 1 ? "item" : "items"}…`}
+                      size="panel"
+                    />
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button

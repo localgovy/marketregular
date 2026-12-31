@@ -90,12 +90,20 @@ test("the shop ignores a late filter reply and restores the address bar", () => 
   assert.match(source, /open: "filters"/);
 });
 
+test("see all on the product shop runs the in-page search", () => {
+  const source = readFileSync(new URL("../src/components/products-shop.tsx", import.meta.url), "utf8");
+  const box = source.slice(source.indexOf("function SearchBox("), source.indexOf("function CloseMatches("));
+  assert.match(box, /row\.kind === "all"/);
+  assert.match(box, /onPick: \(\) => onSearch\(value\.trim\(\)\)/);
+});
+
 test("plain search timeouts stay visible and category counts skip unlistable rows", () => {
   const list = readFileSync(new URL("../src/lib/data/product-list.ts", import.meta.url), "utf8");
   const action = readFileSync(new URL("../src/app/actions/products.ts", import.meta.url), "utf8");
   const proxy = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
-  assert.match(list, /outcome\.timedOut/);
-  assert.match(list, /stallByVendorMarket/);
+  assert.match(list, /timedOut: true/);
+  assert.match(list, /rpc\("list_products"/);
+  assert.equal(list.includes("searchProducts"), false);
   assert.match(list, /products-category-counts-v3/);
   assert.match(action, /loadCachedCategoryListings/);
   assert.match(proxy, /canonicalShopPath/);

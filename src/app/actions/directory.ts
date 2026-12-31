@@ -1,19 +1,6 @@
 "use server";
 
-import { listVendors, searchDirectory, shareHeaderSearch } from "@/lib/data/catalog";
-import { loadHeaderSearchInputs } from "@/lib/data/header-directory";
-import { namedMenuSales } from "@/lib/data/sale-offers";
-import {
-  emptyHeaderSearch,
-  rankHeaderSearch,
-  type HeaderSearchSuggestions,
-} from "@/lib/header-search-rank";
-import { isInjectionProbe } from "@/lib/injection-probe";
-import { productHref, visiblePriceCents } from "@/lib/product-hits";
-import { HEADER_STOPWORDS, headerNameScore, headerWords, textListsName } from "@/lib/header-match";
-import { menuSaleLookupKey, VENDOR_SALES_OPEN } from "@/lib/selling";
-import { stripeChargesConfigured } from "@/lib/stripe";
-import { createServiceClient } from "@/lib/supabase/admin";
+import { searchDirectory } from "@/lib/data/catalog";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import {
   DIRECTORY_MARKET_PAGE,
@@ -123,133 +110,8 @@ export async function getDirectorySlice(input: {
   };
 }
 
-const suggestQuery = z.string().max(80);
-const headerQuery = z.string().max(500);
-
-export async function suggestListings(q: string) {
-  const parsed = suggestQuery.safeParse(q);
-  if (!parsed.success) return { markets: [] as { href: string; name: string }[], vendors: [] as { href: string; name: string }[] };
-  const query = parsed.data.trim();
-  if (query.length < 2) return { markets: [] as { href: string; name: string }[], vendors: [] as { href: string; name: string }[] };
-  if (!(await takeCatalogSlot())) {
-    return { markets: [], vendors: [] };
-  }
-  const { markets, vendors } = await searchDirectory({ q: query }, new Date());
-  const named = query ? vendors.filter((vendor) => textListsName(query, vendor.name)) : [];
-  return {
-    markets: markets.slice(0, 6).map((market) => ({
-      href: `/markets/${market.slug}`,
-      name: market.name,
-    })),
-    vendors: named.slice(0, 6).map((vendor) => ({
-      href: `/vendors/${vendor.slug}`,
-      name: vendor.name,
-    })),
-  };
-}
-
 export type {
   HeaderSearchGuide,
   HeaderSearchHit,
   HeaderSearchSuggestions,
 } from "@/lib/header-search-rank";
-
-export type MenuVendorHit = {
-  slug: string;
-  itemName: string;
-  priceCents: number | null;
-  rank: number;
-  href: string;
-  saleOffer: {
-    href: string;
-    label: "Buy" | "Reserve";
-  } | null;
-};
-
-/** One matching menu line per stall, for the markets page. A miss keeps the local list. */
-export async function menuVendorsForSearch(q: string): Promise<MenuVendorHit[]> {
-  const parsed = headerQuery.safeParse(q);
-  if (!parsed.success) return [];
-  const query = parsed.data.trim().slice(0, 80);
-  if (query.length < 2) return [];
-  if (headerWords(query).every((word) => HEADER_STOPWORDS.has(word))) return [];
-  if (isInjectionProbe(query)) return [];
-  const supabase = createServiceClient();
-  if (!supabase) return [];
-  const [{ data, error }, vendors] = await Promise.all([
-    supabase.rpc("header_menu_vendors", { q: query }).abortSignal(AbortSignal.timeout(4000)),
-    listVendors(),
-  ]);
-  if (error || !Array.isArray(data)) return [];
-  const hits: Array<MenuVendorHit & { listPriceCents: number | null }> = [];
-  for (const row of data) {
-    if (!row || typeof row !== "object") continue;
-    const item = row as Record<string, unknown>;
-    if (typeof item.vendor_slug !== "string" || typeof item.item_name !== "string") continue;
-    const score = headerNameScore(item.item_name, query);
-    if (score.rank > 2) continue;
-    const rank = score.rank;
-    const listPriceCents = typeof item.price_cents === "number" ? item.price_cents : null;
-    hits.push({
-      slug: item.vendor_slug,
-      itemName: item.item_name,
-      priceCents: visiblePriceCents(
-        typeof item.product_category === "string" ? item.product_category : null,
-        listPriceCents,
-        item.contains_alcohol === true,
-      ),
-      listPriceCents,
-      rank,
-      href: productHref(typeof item.product_slug === "string" ? item.product_slug : null, item.item_name),
-      saleOffer: null,
-    });
-  }
-  if (!hits.length) return hits;
-  const idBySlug = new Map(vendors.map((vendor) => [vendor.slug, vendor.id]));
-  const sales = await namedMenuSales(
-    hits.flatMap((hit) => {
-      const vendorId = idBySlug.get(hit.slug);
-      if (!vendorId) return [];
-      return [
-        {
-          vendorId,
-          vendorSlug: hit.slug,
-          name: hit.itemName,
-          priceCents: hit.listPriceCents,
-          visibleCents: hit.priceCents,
-        },
-      ];
-    }),
-  );
-  return hits.map((hit) => {
-    const named = sales.get(menuSaleLookupKey(hit.slug, hit.itemName, hit.listPriceCents));
-    return {
-      slug: hit.slug,
-      itemName: hit.itemName,
-      priceCents: named ? named.priceCents : hit.priceCents,
-      rank: hit.rank,
-      href: hit.href,
-      saleOffer: named?.offer ?? null,
-    };
-  });
-}
-
-/**
- * Header typeahead. Not charged to the catalog page limit: that cap is for
- * paging, and a closed slot would blank the list while someone is still typing.
- */
-export async function suggestHeaderSearch(q: string): Promise<HeaderSearchSuggestions> {
-  const parsed = headerQuery.safeParse(q);
-  if (!parsed.success) return emptyHeaderSearch();
-  const query = parsed.data.trim().slice(0, 80);
-  if (query.length < 2) return emptyHeaderSearch();
-  if (headerWords(query).every((word) => HEADER_STOPWORDS.has(word))) return emptyHeaderSearch();
-  const inputs = await shareHeaderSearch(query, () => loadHeaderSearchInputs(query));
-  return rankHeaderSearch({
-    query,
-    directory: inputs.directory,
-    menuRows: inputs.menuRows,
-    now: new Date(),
-    cardSalesOpen: VENDOR_SALES_OPEN && stripeChargesConfigured(),
-  });
-}

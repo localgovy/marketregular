@@ -3,8 +3,7 @@ import { namedMenuSales } from "@/lib/data/sale-offers";
 import {
   foldHeaderName,
   headerNameScore,
-  headerWords,
-  HEADER_STOPWORDS,
+  headerQueryWords,
 } from "@/lib/header-match";
 import { hallSession } from "@/lib/product-visit";
 import { visiblePriceCents } from "@/lib/product-hits";
@@ -250,7 +249,7 @@ export async function rankHeaderSearch(input: {
 }): Promise<HeaderSearchSuggestions> {
   const { query, directory, menuRows, now, cardSalesOpen } = input;
   if (query.length < 2) return emptyHeaderSearch();
-  if (headerWords(query).every((word) => HEADER_STOPWORDS.has(word))) return emptyHeaderSearch();
+  if (!headerQueryWords(query).length) return emptyHeaderSearch();
   const guides = headerGuides(query);
   const guideNames = new Set(guides.map((guide) => foldHeaderName(guide.name)));
   const products = menuRows.map((row) =>

@@ -1,6 +1,7 @@
 "use client";
 
-import { SearchField } from "@/components/search-field";
+import { SearchCombobox, type ComboboxRow } from "@/components/search-combobox";
+import type { SuggestStatus } from "@/lib/use-suggestions";
 import { formatCensus } from "@/lib/stall-plate";
 import { cn } from "@/lib/utils";
 import type { MarketBrowseView } from "@/lib/market-browse";
@@ -14,6 +15,8 @@ export function MarketTabs({
   onView,
   query,
   onQuery,
+  rows,
+  status,
   productCount,
   vendorCount,
   reviewCount,
@@ -22,6 +25,8 @@ export function MarketTabs({
   onView: (view: MarketBrowseView) => void;
   query: string;
   onQuery: (value: string) => void;
+  rows: ComboboxRow[];
+  status: SuggestStatus;
   productCount: number;
   vendorCount: number;
   reviewCount: number;
@@ -81,11 +86,15 @@ export function MarketTabs({
           ))}
         </div>
         <div className="hidden min-w-56 lg:block">
-          <SearchField
+          <SearchCombobox
             size="bar"
             value={query}
             onChange={onQuery}
-            aria-label="Search vendors and items"
+            rows={rows}
+            status={status}
+            onSubmit={() => undefined}
+            enterSubmits={false}
+            label="Search vendors and items"
             placeholder="Vendor or item"
           />
         </div>
@@ -98,6 +107,8 @@ export function MarketFilters({
   view,
   query,
   onQuery,
+  rows,
+  status,
   category,
   onCategory,
   day,
@@ -112,6 +123,8 @@ export function MarketFilters({
   view: MarketBrowseView;
   query: string;
   onQuery: (value: string) => void;
+  rows: ComboboxRow[];
+  status: SuggestStatus;
   category: string | null;
   onCategory: (value: string | null) => void;
   day: string;
@@ -127,11 +140,15 @@ export function MarketFilters({
   return (
     <div className="mt-2 grid gap-2">
       <div className="lg:hidden">
-        <SearchField
+        <SearchCombobox
           size="bar"
           value={query}
           onChange={onQuery}
-          aria-label="Search vendors and items"
+          rows={rows}
+          status={status}
+          onSubmit={() => undefined}
+          enterSubmits={false}
+          label="Search vendors and items"
           placeholder="Vendor or item"
         />
       </div>

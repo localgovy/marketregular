@@ -26,10 +26,12 @@ export function ReviewCard({
   item,
   stalls = [],
   className,
+  id,
 }: {
   item: FloorItem;
   stalls?: Array<Pick<StallRef, "name" | "slug">>;
   className?: string;
+  id?: string;
 }) {
   const vendor =
     item.vendor_name ?? stalls.find((s) => s.slug === item.vendor_slug)?.name ?? null;
@@ -41,7 +43,7 @@ export function ReviewCard({
   const photos = item.photos?.filter(isPublicPostPhotoUrl) ?? [];
 
   return (
-    <li className={cn("border-b border-border px-3 py-3 hover:bg-muted/50", className)}>
+    <li id={id} className={cn("border-b border-border px-3 py-3 hover:bg-muted/50", className)}>
       <p className="flex flex-wrap items-baseline gap-x-1 text-sm leading-snug text-muted-foreground">
         <span className="text-base font-medium text-foreground">
           {item.author_name ?? "A shopper"}

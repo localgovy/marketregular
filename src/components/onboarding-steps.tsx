@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { copyText, siteCopy } from "@/content/site-copy";
+import { filterByHeader } from "@/lib/header-match";
 import { normalizeUsername, usernameError } from "@/lib/username";
 import { cn } from "@/lib/utils";
 
@@ -25,15 +26,6 @@ export type OnboardingMarket = {
 };
 
 const MARKET_PAGE = 7;
-
-function fold(value: string) {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
 
 export function OnboardingSteps({
   displayName,
@@ -126,15 +118,16 @@ export function OnboardingSteps({
       : "Checking…";
 
   const visible = useMemo(() => {
-    const q = fold(query);
-    const tokens = q.split(" ").filter(Boolean);
     const chosen = new Set(picked);
-    const matches = !tokens.length
-      ? markets
-      : markets.filter((market) => {
-          const hay = fold(`${market.name} ${market.city} ${market.address}`);
-          return chosen.has(market.slug) || tokens.every((token) => hay.includes(token));
-        });
+    const matched = new Set(
+      filterByHeader(markets, query, (market) => [market.name, market.city, market.address]).map(
+        (market) => market.slug,
+      ),
+    );
+    const matches =
+      query.trim().length < 2
+        ? markets
+        : markets.filter((market) => chosen.has(market.slug) || matched.has(market.slug));
     return [...matches].sort((a, b) => {
       const aPicked = chosen.has(a.slug) ? 0 : 1;
       const bPicked = chosen.has(b.slug) ? 0 : 1;

@@ -214,6 +214,7 @@ export async function proxy(request: NextRequest) {
   const product = productHop(request);
   if (product?.status === 308) return audience?.fresh ? setAudienceCookie(product, audience.id) : product;
   if (isAgentCatalogPath(pathname)) return NextResponse.next();
+  if (pathname === "/api/suggest" || pathname === "/api/suggest/stalls") return NextResponse.next();
   if (pathname === "/api/audience") {
     if (
       request.method !== "POST" ||

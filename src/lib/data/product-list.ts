@@ -2,7 +2,7 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 import { listMarkets, listStalls, listVendors } from "@/lib/data/catalog";
-import { searchProducts } from "@/lib/data/product-search";
+import { shareListRows } from "@/lib/data/product-search";
 import { requireBuildSnapshot } from "@/lib/data/build-snapshot";
 import {
   DIRECTORY_REVALIDATE_SECONDS,
@@ -101,10 +101,16 @@ function listArgs(query: ProductsShopQuery, offset: number) {
 }
 
 async function readListRows(query: ProductsShopQuery, offset: number): Promise<ListRow[]> {
+  const args = listArgs(query, offset);
+  if (query.q) return shareListRows(JSON.stringify(args), () => loadListRows(args));
+  return loadListRows(args);
+}
+
+async function loadListRows(args: ReturnType<typeof listArgs>): Promise<ListRow[]> {
   const supabase = createServiceClient();
   if (!supabase) return [];
   const { data, error } = await supabase
-    .rpc("list_products", listArgs(query, offset))
+    .rpc("list_products", args)
     .abortSignal(AbortSignal.timeout(8000));
   if (error) {
     const message = error.message ?? "";
@@ -175,30 +181,7 @@ export async function listProducts(
     return { items: [], total: 0, totalExact: true, timedOut: false };
   }
   const safeOffset = Math.max(0, Math.min(Math.trunc(offset), MAX_PRODUCT_SEARCH_OFFSET));
-  const filteredSearch = Boolean(
-    query.aisle ||
-      query.market ||
-      query.day ||
-      query.openToday ||
-      query.pickup ||
-      query.sold ||
-      query.price ||
-      query.diet.length ||
-      query.hasPrice ||
-      query.hasPhoto ||
-      query.kind ||
-      query.sort !== "match",
-  );
   try {
-    if (query.q && !filteredSearch) {
-      const outcome = { timedOut: false };
-      const hits = await searchProducts({ q: query.q, offset: safeOffset, outcome });
-      if (outcome.timedOut) return { items: [], total: 0, totalExact: true, timedOut: true };
-      const items = await enrichSearchHits(hits);
-      const exact = hits.length < PRODUCT_PAGE;
-      const total = exact ? safeOffset + hits.length : Math.min(200, safeOffset + hits.length + PRODUCT_PAGE);
-      return { items, total, totalExact: exact, timedOut: false };
-    }
     const rows = await readListRows(query, safeOffset);
     const items = await mapRows(rows);
     return { items, total: rows[0]?.total_count ?? items.length, totalExact: true, timedOut: false };
@@ -209,75 +192,6 @@ export async function listProducts(
     if (!timedOut) throw error;
     return { items: [], total: 0, totalExact: true, timedOut: true };
   }
-}
-
-async function enrichSearchHits(hits: Awaited<ReturnType<typeof searchProducts>>): Promise<ShopProduct[]> {
-  const supabase = createServiceClient();
-  const [vendors, stalls, markets] = await Promise.all([listVendors(), listStalls(), listMarkets()]);
-  const vendorBySlug = new Map(vendors.map((vendor) => [vendor.slug, vendor]));
-  const marketById = new Map(markets.map((market) => [market.id, market]));
-  const stallByVendorMarket = new Map<string, string>();
-  for (const stall of stalls) {
-    const market = marketById.get(stall.market_id);
-    if (!market || !stall.stall?.trim()) continue;
-    stallByVendorMarket.set(`${stall.id}\0${market.slug}`, stall.stall.trim());
-  }
-  const details = new Map<string, { id: string; description: string; dietary: string[]; canBuy: boolean; alcohol: boolean }>();
-  if (supabase && hits.length) {
-    const slugs = [...new Set(hits.map((hit) => hit.vendorSlug))];
-    const ids = slugs.flatMap((slug) => {
-      const vendor = vendorBySlug.get(slug);
-      return vendor ? [vendor.id] : [];
-    });
-    const names = [...new Set(hits.map((hit) => hit.itemName))];
-    if (ids.length) {
-      const { data } = await supabase
-        .from("published_menus")
-        .select("id, vendor_id, name, description, dietary, can_buy, contains_alcohol, product_category")
-        .in("vendor_id", ids)
-        .in("name", names);
-      for (const row of data ?? []) {
-        if (typeof row.id !== "string" || typeof row.vendor_id !== "string" || typeof row.name !== "string") continue;
-        details.set(`${row.vendor_id}\0${row.name}`, {
-          id: row.id,
-          description: typeof row.description === "string" ? row.description.slice(0, 280) : "",
-          dietary: Array.isArray(row.dietary) ? row.dietary.filter((tag): tag is string => typeof tag === "string") : [],
-          canBuy: row.can_buy === true,
-          alcohol: row.contains_alcohol === true || row.product_category === "alcohol",
-        });
-      }
-    }
-  }
-  return hits.flatMap((hit) => {
-    const vendor = vendorBySlug.get(hit.vendorSlug);
-    const detail = vendor ? details.get(`${vendor.id}\0${hit.itemName}`) : undefined;
-    const id = detail?.id ?? `${hit.vendorSlug}:${hit.itemName}`;
-    return [{
-      id,
-      name: hit.itemName,
-      category: hit.category,
-      productSlug: hit.productSlug,
-      priceCents: hit.priceCents,
-      vendorName: hit.vendorName,
-      vendorSlug: hit.vendorSlug,
-      logoUrl: hit.logoUrl,
-      ratingAvg: hit.ratingAvg,
-      reviewCount: hit.reviewCount,
-      markets: hit.markets.map((market) => ({
-        name: market.name,
-        slug: market.slug,
-        days: market.days,
-        stall: stallByVendorMarket.get(`${vendor?.id ?? ""}\0${market.slug}`) ?? null,
-      })),
-      imageUrl: hit.imageUrl,
-      description: detail?.description ?? "",
-      dietary: detail?.dietary ?? [],
-      canBuy: detail?.canBuy ?? false,
-      containsAlcohol: detail?.alcohol ?? hit.category === "alcohol",
-      saleOffer: hit.saleOffer,
-      href: hit.href,
-    }];
-  });
 }
 
 const LIST_CACHE = {

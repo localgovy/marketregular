@@ -9,7 +9,7 @@ import { SaveButton } from "@/components/save-button";
 import { StallEmblem } from "@/components/stall-emblem";
 import { TagList } from "@/components/tag-list";
 import { formatPrice } from "@/lib/format";
-import { textListsName } from "@/lib/header-match";
+import { filterByHeader } from "@/lib/header-match";
 import type { MarketProfileVendor } from "@/lib/market-profile";
 import { formatCensus } from "@/lib/stall-plate";
 
@@ -32,7 +32,7 @@ export function VendorGrid({
       {vendors.map((vendor) => {
         const needle = query.trim();
         const hitLines = needle ? hits[vendor.slug] ?? [] : [];
-        const matched = needle ? vendor.items.filter((item) => textListsName(needle, item.name)) : [];
+        const matched = needle ? filterByHeader(vendor.items, needle, (item) => [item.name]) : [];
         const featured = matched.length ? matched.slice(0, 3) : vendor.items;
         const lines = hitLines.length
           ? hitLines.slice(0, 3).map((hit) => {

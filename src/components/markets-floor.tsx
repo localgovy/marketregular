@@ -3,7 +3,10 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { menuVendorsForSearch, type MenuVendorHit } from "@/app/actions/directory";
+import type { MenuVendorHit } from "@/lib/data/suggest";
+import { headerSuggestionRows, SearchCombobox } from "@/components/search-combobox";
+import type { HeaderSearchSuggestions } from "@/lib/header-search-rank";
+import { useSuggestions } from "@/lib/use-suggestions";
 import { applyFloorClock } from "@/lib/markets-floor-clock";
 import type {
   FloorMarket,
@@ -30,7 +33,6 @@ import {
 } from "@/components/marks";
 import { NowLabel } from "@/components/now-label";
 import { SaveButton } from "@/components/save-button";
-import { SearchField } from "@/components/search-field";
 import { VerifiedName } from "@/components/verified-stamp";
 import { FIND_CATEGORIES, FIND_PAGES } from "@/data/find-pages";
 import { SEARCH_LABEL, copyText, siteCopy } from "@/content/site-copy";
@@ -54,9 +56,9 @@ import {
 import { pushAppUrl, replaceAppUrl } from "@/lib/native-history";
 import {
   bestFieldRank,
-  bigramCandidates,
   buildBigramIndex,
   fieldRank,
+  headerCandidates,
   searchBlob,
   type BigramIndex,
 } from "@/lib/markets-floor-search";
@@ -248,6 +250,13 @@ const MADE_ORDER = [
 const PAGE = 8;
 const SEARCH_MIN = 2;
 const NO_MENU_HITS: MenuVendorHit[] = [];
+const EMPTY_HEADER: HeaderSearchSuggestions = {
+  guides: [],
+  products: [],
+  vendors: [],
+  markets: [],
+  productsFirst: false,
+};
 
 const chipIdle =
   "stall-chip-sm cursor-pointer bg-card px-3 py-1.5 text-sm font-medium text-foreground ring-1 ring-border hover:bg-secondary";
@@ -656,8 +665,7 @@ const guideBigrams = buildBigramIndex(GUIDE_TERMS.map((page) => [page.lower]));
 
 function matchingGuides(needle: string) {
   const guides: SearchGuide[] = [];
-  const ids = bigramCandidates(guideBigrams, needle);
-  if (!ids) return guides;
+  const ids = headerCandidates(guideBigrams, needle, GUIDE_TERMS.length);
   for (const id of ids) {
     const page = GUIDE_TERMS[id];
     if (!page) continue;
@@ -686,9 +694,8 @@ function marketWhen(
 }
 
 function proveStalls(directory: DirectoryIndex, needle: string) {
-  const ids = bigramCandidates(directory.stallBigrams, needle);
+  const ids = headerCandidates(directory.stallBigrams, needle, directory.stallAt.length);
   const proven = new Set<number>();
-  if (!ids) return proven;
   for (const id of ids) {
     const at = directory.stallAt[id];
     if (!at) continue;
@@ -853,7 +860,7 @@ function buildSearchAnswer(
   }
 
   const markets: SearchMarket[] = [];
-  const marketIds = bigramCandidates(directory.marketBigrams, needle) ?? new Uint32Array();
+  const marketIds = headerCandidates(directory.marketBigrams, needle, index.length);
   for (const marketIndex of marketIds) {
     const entry = index[marketIndex];
     if (!entry || !entryInContext(entry, daySlugs, filters)) continue;
@@ -1017,31 +1024,8 @@ export function MarketsFloor({
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [pin, setPin] = useState<{ slug: string; scope: "match" | "all" } | null>(null);
   const [morePlaces, setMorePlaces] = useState(false);
-  const [menuHits, setMenuHits] = useState<MenuVendorHit[]>([]);
-  const [menuFor, setMenuFor] = useState("");
-
-  useEffect(() => {
-    const queryText = q.trim();
-    if (queryText.length < SEARCH_MIN) return;
-    let cancel = false;
-    const timer = window.setTimeout(() => {
-      void menuVendorsForSearch(queryText)
-        .then((rows) => {
-          if (cancel) return;
-          setMenuHits(rows);
-          setMenuFor(queryText);
-        })
-        .catch(() => {
-          if (cancel) return;
-          setMenuHits([]);
-          setMenuFor(queryText);
-        });
-    }, 180);
-    return () => {
-      cancel = true;
-      window.clearTimeout(timer);
-    };
-  }, [q]);
+  const stallSuggestions = useSuggestions("/api/suggest/stalls", q, NO_MENU_HITS);
+  const headerSuggestions = useSuggestions("/api/suggest", q, EMPTY_HEADER);
 
   function commit(patch: Partial<FloorQuery>, mode: "push" | "replace" | "silent" = "push") {
     const next = { ...query, ...patch };
@@ -1139,7 +1123,7 @@ export function MarketsFloor({
     };
   }, [indexed, data]);
   const index = directory.markets;
-  const readyMenu = q.trim().length >= SEARCH_MIN && menuFor === q.trim() ? menuHits : NO_MENU_HITS;
+  const readyMenu = q.trim().length >= SEARCH_MIN && stallSuggestions.status === "ready" ? stallSuggestions.data : NO_MENU_HITS;
   const provenStallIds = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (needle.length < SEARCH_MIN) return null;
@@ -1569,11 +1553,20 @@ export function MarketsFloor({
                 {floor.lede}
               </p>
               <div className="mt-4">
-                <SearchField
+                <SearchCombobox
                   value={q}
                   onChange={onQueryChange}
+                  rows={
+                    headerSuggestions.status === "ready"
+                      ? headerSuggestionRows(headerSuggestions.data, q.trim(), { seeAllHref: null })
+                      : []
+                  }
+                  status={headerSuggestions.status}
+                  onRetry={headerSuggestions.retry}
+                  onSubmit={() => undefined}
+                  enterSubmits={false}
                   size="panel"
-                  aria-label={SEARCH_LABEL}
+                  label={SEARCH_LABEL}
                   placeholder={floor.searchPlaceholder}
                 />
               </div>

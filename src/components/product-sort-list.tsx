@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { moreProducts } from "@/app/actions/products";
-import { SearchMark } from "@/components/marks";
+import { SearchCombobox } from "@/components/search-combobox";
 import { FindVendorList, ProductHitList } from "@/components/product-results";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { countLabel } from "@/lib/format";
+import { filterByHeader } from "@/lib/header-match";
 import type { FindVendor } from "@/lib/data/product-search";
 import { MAX_PRODUCT_SEARCH_OFFSET, PRODUCT_PAGE, type ProductHit } from "@/lib/product-hits";
 import {
@@ -129,8 +130,7 @@ export function SortableFindVendors({
   );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return ordered.filter((vendor) => {
+    const rows = ordered.filter((vendor) => {
       if (whenFilter === "today") {
         const isToday =
           vendor.badge === "Open now" ||
@@ -150,18 +150,13 @@ export function SortableFindVendors({
       if (activeMarketSlug && !vendor.markets.some((m) => m.slug === activeMarketSlug)) {
         return false;
       }
-      if (q) {
-        const hay = [
-          vendor.name,
-          ...vendor.items.map((i) => i.name),
-          ...vendor.markets.map((m) => m.name),
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
+    return filterByHeader(rows, query, (vendor) => [
+      vendor.name,
+      ...vendor.items.map((item) => item.name),
+      ...vendor.markets.map((market) => market.name),
+    ]);
   }, [ordered, whenFilter, pricedOnly, activeMarketSlug, query]);
 
   const hasActiveFilter =
@@ -209,17 +204,36 @@ export function SortableFindVendors({
         </div>
 
         {/* Search + Availability & Price Filter Pills */}
-        <div className="mt-3.5 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-          <label className="flex items-center gap-2.5 bg-receipt px-3.5 py-2 ring-1 ring-border focus-within:ring-2 focus-within:ring-primary">
-            <SearchMark size="control" className="shrink-0 text-muted-foreground" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Filter ${vendors.length} ${vendors.length === 1 ? "vendor" : "vendors"}, menu varieties, or markets…`}
-              className="w-full bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
-            />
-          </label>
+        <div className="mt-3.5 grid gap-3 lg:grid-cols-[minmax(16rem,1fr)_auto] lg:items-center">
+          <SearchCombobox
+            value={query}
+            onChange={setQuery}
+            rows={
+              query.trim().length < 2
+                ? []
+                : filterByHeader(vendors, query, (vendor) => [
+                    vendor.name,
+                    ...vendor.items.map((item) => item.name),
+                    ...vendor.markets.map((market) => market.name),
+                  ])
+                    .slice(0, 6)
+                    .map((vendor) => ({
+                      kind: "vendor" as const,
+                      href: `/vendors/${vendor.slug}`,
+                      name: vendor.name,
+                      detail: vendor.items[0]?.name ?? null,
+                      logoUrl: vendor.logoUrl,
+                      price: null,
+                      saleOffer: null,
+                    }))
+            }
+            status={query.trim().length < 2 ? "idle" : "ready"}
+            onSubmit={() => undefined}
+            enterSubmits={false}
+            label="Filter vendors"
+            placeholder={`Filter ${vendors.length} ${vendors.length === 1 ? "vendor" : "vendors"}, menu varieties, or markets…`}
+            size="panel"
+          />
 
           <div className="flex flex-wrap items-center gap-1.5">
             <button

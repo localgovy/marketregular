@@ -16,6 +16,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { filterByHeader } from "@/lib/header-match";
 import { categoryName, shopDayLabel, type ShopCategoryCount, type ShopMarketTile } from "@/lib/products-shop";
 import {
   SHOP_DAYS,
@@ -105,9 +106,10 @@ function FilterFields({
   }
   const priceError = priceFieldError(min, max);
   const [marketQuery, setMarketQuery] = useState("");
-  const marketList = markets.filter((market) =>
-    `${market.name} ${market.city}`.toLowerCase().includes(marketQuery.trim().toLowerCase()),
-  );
+  const marketList =
+    marketQuery.trim().length < 2
+      ? markets
+      : filterByHeader(markets, marketQuery, (market) => [market.name, market.city]);
 
   return (
     <div>

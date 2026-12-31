@@ -1,3 +1,4 @@
+import { filterByHeader } from "@/lib/header-match";
 import type { FloorItem } from "@/types/database";
 
 export type FeedSort = "new" | "old" | "score";
@@ -15,15 +16,6 @@ export type FeedMention = {
   name: string;
   count: number;
 };
-
-function fold(value: string) {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
 
 export function parseFeedQuery(params: {
   q?: string;
@@ -58,25 +50,19 @@ export function feedIsFiltered(query: FeedQuery) {
 }
 
 export function filterFeed(items: FloorItem[], query: FeedQuery): FloorItem[] {
-  const tokens = fold(query.q).split(" ").filter(Boolean);
-  const matched = items.filter((item) => {
+  const scoped = items.filter((item) => {
     if (query.market && item.market_slug !== query.market) return false;
     if (query.vendor && item.vendor_slug !== query.vendor) return false;
     if (query.tag && !item.tags.includes(query.tag)) return false;
-    if (!tokens.length) return true;
-    const hay = fold(
-      [
-        item.body,
-        item.author_name,
-        item.market_name,
-        item.vendor_name,
-        item.tags.join(" "),
-      ]
-        .filter(Boolean)
-        .join(" "),
-    );
-    return tokens.every((token) => hay.includes(token));
+    return true;
   });
+  const matched = filterByHeader(scoped, query.q, (item) => [
+    item.body,
+    item.author_name,
+    item.market_name,
+    item.vendor_name,
+    item.tags.join(" "),
+  ]);
 
   return matched.sort((a, b) => {
     if (query.sort === "score") {

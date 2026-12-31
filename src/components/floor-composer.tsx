@@ -13,6 +13,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FLOOR_TAGS } from "@/lib/constants";
 import { formatPriceLevel } from "@/lib/format";
+import { filterByHeader } from "@/lib/header-match";
 import { NOTE_PROMPTS } from "@/lib/floor-note";
 import { distanceMeters, type GeoMarket } from "@/lib/geo";
 import { useAuthCookie } from "@/lib/supabase/use-auth-cookie";
@@ -108,25 +109,15 @@ export function FloorComposer({
   const manyStalls = stallOptions.length > 8;
 
   const marketMatches = useMemo(() => {
-    const q = fold(marketQuery);
-    if (!q) return [];
-    const tokens = q.split(" ").filter(Boolean);
-    return markets
-      .filter((item) => {
-        const hay = fold(`${item.name} ${item.address}`);
-        return tokens.every((token) => hay.includes(token));
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
+    if (marketQuery.trim().length < 2) return [];
+    return filterByHeader(markets, marketQuery, (item) => [item.name, item.address]).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
   }, [marketQuery, markets]);
 
   const vendorMatches = useMemo(() => {
-    const q = fold(vendorQuery);
-    if (!q) return manyStalls ? [] : stallOptions;
-    const tokens = q.split(" ").filter(Boolean);
-    return stallOptions.filter((s) => {
-      const hay = fold(`${s.name} ${s.stall ?? ""}`);
-      return tokens.every((token) => hay.includes(token));
-    });
+    if (vendorQuery.trim().length < 2) return manyStalls ? [] : stallOptions;
+    return filterByHeader(stallOptions, vendorQuery, (stall) => [stall.name, stall.stall]);
   }, [manyStalls, stallOptions, vendorQuery]);
 
   useEffect(() => {
@@ -539,7 +530,7 @@ function MarketStep({
   onPick: (id: string) => void;
   onKeep?: () => void;
 }) {
-  const searching = fold(query).length > 0;
+  const searching = query.trim().length >= 2;
 
   return (
     <>
@@ -612,7 +603,7 @@ function VendorStep({
   onSkip: () => void;
   onChangeMarket: () => void;
 }) {
-  const searching = fold(query).length > 0;
+  const searching = query.trim().length >= 2;
 
   return (
     <>

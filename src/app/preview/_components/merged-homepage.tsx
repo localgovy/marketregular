@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { homeClockView } from "@/app/preview/_lib/merged-home-clock";
 import type {
   MergedChipKind,
@@ -16,7 +17,53 @@ import { HomeSignupCard } from "@/components/home-signup-card";
 import { copyText, siteCopy } from "@/content/site-copy";
 import { SITE_LOGO, SITE_NAME, SITE_WORDMARK_GREEN_UI, SITE_WORDMARK_UI } from "@/lib/constants";
 import { marketsHref } from "@/lib/find-paths";
+import { headerSuggestionRows, SearchCombobox } from "@/components/search-combobox";
+import type { HeaderSearchSuggestions } from "@/lib/header-search-rank";
+import { useSuggestions } from "@/lib/use-suggestions";
 import { cn } from "@/lib/utils";
+
+const EMPTY_SUGGESTIONS: HeaderSearchSuggestions = {
+  guides: [],
+  products: [],
+  vendors: [],
+  markets: [],
+  productsFirst: false,
+};
+
+function HomeSearch() {
+  const router = useRouter();
+  const [q, setQ] = useState("");
+  const suggestions = useSuggestions("/api/suggest", q, EMPTY_SUGGESTIONS);
+  const rows =
+    suggestions.status === "ready"
+      ? headerSuggestionRows(suggestions.data, q.trim(), {
+          markets: false,
+          seeAllHref: `/products?q=${encodeURIComponent(q.trim())}`,
+        })
+      : [];
+  return (
+    <div className="mt-4 grid gap-1.5">
+      <p className="text-sm font-semibold">Search products or vendors</p>
+      <SearchCombobox
+        fieldClassName="overflow-hidden rounded-sm border border-[#cfc6b6] bg-card shadow-[inset_0_1px_0_#fff] focus-within:border-primary focus-within:shadow-[0_0_0_3px_rgba(58,101,88,0.22)]"
+        value={q}
+        onChange={setQ}
+        rows={rows}
+        status={suggestions.status}
+        onRetry={suggestions.retry}
+        onSubmit={(next) => router.push(`/products?q=${encodeURIComponent(next)}`)}
+        placeholder="Sourdough or Future Bakery"
+        label="Search products or vendors"
+        size="page"
+        joined
+        action="/products"
+        method="get"
+        submitLabel="Search"
+        submitClassName="min-w-[92px] bg-primary px-5 font-semibold text-primary-foreground hover:bg-[#2f554a]"
+      />
+    </div>
+  );
+}
 
 const marketFilterChip =
   "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm border border-[#cfc6b6] bg-background px-3 text-sm font-semibold whitespace-nowrap text-foreground";
@@ -128,7 +175,6 @@ export function MergedHomepage({
     ...vendor,
     where: live.vendors[index] ?? vendor.where,
   }));
-  const searchId = useId();
   const railRef = useRef<HTMLUListElement>(null);
   const nearRequest = useRef(0);
   const [tab, setTab] = useState<TabId>("open");
@@ -291,27 +337,7 @@ export function MergedHomepage({
               <p className="mt-3 max-w-[46ch] text-lg leading-snug text-[#38342f]">
                 {copyText(siteCopy["/"].heroLede)}
               </p>
-              <form action="/products" method="get" role="search" className="mt-4 grid gap-1.5">
-                <label htmlFor={searchId} className="text-sm font-semibold">
-                  Search products or vendors
-                </label>
-                <div className="flex overflow-hidden rounded-sm border border-[#cfc6b6] bg-card shadow-[inset_0_1px_0_#fff] focus-within:border-primary focus-within:shadow-[0_0_0_3px_rgba(58,101,88,0.22)]">
-                  <input
-                    id={searchId}
-                    name="q"
-                    type="search"
-                    placeholder="Sourdough or Future Bakery"
-                    autoComplete="off"
-                    className="h-[52px] min-w-0 flex-1 bg-transparent px-3.5 text-base outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="min-w-[92px] bg-primary px-5 font-semibold text-primary-foreground hover:bg-[#2f554a]"
-                  >
-                    Search
-                  </button>
-                </div>
-              </form>
+              <HomeSearch />
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-label="Popular searches">
                 <span className="me-0.5 text-sm font-semibold text-muted-foreground">Popular:</span>
                 {data.popular.map((item) => (

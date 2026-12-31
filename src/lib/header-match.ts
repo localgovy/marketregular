@@ -2,12 +2,42 @@ import { foldSearchText } from "@/lib/search-text";
 
 export const HEADER_STOPWORDS = new Set(["and", "on", "of", "the", "with", "for", "from"]);
 
+const IRREGULAR: ReadonlyArray<readonly [string, string]> = [
+  ["loaf", "loaves"],
+  ["leaf", "leaves"],
+  ["half", "halves"],
+  ["knife", "knives"],
+  ["shelf", "shelves"],
+  ["wolf", "wolves"],
+  ["calf", "calves"],
+  ["scarf", "scarves"],
+  ["chili", "chilies"],
+  ["chilli", "chillies"],
+  ["pierogi", "pierogies"],
+];
+
 export function foldHeaderName(value: string) {
-  return foldSearchText(value.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  return foldSearchText(value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC"))
+    .replace(/’/g, "'")
+    .replace(/ø/g, "o")
+    .replace(/ß/g, "ss")
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
+    .replace(/ł/g, "l")
+    .replace(/đ/g, "d");
 }
 
 export function headerWords(value: string) {
-  return foldHeaderName(value).split(/[^a-z0-9]+/).filter(Boolean);
+  return foldHeaderName(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+export function headerQueryWords(query: string) {
+  const words = foldHeaderName(query)
+    .replace(/'s(?![\p{L}\p{N}])/gu, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word && !HEADER_STOPWORDS.has(word));
+  const long = words.some((word) => word.length > 1);
+  return (long ? words.filter((word) => !/^[a-z]$/.test(word)) : words).slice(0, 8);
 }
 
 function takesEs(word: string) {
@@ -19,10 +49,23 @@ function takesIes(word: string) {
   return word.length > 2 && /[^aeiou]y$/.test(word);
 }
 
-function pluralOf(stem: string) {
-  if (takesIes(stem)) return `${stem.slice(0, -1)}ies`;
-  if (takesEs(stem)) return `${stem}es`;
-  return `${stem}s`;
+function pluralsOf(stem: string) {
+  const out = new Set<string>();
+  if (stem.length < 2) return out;
+  for (const [one, many] of IRREGULAR) if (one === stem) out.add(many);
+  if (takesIes(stem)) out.add(`${stem.slice(0, -1)}ies`);
+  if (takesEs(stem)) out.add(`${stem}es`);
+  if (!stem.endsWith("s")) out.add(`${stem}s`);
+  return out;
+}
+
+function singularsOf(plural: string) {
+  const candidates: string[] = [];
+  for (const [one, many] of IRREGULAR) if (many === plural) candidates.push(one);
+  if (plural.endsWith("s")) candidates.push(plural.slice(0, -1));
+  if (plural.endsWith("es")) candidates.push(plural.slice(0, -2));
+  if (plural.endsWith("ies")) candidates.push(`${plural.slice(0, -3)}y`);
+  return candidates.filter((stem) => stem.length >= 2 && pluralsOf(stem).has(plural));
 }
 
 /** The singular when the plural rule rebuilds this word. pies → pie. asparagus stays null. */
@@ -30,52 +73,32 @@ function realPluralStem(word: string) {
   if (/(?:us|is|as|ss)$/.test(word)) return null;
   if (word.length > 4 && word.endsWith("ies")) {
     const stem = `${word.slice(0, -3)}y`;
-    return pluralOf(stem) === word ? stem : null;
+    return pluralsOf(stem).has(word) ? stem : null;
   }
   if (word.endsWith("es") && word.length > 2) {
     const stem = word.slice(0, -2);
-    if (pluralOf(stem) === word) return stem;
+    if (pluralsOf(stem).has(word)) return stem;
   }
   if (word.length > 3 && word.endsWith("s")) {
     const stem = word.slice(0, -1);
-    if (pluralOf(stem) === word) return stem;
+    if (pluralsOf(stem).has(word)) return stem;
   }
   return null;
-}
-
-function addPluralStem(forms: Set<string>, word: string) {
-  const stem = realPluralStem(word);
-  if (stem) forms.add(stem);
-}
-
-function wordForms(word: string) {
-  const forms = new Set<string>([word]);
-  addPluralStem(forms, word);
-  const inflected = takesIes(word) || takesEs(word);
-  if (takesIes(word)) forms.add(`${word.slice(0, -1)}ies`);
-  if (takesEs(word)) forms.add(`${word}es`);
-  if (!inflected && !word.endsWith("s")) forms.add(`${word}s`);
-  return forms;
 }
 
 type MatchKind = "word" | "inflection" | "prefix" | "none";
 
 function matchKind(word: string, queryWord: string): { kind: MatchKind; extra: number } {
   if (word === queryWord) return { kind: "word", extra: 0 };
-  // One word has to be a form of the other. Comparing every generated form
-  // would treat "car" and "card" as the same word, because both grow a "cards".
-  // Both directions, so a fake stem like "asparagu" cannot claim "asparagus"
-  // just by growing an s. A real plural still round-trips (pie ↔ pies).
-  if (wordForms(queryWord).has(word) && wordForms(word).has(queryWord)) {
+  if (pluralsOf(queryWord).has(word) || pluralsOf(word).has(queryWord)) {
     return { kind: "inflection", extra: 0 };
   }
   // "pies" is the plural of pie, not a prefix of a longer word.
-  if (
-    realPluralStem(queryWord) == null &&
-    queryWord.length >= 4 &&
-    word.startsWith(queryWord) &&
-    !(word === `${queryWord}s` && /(?:us|is|as|ss)$/.test(word))
-  ) {
+  if (realPluralStem(queryWord) == null && queryWord.length >= 4 && word.startsWith(queryWord)) {
+    return { kind: "prefix", extra: word.length - queryWord.length };
+  }
+  // CJK names have no spaces, so a query word can sit inside one name word.
+  if (/[^\x00-\x7f]/.test(queryWord) && word.includes(queryWord)) {
     return { kind: "prefix", extra: word.length - queryWord.length };
   }
   return { kind: "none", extra: 0 };
@@ -103,7 +126,7 @@ export function headerNameScore(name: string, query: string) {
   const foldedName = foldHeaderName(name);
   const foldedQuery = foldHeaderName(query).trim();
   const nameWords = headerWords(name);
-  const queryWords = headerWords(query).filter((word) => !HEADER_STOPWORDS.has(word));
+  const queryWords = headerQueryWords(query);
   if (!foldedName || !foldedQuery || !nameWords.length || !queryWords.length) {
     return { rank: 3, matched: 0, extra: 0 };
   }
@@ -134,9 +157,33 @@ export function textListsName(query: string, ...values: Array<string | null | un
 export function namesTheQuery(label: string, query: string) {
   if (headerNameScore(label, query).rank > 1) return false;
   const labelWords = headerWords(label).filter((word) => !HEADER_STOPWORDS.has(word));
-  const queryWords = headerWords(query).filter((word) => !HEADER_STOPWORDS.has(word));
+  const queryWords = headerQueryWords(query);
   if (!labelWords.length || !queryWords.length) return false;
   return labelWords.every((word) =>
     queryWords.some((queryWord) => headerNameScore(word, queryWord).rank < 2),
   );
+}
+
+/** Keeps order. Every-word matches win; otherwise the items matching the most words. */
+export function filterByHeader<T>(
+  items: readonly T[],
+  query: string,
+  textsOf: (item: T) => Array<string | null | undefined>,
+): T[] {
+  if (query.trim().length < 2 || !headerQueryWords(query).length) return [...items];
+  const counts = items.map((item) =>
+    headerNameScore(textsOf(item).filter(Boolean).join(" \n "), query).matched,
+  );
+  const best = counts.reduce((max, count) => Math.max(max, count), 0);
+  return best === 0 ? [] : items.filter((_, index) => counts[index] === best);
+}
+
+/** The substring every form of each query word contains. Used for index prefilters. */
+export function headerNeedles(query: string): string[] {
+  return headerQueryWords(query).map((word) => {
+    const forms = [word, ...pluralsOf(word), ...singularsOf(word)];
+    let length = word.length;
+    while (length > 1 && !forms.every((form) => form.startsWith(word.slice(0, length)))) length -= 1;
+    return word.slice(0, length);
+  });
 }
