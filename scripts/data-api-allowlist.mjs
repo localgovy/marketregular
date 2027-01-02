@@ -114,9 +114,7 @@ function classifyCall(file, source, index, receiver) {
   if (/\.service$/.test(receiver) || /^(service|admin|db)$/.test(receiver.split(".").pop() ?? "")) {
     return "service";
   }
-  if (receiver === "ready.supabase" || (receiver === "supabase" && source.includes("requireAdmin("))) {
-    return "service";
-  }
+  if (receiver === "ready.supabase") return "service";
   if (receiver.endsWith(".supabase") || receiver === "session") return "user";
   const assigned = lastAssignment(source, receiver, index);
   if (/\.supabase\b/.test(assigned) || /gate\.supabase/.test(assigned)) return "user";
