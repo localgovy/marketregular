@@ -41,9 +41,10 @@ test("account deletion takes the sign-in slot before probing the password", () =
   assert.ok(slotAt > 0 && probeAt > slotAt);
 });
 
-test("handle checks take a catalog slot", () => {
+test("handle checks take a handle slot", () => {
   const start = onboarding.indexOf("export async function usernameAvailable");
   const end = onboarding.indexOf("export async function completeOnboarding");
   const body = onboarding.slice(start, end);
-  assert.match(body, /takeCatalogSlot/);
+  assert.match(body, /takeHandleSlot/);
+  assert.equal(body.includes("takeCatalogSlot"), false);
 });

@@ -207,7 +207,7 @@ export function OnboardingSteps({
             </span>
           </p>
           {availability ? <p role="status" className="mt-1 text-sm text-chalk">{availability}</p> : null}
-          {checked?.handle === normalized && !checked.available && checked.error.startsWith("Could not check") ? (
+          {checked?.handle === normalized && !checked.available && (checked.error.startsWith("Could not check") || checked.error.startsWith("Too many handle checks")) ? (
             <Button type="button" variant="outline" className="mt-3" onClick={() => {
               setChecked(null);
               setCheckAttempt((attempt) => attempt + 1);
