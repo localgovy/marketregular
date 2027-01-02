@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 MarketRegular (one word) is the Greater Toronto farmers' market directory at https://www.marketregular.com. Next.js App Router, TypeScript, Tailwind, Supabase, Vercel team `local-govy`, project `marketregular`. Design and copy rules are in `.cursor/rules`. Follow those files.
 
-Slash workflows: `/preview-design`, `/ship-check`, `/deploy-failure`, `/db-migration`, `/design-handoff`, `/task`, `/audit`, `/fix-plan`.
+Slash workflows: `/preview-design`, `/ship-check`, `/deploy-failure`, `/db-migration`, `/design-handoff`, `/task`, `/audit`, `/fix-plan`, `/feature`.
 
 ## Start
 
