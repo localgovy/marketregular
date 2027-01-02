@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 MarketRegular (one word) is the Greater Toronto farmers' market directory at https://www.marketregular.com. Next.js App Router, TypeScript, Tailwind, Supabase, Vercel team `local-govy`, project `marketregular`. Design and copy rules are in `.cursor/rules`. Follow those files.
 
-Slash workflows: `/preview-design`, `/ship-check`, `/deploy-failure`, `/db-migration`, `/design-handoff`, `/task`.
+Slash workflows: `/preview-design`, `/ship-check`, `/deploy-failure`, `/db-migration`, `/design-handoff`, `/task`, `/audit`, `/fix-plan`.
 
 ## Start
 
@@ -67,6 +67,6 @@ If a check was skipped or could not run, say so.
 
 ## Report
 
-- Files changed
-- Checks run and results, plus the preview path if any
-- What is still needed (preview go-ahead, migration to apply, follow-ups)
+- Done: files changed, or findings if the task was read-only
+- Checks: each command and pass, fail, or skipped
+- You: go-ahead, migration path, env var name, or nothing
