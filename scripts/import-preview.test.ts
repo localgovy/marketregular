@@ -9,6 +9,7 @@ import { compareOwnedPrices } from "../src/lib/imports/server/preview.ts";
 import { commitProofAccepts, signImportProof, verifyImportProof } from "../src/lib/imports/server/proof.ts";
 import { readCommitRequest } from "../src/lib/imports/server/request.ts";
 import { menuRevision } from "../src/lib/imports/server/hashes.ts";
+import { admitImportActor } from "../src/lib/imports/server/gate.ts";
 
 const key = "proof-key-proof-key-proof-key-32";
 const row = honeyVendor().menu[0]!;
@@ -107,7 +108,8 @@ test("a commit needs the signed preview for this exact review attempt", async ()
   assert.equal(rejected.ok, false);
   const commit = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/lib/imports/server/commit.ts"), "utf8");
   assert.match(commit, /export async function commitImport[\s\S]*readCommitRequest/);
-  assert.match(commit, /const slot = await service\.rpc\("take_import_request"/);
+  assert.doesNotMatch(commit, /take_import_request/);
+  assert.match(commit, /take_import_probe/);
   assert.doesNotMatch(commit, /if \(intent === "receipt"\) return/);
   const commitHandler = commit.slice(commit.indexOf("export async function commitImport"), commit.indexOf("export async function readImportReceipt"));
   assert.doesNotMatch(commitHandler, /compareOwnedPrices|menuRows/);
@@ -117,4 +119,43 @@ test("a commit needs the signed preview for this exact review attempt", async ()
   assert.match(invalidate, /revalidatePath\("\/find\/\[slug\]", "page"\)/);
   assert.match(invalidate, /revalidatePath\("\/products"\)/);
   assert.match(invalidate, /revalidatePath\("\/products\/browse\/\[aisle\]\/\[sort\]", "page"\)/);
+});
+
+test("an owner can run 50 checks in 10 minutes without a 429", async () => {
+  let probes = 0;
+  for (let index = 0; index < 50; index += 1) {
+    const gate = await admitImportActor({
+      ownsVendor: true,
+      published: true,
+      takeProbe: async () => {
+        probes += 1;
+        return probes <= 30;
+      },
+    });
+    assert.equal(gate.ok, true);
+    assert.notEqual(gate.ok ? 200 : gate.status, 429);
+  }
+  assert.equal(probes, 0);
+
+  let failed = 0;
+  for (let index = 0; index < 31; index += 1) {
+    const gate = await admitImportActor({
+      ownsVendor: false,
+      published: true,
+      takeProbe: async () => {
+        failed += 1;
+        return failed <= 30;
+      },
+    });
+    assert.equal(gate.ok, false);
+    if (index < 30) assert.equal(gate.ok ? 200 : gate.status, 404);
+    else assert.equal(gate.ok ? 200 : gate.status, 429);
+  }
+
+  const ownerAfterProbes = await admitImportActor({
+    ownsVendor: true,
+    published: true,
+    takeProbe: async () => false,
+  });
+  assert.equal(ownerAfterProbes.ok, true);
 });

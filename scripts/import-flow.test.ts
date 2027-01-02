@@ -6,6 +6,8 @@ import { priceCheckAttempt, saveCheckedPrices } from "../src/lib/imports/save-cl
 import { menuRevision } from "../src/lib/imports/server/hashes.ts";
 import { vendorSnapshot } from "../src/lib/imports/snapshot.ts";
 import { canCommitPrices, selectedPriceItems, emptyDesk, withGrid } from "../src/lib/imports/state.ts";
+import { previewCellDisplay } from "../src/lib/imports/privacy.ts";
+import { parseSaveReceipt } from "../src/lib/imports/save-client.ts";
 import { parseVendorPortal } from "../src/lib/vendor-portal.ts";
 import { projectOwnedMenuItem } from "../src/lib/vendor-portal-revisions.ts";
 import { cedarMarket, honeyGrid, honeyVendor } from "./fixtures/imports.ts";
@@ -143,6 +145,21 @@ test("a lost commit response retries the receipt lookup without leaking source d
   for (const request of requests.slice(1)) {
     assert.deepEqual(request, { path: "/api/owner-import/receipt", body: { vendorId: body.vendorId, requestKey: body.requestKey } });
   }
+});
+
+test("sheet preview blanks private cells and keeps a 10-digit SKU", () => {
+  assert.equal(previewCellDisplay("import-smoke-private@example.test", "description", "Contact Email"), "");
+  assert.equal(previewCellDisplay("4165550101", "description", "Notes"), "");
+  assert.equal(previewCellDisplay("4165550101", "sourceKey", "SKU"), "4165550101");
+  assert.equal(previewCellDisplay("Honey", "item", "Product name"), "Honey");
+});
+
+test("a zero-change receipt is a successful save lookup", () => {
+  const receipt = parseSaveReceipt({
+    changed: 0,
+    items: [{ id: honey.id, priceCents: 700, revision: honey.revision }],
+  }, true);
+  assert.equal(receipt?.changed, 0);
 });
 
 test("a failed receipt lookup stays unconfirmed across a retry of the same save", async () => {

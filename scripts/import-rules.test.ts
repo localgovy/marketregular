@@ -118,6 +118,17 @@ test("privacy label words only affect headers; private value checks still apply 
   assert.equal(sensitiveCell("000246810", "sourceKey", "SKU"), null);
   assert.equal(sensitiveCell("4000000000006", "sourceKey", "SKU"), null);
   assert.equal(sensitiveCell(`${"a".repeat(200)} honey`, "description", "Item description"), null);
+  assert.equal(sensitiveCell("4165550101", "description", "Notes"), "private-value");
+  assert.equal(sensitiveCell("4165550101", "item", "Product name"), "private-value");
+  assert.equal(sensitiveCell("14165550101", "description", "Notes"), "private-value");
+  assert.equal(sensitiveCell("4165550101", "sourceKey", "SKU"), null);
+  assert.equal(sensitiveCell("4165550101", "sourceKey", "Item code"), null);
+  const started = Date.now();
+  assert.equal(sensitiveCell("a".repeat(16_384), "description", "Notes"), null);
+  assert.ok(Date.now() - started < 50, "email scan stayed linear on a 16 KB cell");
+  assert.equal(classify("menu", ["claimed_by"])[0]?.action, "skip");
+  assert.equal(classifyColumns("menu", ["claimed_by"], { fields: [{ index: 0, field: "item" }] })[0]?.action, "skip");
+  assert.equal(classify("menu", ["Claimed by"])[0]?.action, "skip");
 });
 
 test("specific headers bind, and Price, Name, and private headers do not", () => {

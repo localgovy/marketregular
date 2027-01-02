@@ -123,6 +123,11 @@ export function ImportDesk({
   const [message, setMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{ changed: number; replay: boolean } | null>(null);
   const [serverCheck, setServerCheck] = useState<ServerCheck | null>(null);
+  const [replayWait, setReplayWait] = useState<string | null>(null);
+  const snapshotKey = snapshot.kind === "vendor"
+    ? snapshot.menu.map((item) => `${item.id}:${item.revision}`).join("|")
+    : snapshot.listingId;
+  const waitingForReplay = replayWait !== null && snapshotKey === replayWait;
 
   const picture = useMemo(
     () => columnPicture(snapshot.kind === "vendor" ? "menu" : "roster", grid, range, overrides, visibility),
@@ -193,8 +198,8 @@ export function ImportDesk({
   }, [snapshot.listingId]);
 
   useEffect(() => {
-    onPendingChange?.(pending);
-  }, [pending, onPendingChange]);
+    onPendingChange?.(pending || Boolean(attempt?.uncertain));
+  }, [pending, attempt?.uncertain, onPendingChange]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -359,6 +364,7 @@ export function ImportDesk({
     })));
     setReceipt({ changed, replay });
     setServerCheck(null);
+    if (replay) setReplayWait(snapshotKey);
     onApplied?.(overlays);
     if (!onClose && window.parent !== window) {
       window.parent.postMessage(
@@ -468,7 +474,7 @@ export function ImportDesk({
       ) : (
         <>
           <fieldset disabled={pending || attempt?.uncertain} className="contents">
-          <button type="button" className={importQuiet + " w-fit"} onClick={() => {
+          <button type="button" className={importQuiet + " w-fit"} disabled={waitingForReplay} onClick={() => {
             readRef.current?.abort();
             setReading(false);
             setServerCheck(null);
@@ -487,10 +493,14 @@ export function ImportDesk({
             setNote(null);
             setMessage(null);
             setReceipt(null);
+            setReplayWait(null);
             setPhase("paste");
           }}>
             Paste again
           </button>
+          {waitingForReplay ? (
+            <p className="text-base">If you close this window before the save is confirmed, check the prices in Menu.</p>
+          ) : null}
           {sheets.filter((sheet) => !sheet.hidden).length > 1 ? (
             <fieldset className="grid gap-2">
               <legend className="text-base font-medium">Which sheet should we check?</legend>

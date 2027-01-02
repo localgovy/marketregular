@@ -3,6 +3,8 @@ import {
   MAX_IMPORT_CELL_CHARS,
   MAX_IMPORT_CELLS,
   MAX_IMPORT_COLUMNS,
+  MAX_IMPORT_INFLATED_BYTES,
+  MAX_IMPORT_INFLATED_TOTAL_BYTES,
   MAX_IMPORT_MS,
   MAX_IMPORT_ROWS,
 } from "@/lib/imports/sources/limits";
@@ -33,13 +35,39 @@ function u32(view: DataView, offset: number) {
   return view.getUint32(offset, true);
 }
 
-async function inflate(bytes: Uint8Array, method: number) {
-  if (method === 0) return bytes;
+async function inflate(bytes: Uint8Array, method: number, now: () => number, started: number) {
+  if (method === 0) {
+    if (bytes.byteLength > MAX_IMPORT_INFLATED_BYTES) throw new Error("too large");
+    return bytes;
+  }
   if (method !== 8) throw new Error("unsupported");
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    if (now() - started > MAX_IMPORT_MS) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("timeout");
+    }
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_IMPORT_INFLATED_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("too large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 function findEocd(bytes: Uint8Array) {
@@ -52,7 +80,7 @@ function findEocd(bytes: Uint8Array) {
   return -1;
 }
 
-type ZipEntry = { name: string; method: number; flags: number; compressed: number; start: number };
+type ZipEntry = { name: string; method: number; flags: number; compressed: number; uncompressed: number; start: number };
 
 function readCentral(bytes: Uint8Array): ZipEntry[] | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -66,25 +94,30 @@ function readCentral(bytes: Uint8Array): ZipEntry[] | null {
     const flags = u16(view, offset + 8);
     const method = u16(view, offset + 10);
     const compressed = u32(view, offset + 20);
+    const uncompressed = u32(view, offset + 24);
     const nameLen = u16(view, offset + 28);
     const extraLen = u16(view, offset + 30);
     const commentLen = u16(view, offset + 32);
     const local = u32(view, offset + 42);
     const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
-    entries.push({ name, method, flags, compressed, start: local });
+    entries.push({ name, method, flags, compressed, uncompressed, start: local });
     offset += 46 + nameLen + extraLen + commentLen;
   }
   return entries;
 }
 
-async function readEntry(bytes: Uint8Array, entry: ZipEntry) {
+async function readEntry(bytes: Uint8Array, entry: ZipEntry, now: () => number, started: number, inflated: { total: number }) {
+  if (entry.uncompressed !== 0xffffffff && entry.uncompressed > MAX_IMPORT_INFLATED_BYTES) throw new Error("too large");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (entry.start + 30 > bytes.length || u32(view, entry.start) !== 0x04034b50) throw new Error("bad zip");
   const nameLen = u16(view, entry.start + 26);
   const extraLen = u16(view, entry.start + 28);
   const dataStart = entry.start + 30 + nameLen + extraLen;
   const compressed = bytes.subarray(dataStart, dataStart + entry.compressed);
-  return inflate(compressed, entry.method);
+  const raw = await inflate(compressed, entry.method, now, started);
+  inflated.total += raw.byteLength;
+  if (inflated.total > MAX_IMPORT_INFLATED_TOTAL_BYTES) throw new Error("too large");
+  return raw;
 }
 
 function xmlCodePoint(value: number) {
@@ -338,12 +371,13 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
     return fail(`This workbook is locked. ${EXPORT_CSV}`);
   }
   const byName = new Map(entries.map((entry) => [entry.name.replace(/^\//, ""), entry]));
+  const inflated = { total: 0 };
   try {
     const workbookEntry = byName.get("xl/workbook.xml");
     const relsEntry = byName.get("xl/_rels/workbook.xml.rels");
     if (!workbookEntry || !relsEntry) return fail(`This workbook has no readable sheet. ${EXPORT_CSV}`);
-    const workbook = new TextDecoder().decode(await readEntry(bytes, workbookEntry));
-    const rels = new TextDecoder().decode(await readEntry(bytes, relsEntry));
+    const workbook = new TextDecoder().decode(await readEntry(bytes, workbookEntry, now, started, inflated));
+    const rels = new TextDecoder().decode(await readEntry(bytes, relsEntry, now, started, inflated));
     const sheets = workbookSheets(workbook, rels);
     if (!sheets.length) return fail(`This workbook has no readable sheet. ${EXPORT_CSV}`);
     const visible = sheets.filter((sheet) => !sheet.hidden);
@@ -357,10 +391,10 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
     const sheetEntry = byName.get(chosen.path);
     if (!sheetEntry) return fail(`This workbook has no readable sheet. ${EXPORT_CSV}`);
     const stringsEntry = byName.get("xl/sharedStrings.xml");
-    const strings = stringsEntry ? sharedStrings(new TextDecoder().decode(await readEntry(bytes, stringsEntry))) : [];
+    const strings = stringsEntry ? sharedStrings(new TextDecoder().decode(await readEntry(bytes, stringsEntry, now, started, inflated))) : [];
     const stylesEntry = byName.get("xl/styles.xml");
-    const styles = stylesEntry ? styleKinds(new TextDecoder().decode(await readEntry(bytes, stylesEntry))) : [];
-    const sheet = new TextDecoder().decode(await readEntry(bytes, sheetEntry));
+    const styles = stylesEntry ? styleKinds(new TextDecoder().decode(await readEntry(bytes, stylesEntry, now, started, inflated))) : [];
+    const sheet = new TextDecoder().decode(await readEntry(bytes, sheetEntry, now, started, inflated));
     const date1904 = /\bdate1904="(?:1|true)"/i.test(workbook);
     const hiddenCols = hiddenColumns(sheet);
     const grid: string[][] = [];
@@ -377,6 +411,7 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       const body = rowMatch[2] ?? "";
       const declared = Number(rowAttrs.match(/\br="(\d+)"/)?.[1] ?? "");
       const rowNumber = Number.isInteger(declared) && declared > 0 ? declared - 1 : nextRow;
+      if (rowNumber >= MAX_IMPORT_ROWS) return fail("This file has more than 10,000 rows.");
       const rowHidden = flagHidden(rowAttrs);
       if (rowHidden) {
         hiddenRows += 1;
@@ -450,7 +485,8 @@ export async function parseXlsx(buffer: ArrayBuffer, now = () => Date.now(), opt
       visibility,
       needsSheetChoice: visible.length > 1 && requested == null,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "timeout") return fail("This sheet took too long to read.");
     return fail(`This workbook could not be read. ${EXPORT_CSV}`);
   }
 }

@@ -345,6 +345,25 @@ test("review keeps headings, visible prices, and transposed formula checks", asy
   );
   assert.equal(bareSize.rows[0]?.suggestedRecordId, "h250");
 
+  const packOnly = menuReview(
+    [["Product name", "Size", "Retail price CAD"], ["Honey", "2", "$12.00"]],
+    { menu: [{ ...honey, id: "pack", name: "Honey 2 x 250 g" }] },
+  );
+  assert.equal(packOnly.rows[0]?.suggestedRecordId, null);
+  assert.equal(packOnly.rows[0]?.includeInBatch, false);
+  assert.deepEqual(suggestedPriceBatch(packOnly.rows), {});
+
+  const packAndKg = menuReview(
+    [["Product name", "Size", "Retail price CAD"], ["Honey", "2", "$12.00"]],
+    { menu: [
+      { ...honey, id: "pack", name: "Honey 2 x 250 g" },
+      { ...honey, id: "kg", name: "Honey 2 kg" },
+    ] },
+  );
+  assert.equal(packAndKg.rows[0]?.suggestedRecordId, null);
+  assert.equal(packAndKg.rows[0]?.includeInBatch, false);
+  assert.deepEqual(suggestedPriceBatch(packAndKg.rows), {});
+
   const sizeMismatch = menuReview(
     [["Product name", "Size", "Retail price CAD"], ["Honey", "250 g", "$8.50"]],
     { selections: new Map([[1, "honey"]]) },

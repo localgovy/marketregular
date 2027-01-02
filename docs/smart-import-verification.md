@@ -8,7 +8,7 @@ Run verification against a disposable environment with synthetic data. Do not po
 - `OWNER_IMPORT_PREVIEW` and `OWNER_IMPORT_PRICE_WRITES` are off unless set to `1`. A listing id must also be in `OWNER_IMPORT_COHORT`.
 - Vendor price writes update `vendor_menus.price_cents` on existing items that are not for sale and are not alcohol. Markets do not get an Apply button.
 - A new explicit price check uses a fresh operation key. Retries reuse it. A lost response can recover the same receipt without a second write. Receipts contain IDs and an original count, not the sheet or original price history.
-- Signed price checks, commits, and receipt lookups share a request budget of 30 per actor per 10 minutes. A successful import charges one owner save and counts the actual number of changed prices against the 500/hour and 2,000/day budgets. A receipt lookup returns the saved prices and does not refresh public pages.
+- An owner’s price checks, commits, and receipt lookups are not charged against the old 30/10 min request slot. A signed-in caller who fails the ownership check uses a separate probe budget of 30 per actor per 10 minutes. A successful import charges one owner save and counts the actual number of changed prices against the 500/hour and 2,000/day budgets. A receipt lookup returns the saved prices and does not refresh public pages.
 
 ## Local evidence
 
@@ -38,7 +38,7 @@ Before enabling price writes:
 
 1. Start a clean local Supabase from `supabase/config.toml`. Do not point it at production.
 2. Replay a trusted schema, including the out-of-history columns, from a source other than a production dump.
-3. Apply the import migrations through `20261221234456_enforce_owner_import_price_budgets.sql` on that disposable database, then simulate cutover with `scripts/require-owner-menu-revision.sql`.
+3. Apply the import migrations through `20270102120000_owner_import_receipt_guards.sql` on that disposable database, then simulate cutover with `scripts/require-owner-menu-revision.sql`.
 4. Run `OWNER_IMPORT_SUPABASE_TEST=1 SUPABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres node --experimental-strip-types scripts/import-supabase.integration.ts`. It must print that the schema check passed. A skip, or a script that exits 0 without connecting, is not evidence.
 5. If `pg_cron` is installed after that migration, schedule `public.purge_import_receipts()` daily. The schema check fails when cron exists and that job is missing.
 6. Exercise real Auth and PostgREST for owner, non-owner and service roles, including the forced-password flow. Verify anonymous and signed-in RPC grants, price-only writes, cross-listing denial, recovery after disabling writes, and the 14-day receipt retention job. Confirm that the owner editor can manually save an alcohol-classified item whose stored alcohol flag is false: the revision uses that raw flag, which the editor retrieves through PostgREST. Real Postgres alone does not establish Supabase parity.

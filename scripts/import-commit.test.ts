@@ -32,6 +32,14 @@ test("import functions are service-role only and menu edits require the loaded r
   assert.match(privacy, /drop column if exists old_price_cents/);
   assert.match(privacy, /pg_advisory_xact_lock\(881124/);
   assert.doesNotMatch(privacy, /old_price_cents, new_price_cents/);
+  const guardsFollowup = readFileSync(join(root, "supabase/migrations/20270102120000_owner_import_receipt_guards.sql"), "utf8");
+  assert.match(guardsFollowup, /take_import_probe/);
+  assert.match(guardsFollowup, /status = 'published'/);
+  assert.match(guardsFollowup, /expires_at > pg_catalog.now\(\)/);
+  assert.match(guardsFollowup, /changed_count/);
+  const receiptHandler = readFileSync(join(root, "src/lib/imports/server/commit.ts"), "utf8");
+  assert.match(receiptHandler, /changed < 0/);
+  assert.doesNotMatch(receiptHandler, /changed < 1/);
 });
 
 test("a season edit is dirty and the revision field alone is not", () => {
