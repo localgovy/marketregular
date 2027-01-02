@@ -35,9 +35,9 @@ Smart Import is the local example: market and vendor editors, `/owner-import`, `
 2. Split into 2-5 phases. Each phase ships on its own, with its own Done-when checks and regression tests (`scripts/<name>.test.ts`, or `scripts/<name>-db.test.ts` for SQL; add the file to the `test` script in `package.json`).
 3. Finish one phase, then stop. Tell Noah to start the next phase in a new chat that reads `docs/specs/<feature>.md` first. Update the spec when a decision changes. The spec is the source of truth. Do not push `main` unless asked.
 4. After the last phase, a fresh reviewer subagent checks the build against the spec's acceptance checks.
-5. Run `/ship-check`. Do not apply a migration to production unless asked.
+5. Run `/ship-check`. It applies any new migration per `AGENTS.md` before code that depends on it is pushed to `main`. Do not apply that migration again.
 
 ## Report
 - Done: tier, preview path or spec path, and phases if complex
-- Checks: `/ship-check`, plus the reviewer result for a complex feature
-- You: answer the clarifying questions, approve a phase, apply a migration, or set an env var such as `OWNER_IMPORT_PREVIEW`
+- Checks: `/ship-check`, plus the reviewer result for a complex feature, and migration apply plus verify if any
+- You: answer the clarifying questions, approve a phase, approve a destructive migration, or set an env var such as `OWNER_IMPORT_PREVIEW`

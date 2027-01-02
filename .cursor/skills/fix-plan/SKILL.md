@@ -22,9 +22,9 @@ Max Mode is worth it when the findings are security or payments. It is not worth
 5. Do not restore a `draft` listing, and do not add contact fields to `MARKET_PUBLIC`, `VENDOR_PUBLIC`, or search payloads.
 6. After approval, build. Show each new test failing before its fix and passing after.
 7. A fresh reviewer subagent checks each fix against its test and original proof.
-8. Run `/ship-check`. Do not push `main` unless asked. Do not print secrets.
+8. Run `/ship-check`. It applies any new migration per `AGENTS.md`. Do not apply that migration again. Do not push `main` unless asked. Do not print secrets.
 
 ## Report
 - Done: fixes built, grouped by area
-- Checks: each regression test before/after, reviewer result, `/ship-check`
-- You: apply a migration or set an env var if the plan named one; push `main` only if you asked to ship
+- Checks: each regression test before/after, reviewer result, `/ship-check`, and migration apply plus verify if any
+- You: approve a destructive migration or set an env var if the plan named one; push `main` only if you asked to ship
