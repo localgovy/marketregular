@@ -54,8 +54,12 @@ If a check was skipped or could not run, say so.
 
 ## Database and data
 
-- Schema changes are files in `supabase/migrations/`, named `YYYYMMDDHHMMSS_short_name.sql`. Do not apply them to production unless asked. Report the path.
-- Do not run `npx supabase db push` against the hosted project unless asked.
+- Schema changes are files in `supabase/migrations/`, named `YYYYMMDDHHMMSS_short_name.sql`.
+- Apply a migration to production project `pxsndrlptceafhsxfays` with the Supabase MCP `apply_migration` after the file is written, its tests pass, and `/ship-check` passes, and before code that depends on it is pushed to `main`. Apply in filename order. A migration the code depends on must be live before that push.
+- Call `apply_migration` with `name` set to the repo filename without `.sql`, and `query` set to the file contents. Never apply through `execute_sql` or `npx supabase db push`. After applying, confirm with `list_migrations` and a read-only `execute_sql` query that the function or column exists and the policy is in place, then report it.
+- Stop and ask Noah first, with a one-line explanation, before a destructive or irreversible migration: `DROP TABLE`, `DROP COLUMN`, `DROP FUNCTION`, `DELETE`, `TRUNCATE`, renaming a column used by code, a data rewrite or backfill that overwrites values, or tightening a constraint that existing rows might violate. Additive changes, and `CREATE OR REPLACE` of a function, policy, or trigger that keeps the same signature, apply automatically.
+- If the MCP is unavailable or applying fails: stop, do not push, and report the exact error and which migrations are and are not applied.
+- A migration must not restore a `draft` or removed listing, and must not put `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by` on public lists or search payloads.
 - Directory lists and search payloads must not include `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by`. A listing page may show phone and email only through `getListingContact`.
 - Do not delete, unpublish, re-link, or re-seed listings unless the task says so. Do not bulk-edit directory data in a code task.
 - Schedules and "today" use `America/Toronto`.
@@ -69,4 +73,4 @@ If a check was skipped or could not run, say so.
 
 - Done: files changed, or findings if the task was read-only
 - Checks: each command and pass, fail, or skipped
-- You: go-ahead, migration path, env var name, or nothing
+- You: go-ahead, destructive-migration approval, env var name, or nothing
