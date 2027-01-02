@@ -47,12 +47,20 @@ begin
   if to_regprocedure('public.take_import_request(uuid)') is null then
     raise exception 'take_import_request is missing';
   end if;
+  if to_regprocedure('public.take_import_probe(uuid)') is null then
+    raise exception 'take_import_probe is missing';
+  end if;
   if to_regprocedure('public.purge_import_receipts()') is null then
     raise exception 'purge_import_receipts is missing';
   end if;
   if has_function_privilege('authenticated', 'public.take_import_request(uuid)', 'execute')
     or has_function_privilege('anon', 'public.take_import_request(uuid)', 'execute') then
     raise exception 'import request counter is executable by the Data API';
+  end if;
+  if has_function_privilege('authenticated', 'public.take_import_probe(uuid)', 'execute')
+    or has_function_privilege('anon', 'public.take_import_probe(uuid)', 'execute')
+    or not has_function_privilege('service_role', 'public.take_import_probe(uuid)', 'execute') then
+    raise exception 'import probe counter must be service-role only';
   end if;
   if has_function_privilege('authenticated', 'public.purge_import_receipts()', 'execute')
     or has_function_privilege('anon', 'public.purge_import_receipts()', 'execute') then

@@ -356,7 +356,7 @@ async function handle(req, res) {
         return fault(res, 400, error.code ?? "P0001", error.message ?? "Fixture save failed.");
       }
     }
-    if (rpc === "take_import_request") return json(res, service && body.p_actor === ownerId);
+    if (rpc === "take_import_request" || rpc === "take_import_probe") return json(res, service && body.p_actor === ownerId);
     if (rpc === "take_mail_slot") return json(res, service);
     if (rpc === "commit_vendor_import_prices" || rpc === "owner_import_receipt") return runImportRpc(res, rpc, body, service);
     if (rpc === "menu_vendor_ids") return json(res, []);

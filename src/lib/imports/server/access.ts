@@ -10,6 +10,6 @@ export function importAccess(input: {
   if (input.mustSetPassword) return { ok: false as const, status: 403, error: "Set a password first." };
   if (!input.preview) return { ok: false as const, status: 404, error: "Not found." };
   if (input.intent === "commit" && !input.writes) return { ok: false as const, status: 404, error: "Not found." };
-  if (!input.ownsVendor) return { ok: false as const, status: 403, error: "That vendor is not yours." };
+  if (!input.ownsVendor) return { ok: false as const, status: 404, error: "Not found." };
   return { ok: true as const };
 }

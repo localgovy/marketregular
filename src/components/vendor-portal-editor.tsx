@@ -1616,7 +1616,7 @@ export function VendorPortalEditor({
                   <h1>Menu</h1>
                   <p className="type-lede mt-2 text-muted-foreground">What you sell, and what shoppers can only look at.</p>
                 </div>
-                {importSnapshot ? (
+                {importSnapshot && listing.status === "published" ? (
                   <ImportButton
                     snapshot={importSnapshot}
                     writesEnabled={importWrites}

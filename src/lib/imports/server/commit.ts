@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { MenuIdentity } from "@/lib/imports/prices";
 import { priceDigest } from "@/lib/imports/server/hashes";
 import { importAccess } from "@/lib/imports/server/access";
+import { admitImportActor } from "@/lib/imports/server/gate";
 import { importPreviewEnabled, importPriceWritesEnabled, importProofKey } from "@/lib/imports/server/flags";
 import { invalidateImportedVendor } from "@/lib/imports/server/invalidate";
 import { compareOwnedPrices } from "@/lib/imports/server/preview";
@@ -28,21 +29,29 @@ async function actor(vendorId: string, intent: "preview" | "commit" | "receipt")
   });
   if (!access.ok) return { ok: false as const, response: importJson({ error: access.error }, access.status) };
   const owned = await supabase.rpc("owns_vendor", { p_id: vendorId });
-  if (owned.error || owned.data !== true) {
-    return { ok: false as const, response: importJson({ error: "That vendor is not yours." }, 403) };
-  }
   const service = createServiceClient();
   if (!service) return { ok: false as const, response: importJson({ error: "Import is not available." }, 503) };
-  const slot = await service.rpc("take_import_request", { p_actor: user.id });
-  if (slot.error || slot.data !== true) {
-    const limited = slot.data === false;
-    return {
-      ok: false as const,
-      response: importJson(
-        { error: limited ? "Wait a bit, then try again." : "Import is not available." },
-        limited ? 429 : 503,
-      ),
-    };
+  let published = false;
+  if (!owned.error && owned.data === true) {
+    const vendor = await service.from("vendors").select("claimed_by,status").eq("id", vendorId).maybeSingle();
+    published = vendor.data?.claimed_by === user.id && vendor.data?.status === "published";
+  }
+  let probeError = false;
+  const admitted = await admitImportActor({
+    ownsVendor: !owned.error && owned.data === true,
+    published,
+    takeProbe: async () => {
+      const slot = await service.rpc("take_import_probe", { p_actor: user.id });
+      if (slot.error) {
+        probeError = true;
+        return false;
+      }
+      return slot.data === true;
+    },
+  });
+  if (!admitted.ok) {
+    if (probeError) return { ok: false as const, response: importJson({ error: "Import is not available." }, 503) };
+    return { ok: false as const, response: importJson({ error: admitted.error }, admitted.status) };
   }
   return { ok: true as const, user, service };
 }
@@ -52,8 +61,8 @@ async function menuRows(
   vendorId: string,
   actorId: string,
 ) {
-  const vendor = await service.from("vendors").select("claimed_by").eq("id", vendorId).maybeSingle();
-  if (vendor.error || vendor.data?.claimed_by !== actorId) return null;
+  const vendor = await service.from("vendors").select("claimed_by,status").eq("id", vendorId).maybeSingle();
+  if (vendor.error || vendor.data?.claimed_by !== actorId || vendor.data?.status !== "published") return null;
   const menus = await service
     .from("vendor_menus")
     .select("id,name,price_cents,for_sale,contains_alcohol,product_category")
@@ -107,10 +116,10 @@ async function refreshPublicPrices(service: NonNullable<ReturnType<typeof create
   let markets: string[] = [];
   try {
     const [vendor, paths] = await Promise.all([
-      service.from("vendors").select("slug").eq("id", vendorId).maybeSingle(),
+      service.from("vendors").select("slug,status").eq("id", vendorId).maybeSingle(),
       publishedMarketPaths(service, vendorId),
     ]);
-    slug = typeof vendor.data?.slug === "string" ? vendor.data.slug : null;
+    slug = vendor.data?.status === "published" && typeof vendor.data?.slug === "string" ? vendor.data.slug : null;
     markets = paths;
   } catch {
     // At minimum expire the data tags, even if a listing lookup is unavailable.
@@ -126,7 +135,7 @@ export async function previewImport(request: Request) {
   const key = importProofKey();
   if (!key) return importJson({ error: "Import is not available." }, 503);
   const menu = await menuRows(gate.service, body.body.vendorId, gate.user.id);
-  if (!menu) return importJson({ error: "That vendor is not yours." }, 403);
+  if (!menu) return importJson({ error: "Not found." }, 404);
   const compared = compareOwnedPrices({ rows: menu, items: body.body.items });
   if (!compared.ok) return importJson({ error: compared.error }, 409);
   return importJson({
@@ -176,7 +185,7 @@ export async function commitImport(request: Request) {
     })),
   });
   if (saved.error) {
-    if (saved.error.code === "42501") return importJson({ error: "That vendor is not yours." }, 403);
+    if (saved.error.code === "42501") return importJson({ error: "Not found." }, 404);
     if (saved.error.code === "P0001") {
       if (saved.error.message === "Wait a bit, then try again") {
         return importJson({ error: "Wait a bit, then try again." }, 429);
@@ -214,7 +223,7 @@ export async function readImportReceipt(request: Request) {
   if (saved.data?.found !== true) return importJson({ error: "That import could not be opened." }, 404);
   const items = savedPriceItems(saved.data);
   const changed = saved.data.changed;
-  if (!items || typeof changed !== "number" || !Number.isInteger(changed) || changed < 1) {
+  if (!items || typeof changed !== "number" || !Number.isInteger(changed) || changed < 0) {
     return importJson({ error: "The save could not be confirmed." }, 503);
   }
   return importJson({ items, changed });

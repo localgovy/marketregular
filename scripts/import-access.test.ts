@@ -66,7 +66,15 @@ test("preview and writes stay closed without the server flags and ownership", ()
     writes: true,
     ownsVendor: false,
     intent: "preview",
-  }).status, 403);
+  }).status, 404);
+  assert.equal(importAccess({
+    userId: user,
+    mustSetPassword: false,
+    preview: true,
+    writes: true,
+    ownsVendor: false,
+    intent: "preview",
+  }).error, "Not found.");
   assert.equal(canCommitPrices("market", true), false);
   assert.equal(canCommitPrices("vendor", false), false);
   assert.equal(canCommitPrices("vendor", true), true);
@@ -98,4 +106,8 @@ test("the framed desk stays outside the production preview rewrite and has no fi
   assert.match(source("components/site-analytics.tsx"), /ga-disable-\$\{GA_MEASUREMENT_ID\}/);
   assert.match(source("components/imports/import-dialog.tsx"), /\$\{IMPORT_DESK_PATH\}\$\{importFrameHash\(snapshot\)\}/);
   assert.match(source(`app${IMPORT_FIXTURE_PATH}/page.tsx`), /NODE_ENV !== "development"\) notFound\(\)/);
+  assert.match(source("components/cart/cart-chrome.tsx"), /isImportDeskPath/);
+  assert.match(source("components/imports/import-desk.tsx"), /onPendingChange\?\.\(pending \|\| Boolean\(attempt\?\.uncertain\)\)/);
+  assert.match(source("components/imports/import-desk.tsx"), /replayWait/);
+  assert.match(source("components/vendor-portal-editor.tsx"), /importSnapshot && listing\.status === "published"/);
 });

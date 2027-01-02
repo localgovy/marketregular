@@ -235,6 +235,16 @@ function packedSizeOf(size: string | null) {
   return size && !ignoredSize(size) && packSize(size) ? sizeKey(size) : "";
 }
 
+const BARE_SIZE_UNIT = /^(?:kg|g|ml|l|oz|lb)$/;
+
+function bareSizeFitsMenu(menuKey: string, nameKey: string, bare: string) {
+  const prefix = `${nameKey} ${bare}`;
+  if (menuKey === prefix) return true;
+  if (!menuKey.startsWith(`${prefix} `)) return false;
+  const next = menuKey.slice(prefix.length + 1).split(" ", 1)[0] ?? "";
+  return BARE_SIZE_UNIT.test(next);
+}
+
 function menuSizeHits(index: MenuIndex, name: string, size: string | null) {
   const nameKey = menuMatchKey(name);
   if (!nameKey) return [];
@@ -246,8 +256,7 @@ function menuSizeHits(index: MenuIndex, name: string, size: string | null) {
   return index.items.filter((record) => {
     if (record.key === combinedKey || (sizeInName && record.key === nameKey)) return true;
     if (!bare) return false;
-    const prefix = `${nameKey} ${bare}`;
-    return record.key === prefix || record.key.startsWith(`${prefix} `);
+    return bareSizeFitsMenu(record.key, nameKey, bare);
   });
 }
 
@@ -260,8 +269,7 @@ function menuFitsSize(menuName: string, name: string, size: string | null) {
   if (menuKey === menuMatchKey(`${name} ${size ?? ""}`) || (sizeInName && menuKey === nameKey)) return true;
   const bare = size ? bareSizeAmount(size) : "";
   if (!bare) return false;
-  const prefix = `${nameKey} ${bare}`;
-  return menuKey === prefix || menuKey.startsWith(`${prefix} `);
+  return bareSizeFitsMenu(menuKey, nameKey, bare);
 }
 
 function suggestionForMenu(index: MenuIndex, name: string, size: string | null) {

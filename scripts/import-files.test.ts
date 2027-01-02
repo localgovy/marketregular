@@ -18,7 +18,13 @@ import {
   vendorStatusGrid,
 } from "./fixtures/imports.ts";
 import { parseDelimited } from "../src/lib/imports/sources/delimited.ts";
-import { MAX_IMPORT_BYTES, MAX_IMPORT_CELL_CHARS, MAX_IMPORT_COLUMNS, MAX_IMPORT_ROWS } from "../src/lib/imports/sources/limits.ts";
+import {
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_CELL_CHARS,
+  MAX_IMPORT_COLUMNS,
+  MAX_IMPORT_INFLATED_BYTES,
+  MAX_IMPORT_ROWS,
+} from "../src/lib/imports/sources/limits.ts";
 import { readDelimited } from "../src/lib/imports/sources/worker-client.ts";
 
 test("quoted CSV, semicolons, tabs, and a byte order mark stay strings", () => {
@@ -562,6 +568,48 @@ test("excel percentages, fractions, hidden cells, and cached formulas are not or
   assert.equal(formula.review.rows[0]?.needsFormulaConfirm, true);
   assert.match(formula.review.rows[0]?.reason ?? "", /formula/i);
   assert.deepEqual(suggestedPriceBatch(formula.review.rows), {});
+});
+
+test("an xlsx refuses an oversized inflate and a sparse row past the row cap", async () => {
+  const oversized = "x".repeat(MAX_IMPORT_INFLATED_BYTES + 1);
+  const bomb = await parseXlsx(deflatedZip({
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/sharedStrings.xml": `<sst><si><t>${oversized}</t></si></sst>`,
+    "xl/worksheets/sheet1.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row></sheetData></worksheet>',
+  }));
+  assert.equal(bomb.ok, false);
+  if (bomb.ok) return;
+  assert.match(bomb.error, /could not be read|larger|too long/i);
+
+  const declared = storedZip({
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/sharedStrings.xml": "<sst><si><t>Name</t></si></sst>",
+    "xl/worksheets/sheet1.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>',
+  });
+  const declaredBytes = new Uint8Array(declared);
+  const view = new DataView(declaredBytes.buffer, declaredBytes.byteOffset, declaredBytes.byteLength);
+  for (let offset = 0; offset < declaredBytes.length - 46; offset += 1) {
+    if (view.getUint32(offset, true) !== 0x02014b50) continue;
+    const nameLen = view.getUint16(offset + 28, true);
+    const name = new TextDecoder().decode(declaredBytes.subarray(offset + 46, offset + 46 + nameLen));
+    if (name === "xl/sharedStrings.xml") view.setUint32(offset + 24, MAX_IMPORT_INFLATED_BYTES + 1, true);
+  }
+  const declaredBomb = await parseXlsx(declaredBytes.buffer);
+  assert.equal(declaredBomb.ok, false);
+
+  const sparse = await parseXlsx(storedZip({
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/worksheets/sheet1.xml": `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row>
+      <row r="${MAX_IMPORT_ROWS + 1}"><c r="A${MAX_IMPORT_ROWS + 1}" t="inlineStr"><is><t>Honey</t></is></c></row>
+    </sheetData></worksheet>`,
+  }));
+  assert.equal(sparse.ok, false);
+  if (sparse.ok) return;
+  assert.match(sparse.error, /10,000 rows/);
 });
 
 test("cancellation drops the parse and does not return cells", async () => {

@@ -90,7 +90,7 @@ export const GUARDED_FIELDS = new Set([
 
 /** Header words that stay skipped and cannot be assigned. */
 export const HARD_HEADER =
-  /\b(?:internal|private|contact|bank|sin|password|insurance|email|e mail|phone|telephone|courriel|assurance|cost|wholesale|margin|payment|deposit|applicant|applicants|customer|payroll|emergency|confidential|personal|cout|quantity|inventory|sellable|for sale|pickup|delivery|stock|preorder|token|stripe|allergen|alcohol|dietary|gluten|preferred dates|fee|claim)\b/;
+  /\b(?:internal|private|contact|bank|sin|password|insurance|email|e mail|phone|telephone|courriel|assurance|cost|wholesale|margin|payment|deposit|applicant|applicants|customer|payroll|emergency|confidential|personal|cout|quantity|inventory|sellable|for sale|pickup|delivery|stock|preorder|token|stripe|allergen|alcohol|dietary|gluten|preferred dates|fee|claim|claimed|claimed by)\b/;
 
 /** Skipped until the owner assigns them. */
 export const SOFT_HEADER = /\b(?:notes|address|adresse|owner|hst|tax|registration|paid)\b/;

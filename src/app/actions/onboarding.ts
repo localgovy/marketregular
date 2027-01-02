@@ -3,7 +3,7 @@
 import { listMarkets } from "@/lib/data/catalog";
 import { safePath } from "@/lib/auth-redirect";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { takeCatalogSlot } from "@/lib/mail-limit";
+import { takeHandleSlot } from "@/lib/mail-limit";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireOnboardedUser, requireWritableUser } from "@/lib/writable-user";
 import { normalizeUsername, usernameError } from "@/lib/username";
@@ -27,7 +27,11 @@ export async function usernameAvailable(raw: string) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { available: false as const, error: "Sign in first." };
-  if (!(await takeCatalogSlot())) return { available: false as const, error: "Wait a bit, then try again." };
+  const slot = await takeHandleSlot(user.id);
+  if (slot === "limited") {
+    return { available: false as const, error: "Too many handle checks. Wait a bit, then try again." };
+  }
+  if (slot !== "ok") return { available: false as const, error: "Could not check that handle." };
   const { data, error: queryError } = await supabase.rpc("username_is_taken", {
     p_username: username,
   });

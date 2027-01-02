@@ -66,9 +66,10 @@ test("buyer order reads refuse an owed password", () => {
   assert.match(body, /requireWritableUser/);
 });
 
-test("handle checks take a catalog slot", () => {
+test("handle checks take a handle slot", () => {
   const start = onboarding.indexOf("export async function usernameAvailable");
   const end = onboarding.indexOf("export async function completeOnboarding");
   const body = onboarding.slice(start, end);
-  assert.match(body, /takeCatalogSlot/);
+  assert.match(body, /takeHandleSlot/);
+  assert.equal(body.includes("takeCatalogSlot"), false);
 });

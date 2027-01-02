@@ -21,6 +21,7 @@ export type MailKind =
   | "market_products"
   | "browse"
   | "audience"
+  | "handle"
   | "signup"
   | "signup_ip";
 
@@ -55,6 +56,8 @@ export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   browse: { hour: 2000, day: 10000 },
   /** Listing page beacons from one address. */
   audience: { hour: 240, day: 1500 },
+  /** Handle availability checks. Sized for debounced typing and several tries. */
+  handle: { hour: 90, day: 240 },
   /** One email creating an account. */
   signup: { hour: 3, day: 5 },
   /** Account creation from one address. Sized for a shared network. */
@@ -147,6 +150,17 @@ export async function takeAudienceSlot() {
   if (!service) return false;
   const ip = await clientIp();
   return takeMailSlot(service, "audience", [hashMailKey(`audience:${ip}`)]);
+}
+
+/** Count one handle availability check for this account and address. */
+export async function takeHandleSlot(userId: string): Promise<"ok" | "limited" | "error"> {
+  const service = createServiceClient();
+  if (!service) return "error";
+  const ip = await clientIp();
+  return checkMailSlot(service, "handle", [
+    hashMailKey(`handle:${userId}`),
+    hashMailKey(`handle-ip:${ip}`),
+  ]);
 }
 
 /** Count one directory or product page for this IP. Closed when the slot cannot be taken. */

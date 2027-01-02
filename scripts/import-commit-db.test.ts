@@ -41,6 +41,7 @@ async function database(includeFollowups = true) {
   if (includeFollowups) {
     await db.exec(migration("20261221234424_restore_legacy_owned_menu_saves.sql"));
     await db.exec(migration("20261221234456_enforce_owner_import_price_budgets.sql"));
+    await db.exec(migration("20270102120000_owner_import_receipt_guards.sql"));
   }
   await db.query(
     "insert into auth.users (id, email_confirmed_at, raw_app_meta_data) values ($1, now(), '{}'::jsonb), ($2, now(), '{}'::jsonb)",
@@ -198,8 +199,51 @@ test("an unchanged price does not write, and a second key with the same price st
   const receipts = await db.query<{ n: number }>("select count(*)::int as n from public.import_receipts");
   const after = await db.query<{ n: number }>("select n from public.census_calls");
   assert.equal(charges.rows[0]?.n, 0);
-  assert.equal(receipts.rows[0]?.n, 0);
+  assert.equal(receipts.rows[0]?.n, 1);
+  const receipt = await db.query<{ changed_count: number }>(
+    "select changed_count from public.import_receipts where idempotency_key = 'request-key-00000002'",
+  );
+  assert.equal(receipt.rows[0]?.changed_count, 0);
+  const lookup = await db.query<{ receipt: { found: boolean; changed: number } }>(
+    "select public.owner_import_receipt($1, $2, $3) as receipt",
+    [ACTOR, VENDOR, "request-key-00000002"],
+  );
+  assert.equal(lookup.rows[0]?.receipt.found, true);
+  assert.equal(lookup.rows[0]?.receipt.changed, 0);
   assert.equal(after.rows[0]?.n, before.rows[0]?.n);
+});
+
+test("a draft vendor cannot commit or open a receipt, and an expired receipt does not replay", async () => {
+  const db = await database();
+  await setRole(db, "service_role", null);
+  await db.query("update public.vendors set status = 'draft' where id = $1", [VENDOR]);
+  const draft = await expectRaise(() => commit(db, [itemPayload(ITEM, "Honey 250 g", 700, 760)], "request-key-draft00001"));
+  assert.equal(draft.code, "42501");
+  const draftReceipt = await expectRaise(() =>
+    db.query("select public.owner_import_receipt($1, $2, $3)", [ACTOR, VENDOR, "request-key-draft00001"]),
+  );
+  assert.equal(draftReceipt.code, "42501");
+  await db.query("update public.vendors set status = 'published' where id = $1", [VENDOR]);
+
+  const digest = "f".repeat(64);
+  await db.query(
+    `insert into public.import_receipts (
+      actor_id, vendor_id, idempotency_key, digest, item_ids, changed_count, expires_at
+    ) values ($1, $2, 'request-key-expired02', $3, $4, 1, now() - interval '1 day')`,
+    [ACTOR, VENDOR, digest, [ITEM]],
+  );
+  const replay = await commit(db, [itemPayload(ITEM, "Honey 250 g", 700, 760)], "request-key-expired02");
+  assert.equal((replay.rows[0]?.result as { replay: boolean; changed: number }).replay, false);
+  assert.equal((replay.rows[0]?.result as { changed: number }).changed, 1);
+
+  let probes = 0;
+  for (let i = 0; i < 30; i += 1) {
+    const slot = await db.query<{ take_import_probe: boolean }>("select public.take_import_probe($1)", [OTHER]);
+    if (slot.rows[0]?.take_import_probe) probes += 1;
+  }
+  assert.equal(probes, 30);
+  const blocked = await db.query<{ take_import_probe: boolean }>("select public.take_import_probe($1)", [OTHER]);
+  assert.equal(blocked.rows[0]?.take_import_probe, false);
 });
 
 test("protected, transferred, forced-password, and direct calls are rejected", async () => {

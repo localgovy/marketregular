@@ -2,7 +2,8 @@
 
 import { useId } from "react";
 import { importPrimary, importSecondary } from "@/components/imports/chrome";
-import { columnLabel } from "@/lib/imports/normalize";
+import { columnLabel, headerKey } from "@/lib/imports/normalize";
+import { previewCellDisplay } from "@/lib/imports/privacy";
 import type { CellGrid, TableRange } from "@/lib/imports/regions";
 
 export function SourceStep({
@@ -107,6 +108,14 @@ export function SheetPreview({
     (column) => !hiddenColumns.has(column),
   );
   const hidden = range ? range.lastRow > end - 1 : grid.length > end;
+  const headers = grid[range ? range.headerRow : 0] ?? [];
+  const fieldFor = (column: number) => {
+    const key = headerKey(headers[column] ?? "");
+    if (key === "sku" || key === "item code") return "sourceKey";
+    if (key === "notes" || key === "note" || key === "description" || key === "item description") return "description";
+    if (key === "item" || key === "product name" || key === "item name" || key === "name" || key === "product") return "item";
+    return undefined;
+  };
 
   return (
     <div className="grid gap-2">
@@ -128,7 +137,7 @@ export function SheetPreview({
                 <th scope="row" className="px-3 py-2 font-medium text-muted-foreground">{index + 1}</th>
                 {columns.map((column) => (
                   <td key={column} className="max-w-64 px-3 py-2 whitespace-pre-wrap break-words">
-                    {row[column] || " "}
+                    {previewCellDisplay(row[column] ?? "", fieldFor(column), headers[column] ?? "") || " "}
                   </td>
                 ))}
               </tr>
