@@ -10,68 +10,37 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # MarketRegular agent guide
 
-MarketRegular (one word) is the Greater Toronto farmers' market directory at https://www.marketregular.com. Next.js App Router, TypeScript, Tailwind, Supabase, Vercel team `local-govy`, project `marketregular`. Design and copy rules are in `.cursor/rules`. Follow those files.
+MarketRegular (one word) is the Greater Toronto farmers' market directory. Next.js, TypeScript, Tailwind, Supabase, Vercel team `local-govy`, project `marketregular`. Follow `.cursor/rules`. Slash workflows live in `.cursor/skills`.
 
-Slash workflows: `/preview-design`, `/ship-check`, `/deploy-failure`, `/db-migration`, `/design-handoff`, `/task`, `/audit`, `/fix-plan`, `/feature`.
+## Work
 
-## Start
-
-- Read the matching section of `docs/site-structure.md` before a broad search. If it disagrees with the code, the code wins.
-- Releases: `README.md`. DNS: `DOMAIN.md`.
-- One task per chat. If the topic changes, stop and ask for a new chat.
-- Change only what the ask names. List unrelated problems at the end.
-- Keep existing site copy unless the task is copy.
-- If page, breakpoint, or preview-vs-live would change the result, ask one short question. Otherwise state the assumption and continue.
-- An element-picker path with no instruction is not a task. Ask what to change.
-- "Make it perfect", "100%", or "check again" is not a finish line. Use Done when checks, or ask for them.
-
-## Preview
-
-- A redesign or attached mockup goes to a local preview first. A named fix on a live page can change that page.
-- `/preview/...` works under `next dev` only. `NODE_ENV=production` (including Vercel) rewrites `/preview` away.
-- For UI changes, screenshot phone width (~390) and desktop (~1280).
-- Stop a preview server you started. Leave servers that were already running.
-- After a redesign preview, wait for a go-ahead before changing the live page.
+- One task per chat. One git worktree per chat. If this folder already has another chat's work, `git worktree add` and work there. Never `git stash`, reset, or edit another chat's files.
+- Read the matching `docs/site-structure.md` section before a broad search. Code wins if they disagree.
+- Change only what the ask names. Keep existing copy unless the task is copy. List unrelated problems at the end.
+- Ask one short question only when page, breakpoint, or preview-vs-live would change the result. Otherwise state the assumption and continue.
+- Done means the named checks. "Make it perfect" is not a finish line.
+- UI: screenshot ~390 and ~1280. A redesign or mockup goes to a local `/preview` first. `/preview` works under `next dev` only. Stop a preview server you started.
 
 ## Checks
 
-Before calling a task done, run and report:
+Run `npm run typecheck`, `npm run lint`, and the tests for the area. Full suite: once, `--test-concurrency=1`, and only one heavy test run at a time on this machine. A PGlite/V8 crash is not a pass. `npm run build` when routes, server components, config, or data loading can break production. Missing Supabase env is missing config, not a code bug. A new user-session `.rpc(` must pass `scripts/data-api-allowlist.test.ts`.
 
-1. `npm run typecheck`
-2. `npm run lint`
-3. Tests for the area touched: `npm test`, or `npm run test:imports` for import work, or one file with  
-   `node --experimental-strip-types --import ./scripts/register-test-alias.mjs --import ./scripts/helpers/shift-clock.mjs --test scripts/<name>.test.ts`
-4. `npm run build` when the change can break the production build (routes, server components, config, data loading)
+## Git and data
 
-If a check was skipped or could not run, say so.
+- Branch for anything beyond a trivial edit. Do not push `main` unless asked. A `main` push is the production deploy. Do not also run `vercel deploy --prod`. Do not push `main` to see if it builds.
+- Migrations: `supabase/migrations/YYYYMMDDHHMMSS_short_name.sql`. Apply with Supabase MCP `apply_migration`, `name` = filename without `.sql`. Never apply through `execute_sql`. Never `npx supabase db push`. Match hosted migrations by `name`. Hosted `version` is the apply time, not the filename timestamp. Apply in filename order. Code that needs a migration waits until that migration is live.
+- Ask Noah before `DROP`, `DELETE`, `TRUNCATE`, renaming a used column, an overwriting backfill, or tightening a constraint existing rows may violate.
+- Do not restore a `draft` or removed listing. Public lists and search must not include `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by`. Listing pages show phone and email only through `getListingContact`. Authenticated writes call `requireWritableUser`. Do not bulk-edit directory data unless asked. Schedules use `America/Toronto`.
+- Replacing `take_mail_slot` must keep every live mail kind. Do not re-apply an older mail-kind file after a newer one.
 
-## Git and deploys
+## Secrets and model
 
-- Use a branch for anything beyond a trivial edit. Do not push `main` unless asked.
-- A push to `main` starts the production deploy. Do not also run `vercel deploy --prod` for that commit.
-- Do not push `main` to see if it builds. Run typecheck and build locally first. The pre-push hook runs typecheck only.
-- A failed deploy: read the Vercel build log and fix that error. Do not start a general bug hunt.
+Never print, paste, or commit keys or tokens. Name the env var only. If a secret appears, say it should be rotated.
 
-## Database and data
-
-- Schema changes are files in `supabase/migrations/`, named `YYYYMMDDHHMMSS_short_name.sql`.
-- Apply a migration to production project `pxsndrlptceafhsxfays` with the Supabase MCP `apply_migration` after the file is written, its tests pass, and `/ship-check` passes, and before code that depends on it is pushed to `main`. Apply in filename order. A migration the code depends on must be live before that push.
-- Call `apply_migration` with `name` set to the repo filename without `.sql`, and `query` set to the file contents. Never apply through `execute_sql` or `npx supabase db push`. After applying, confirm with `list_migrations` and a read-only `execute_sql` query that the function or column exists and the policy is in place, then report it.
-- Stop and ask Noah first, with a one-line explanation, before a destructive or irreversible migration: `DROP TABLE`, `DROP COLUMN`, `DROP FUNCTION`, `DELETE`, `TRUNCATE`, renaming a column used by code, a data rewrite or backfill that overwrites values, or tightening a constraint that existing rows might violate. Additive changes, and `CREATE OR REPLACE` of a function, policy, or trigger that keeps the same signature, apply automatically.
-- If the MCP is unavailable or applying fails: stop, do not push, and report the exact error and which migrations are and are not applied.
-- A migration must not restore a `draft` or removed listing, and must not put `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by` on public lists or search payloads.
-- Directory lists and search payloads must not include `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by`. A listing page may show phone and email only through `getListingContact`.
-- Authenticated writes call `requireWritableUser`. An owed one-time password is not enough.
-- Do not delete, unpublish, re-link, or re-seed listings unless the task says so. Do not bulk-edit directory data in a code task.
-- Schedules and "today" use `America/Toronto`.
-
-## Secrets
-
-- Never print, paste, or commit keys or tokens. Name the env var only.
-- If a secret appears in chat, do not repeat it. Say it should be rotated.
+Default model: Grok 4.7. Use xhigh with 500k context for security, payments, or a multi-area audit. Max Mode only for those. Skip Max Mode for copy, UI, `/ship-check`, and small fixes. An outside second reviewer is worth it only for consequential auth, payments, RLS, or allowlist changes.
 
 ## Report
 
-- Done: files changed, or findings if the task was read-only
+- Done: files changed, or findings if read-only
 - Checks: each command and pass, fail, or skipped
 - You: go-ahead, destructive-migration approval, env var name, or nothing
