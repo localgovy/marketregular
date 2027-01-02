@@ -3,7 +3,9 @@
 import { listMarkets } from "@/lib/data/catalog";
 import { safePath } from "@/lib/auth-redirect";
 import { createServiceClient } from "@/lib/supabase/admin";
+import { takeCatalogSlot } from "@/lib/mail-limit";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { requireWritableUser } from "@/lib/writable-user";
 import { normalizeUsername, usernameError } from "@/lib/username";
 import { dbPublicError } from "@/lib/public-error";
 import { revalidatePath } from "next/cache";
@@ -25,6 +27,7 @@ export async function usernameAvailable(raw: string) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { available: false as const, error: "Sign in first." };
+  if (!(await takeCatalogSlot())) return { available: false as const, error: "Wait a bit, then try again." };
   const { data, error: queryError } = await supabase.rpc("username_is_taken", {
     p_username: username,
   });
@@ -56,12 +59,10 @@ export async function usernameAvailable(raw: string) {
 }
 
 export async function completeOnboarding(formData: FormData) {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { error: "Supabase is not configured yet." };
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const supabase = gate.supabase;
+  const user = gate.user;
 
   const next = safePath(formData.get("next"));
   const username = normalizeUsername(String(formData.get("username") ?? ""));
@@ -155,12 +156,10 @@ export async function completeOnboarding(formData: FormData) {
 }
 
 export async function updateUsername(formData: FormData) {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { error: "Supabase is not configured yet." };
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const supabase = gate.supabase;
+  const user = gate.user;
   const username = normalizeUsername(String(formData.get("username") ?? ""));
   const formatError = usernameError(username);
   if (formatError) return { error: formatError };

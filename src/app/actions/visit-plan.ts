@@ -13,7 +13,7 @@ import {
 } from "@/lib/mail-limit";
 import { fetchMyProfile } from "@/lib/my-profile";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { requireWritableUser } from "@/lib/writable-user";
 import { visitPlanHtml, visitPlanText, weekPlanForSlugs } from "@/lib/visit-plan";
 import { visitPlanWaitCopy, visitPlanWaitMs } from "@/lib/visit-plan-limit";
 import type { MarketSchedule } from "@/types/database";
@@ -35,12 +35,11 @@ export async function emailVisitPlan(slugs: string[]) {
     return { error: "Visit email is not set up yet." };
   }
 
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { error: "Supabase is not configured yet." };
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user?.email) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const supabase = gate.supabase;
+  const user = gate.user;
+  if (!user.email) return { error: "Sign in first." };
 
   const profile = await fetchMyProfile(supabase);
   if (!profile) return { error: "Sign in first." };

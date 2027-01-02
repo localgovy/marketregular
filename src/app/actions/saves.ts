@@ -2,6 +2,7 @@
 
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { requireWritableUser } from "@/lib/writable-user";
 import { getBlogPost } from "@/lib/blog";
 import {
   listingDetailJson,
@@ -54,12 +55,10 @@ function touchSavedPaths() {
 export async function persistSave(kind: SaveKind, slug: string, saved: boolean): Promise<Saves | null> {
   if (!validKind(kind) || !validSaveSlug(slug)) return null;
   if (kind === "blog" && !getBlogPost(slug)) return null;
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return null;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return null;
+  const supabase = gate.supabase;
+  const user = gate.user;
 
   if (saved) {
     const { error } = await supabase.from("saves").insert({ user_id: user.id, kind, slug });
@@ -110,12 +109,10 @@ export async function persistListingSaves(
   }
   if (!listings.length) return null;
 
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return null;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return null;
+  const supabase = gate.supabase;
+  const user = gate.user;
 
   if (saved) {
     const blogs = [...new Set(listings.map((row) => row.blog))];
@@ -177,12 +174,10 @@ export async function persistProductSave(
 ): Promise<Saves | null> {
   const product = productFromInput(input);
   if (!product) return null;
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return null;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return null;
+  const supabase = gate.supabase;
+  const user = gate.user;
 
   if (saved) {
     const published = await publishedVendorSlugs([product.vendorSlug]);
@@ -248,12 +243,10 @@ export async function mergeSaves(local: Saves, dropped: string[] = []): Promise<
   if (!parsed.success) return null;
   const droppedParsed = z.array(z.string().max(200)).max(400).safeParse(dropped);
   const source = parsed.data;
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return null;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return null;
+  const supabase = gate.supabase;
+  const user = gate.user;
 
   const rows: Array<{
     user_id: string;

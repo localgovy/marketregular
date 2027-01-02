@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { mustSetPassword } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import { createAccountSession } from "@/lib/stall-payments";
 import { VENDOR_SALES_OPEN } from "@/lib/selling";
 import { stripeConnectConfigured } from "@/lib/stripe";
-import { createAuthedServerClient } from "@/lib/supabase/server";
 import { isUuid, parseVendorPortal } from "@/lib/vendor-portal";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +14,13 @@ export async function POST(request: Request) {
   if (!stripeConnectConfigured()) {
     return NextResponse.json({ error: "Payments are not available yet." }, { status: 503 });
   }
-  const { supabase, user } = await createAuthedServerClient();
-  if (!supabase || !user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  if (mustSetPassword(user.app_metadata)) {
-    return NextResponse.json({ error: "Set a password first." }, { status: 403 });
+  const gate = await requireWritableUser();
+  if (!gate.supabase || !gate.user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  if (gate.error) {
+    return NextResponse.json({ error: gate.error }, { status: gate.error === "Sign in first." ? 401 : 403 });
   }
+  const supabase = gate.supabase;
+  const user = gate.user;
   let vendorId = "";
   try {
     const body = (await request.json()) as { vendorId?: unknown };

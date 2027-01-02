@@ -3,7 +3,7 @@ import { loadBuyerOrders } from "@/app/actions/selling";
 import { loadMarketPortal } from "@/app/actions/market-portal";
 import { loadVendorPortal } from "@/app/actions/vendor-portal";
 import {
-  getCurrentProfile,
+  getCurrentProfileState,
   listMarkets,
   listSchedules,
   listStalls,
@@ -36,7 +36,9 @@ export const metadata: Metadata = pageMeta({
 });
 
 export default async function AccountPage() {
-  const [profile, session] = await Promise.all([getCurrentProfile(), createAuthedServerClient()]);
+  const [profileState, session] = await Promise.all([getCurrentProfileState(), createAuthedServerClient()]);
+  if (profileState.error) redirect("/account/retry");
+  const profile = profileState.profile;
   if (!profile) redirect("/login?next=/account");
   const skip = session.supabase ? await skipsShopperOnboarding(session.supabase, profile) : false;
   if (!skip) redirect(onboardingHref("/account"));

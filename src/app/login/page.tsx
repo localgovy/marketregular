@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { BackButton } from "@/components/back-button";
 import { LoginForm } from "@/components/login-form";
 import { AUTH_NEXT_COOKIE } from "@/lib/auth-redirect";
-import { getCurrentProfile } from "@/lib/data/catalog";
+import { getCurrentProfileState } from "@/lib/data/catalog";
 import { loginQueryError } from "@/lib/public-error";
 import {
   isStallCheckoutPath,
@@ -42,10 +42,12 @@ export default async function LoginPage({
   const resetting = reset === "1";
   const authed = jar.getAll().some((cookie) => cookieLooksLikeSupabaseAuth(cookie.name));
   if (authed && !resetting) {
-    const [profile, session] = await Promise.all([
-      getCurrentProfile(),
+    const [profileState, session] = await Promise.all([
+      getCurrentProfileState(),
       createAuthedServerClient(),
     ]);
+    if (profileState.error) redirect("/account/retry");
+    const profile = profileState.profile;
     if (profile) {
       const skip =
         onboardingExemptPath(next.split(/[?#]/, 1)[0]) ||

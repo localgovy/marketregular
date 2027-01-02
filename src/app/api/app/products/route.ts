@@ -1,5 +1,6 @@
 import { appJson, appOptions } from "@/lib/app-cors";
 import { searchAppProducts } from "@/lib/app-catalog";
+import { takeBrowseSlot } from "@/lib/mail-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  if (!(await takeBrowseSlot())) return appJson({ error: "Too many requests. Try again later." }, 429);
   try {
     const result = await searchAppProducts({
       q: url.searchParams.get("q") ?? "",

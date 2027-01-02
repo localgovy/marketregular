@@ -7,7 +7,7 @@ import { invalidateImportedVendor } from "@/lib/imports/server/invalidate";
 import { compareOwnedPrices } from "@/lib/imports/server/preview";
 import { commitProofAccepts, signImportProof } from "@/lib/imports/server/proof";
 import { importJson, readCommitRequest, readPriceRequest, readReceiptRequest } from "@/lib/imports/server/request";
-import { mustSetPassword } from "@/lib/password-gate";
+import { writableUserError } from "@/lib/writable-user";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 
@@ -20,7 +20,7 @@ async function actor(vendorId: string, intent: "preview" | "commit" | "receipt")
   if (!supabase || !user) return { ok: false as const, response: importJson({ error: "Sign in first." }, 401) };
   const access = importAccess({
     userId: user.id,
-    mustSetPassword: mustSetPassword(user.app_metadata),
+    mustSetPassword: writableUserError(user) === "Set a password first.",
     preview: importPreviewEnabled(vendorId),
     writes: importPriceWritesEnabled(vendorId),
     ownsVendor: true,

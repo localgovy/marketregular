@@ -50,6 +50,7 @@ export function onboardingExemptPath(path: string) {
     path === "/login" ||
     path === "/signup" ||
     path === "/account/password" ||
+    path === "/account/retry" ||
     path === "/privacy" ||
     path === "/terms" ||
     isVendorPortalPath(path) ||

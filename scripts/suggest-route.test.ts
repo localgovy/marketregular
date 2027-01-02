@@ -9,6 +9,7 @@ test("suggestion routes cache a successful read and do not cache a failure", () 
     assert.match(source, /cache-control": "no-store"/);
     assert.match(source, /status: 503/);
     assert.equal(source.includes("takeCatalogSlot"), false);
+    assert.match(source, /takeBrowseSlot/);
     assert.equal(source.includes("takeMailSlot"), false);
   }
 });

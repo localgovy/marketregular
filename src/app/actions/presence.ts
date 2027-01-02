@@ -6,6 +6,7 @@ import { allowedPostPhotos, postPhotoObjectPath } from "@/lib/post-photos";
 import { dbPublicError } from "@/lib/public-error";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { requireWritableUser } from "@/lib/writable-user";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -59,6 +60,8 @@ export async function createPost(input: {
   const { supabase, user, demo } = await requireUser();
   if (demo) return { error: "Reviews aren't available right now. Try again later." };
   if (!supabase || !user) return { error: "Sign in to review." };
+  const writable = await requireWritableUser();
+  if (writable.error) return { error: writable.error };
   if (!(await isHumanRequest())) return { error: "Could not post that review." };
 
   const vendorSlug = await rosterVendorSlug(note.marketId, note.vendorSlug);
@@ -168,8 +171,10 @@ export async function composeFloorNote(input: {
 export async function deleteOwnPost(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   if (!id || !UUID.test(id)) return { error: "Missing post." };
-  const { supabase, user, demo } = await requireUser();
-  if (demo || !supabase || !user) return { error: "Sign in first." };
+  const writable = await requireWritableUser();
+  if (writable.error || !writable.supabase || !writable.user) return { error: writable.error ?? "Sign in first." };
+  const supabase = writable.supabase;
+  const user = writable.user;
   const { data: existing, error: readError } = await supabase
     .from("posts")
     .select("id, photos, body, market_id")
@@ -255,8 +260,9 @@ async function refreshFlagged(
 
 export async function flagItem(table: "posts" | "reviews", id: string) {
   if (!isFlagTable(table) || !UUID.test(id)) return { error: "Admins only." };
-  const { supabase, user, demo } = await requireUser();
-  if (demo || !supabase || !user) return { error: "Admins only." };
+  const writable = await requireWritableUser();
+  if (writable.error || !writable.supabase || !writable.user) return { error: "Admins only." };
+  const supabase = writable.supabase;
   const { data: isAdmin } = await supabase.rpc("is_admin");
   if (isAdmin !== true) return { error: "Admins only." };
   const service = createServiceClient();
@@ -269,8 +275,9 @@ export async function flagItem(table: "posts" | "reviews", id: string) {
 
 export async function unflagItem(table: "posts" | "reviews", id: string) {
   if (!isFlagTable(table) || !UUID.test(id)) return { error: "Admins only." };
-  const { supabase, user, demo } = await requireUser();
-  if (demo || !supabase || !user) return { error: "Admins only." };
+  const writable = await requireWritableUser();
+  if (writable.error || !writable.supabase || !writable.user) return { error: "Admins only." };
+  const supabase = writable.supabase;
   const { data: isAdmin } = await supabase.rpc("is_admin");
   if (isAdmin !== true) return { error: "Admins only." };
   const service = createServiceClient();

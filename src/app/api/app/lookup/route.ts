@@ -1,5 +1,6 @@
 import { appJson, appOptions } from "@/lib/app-cors";
 import { lookupAppSaves } from "@/lib/app-catalog";
+import { takeBrowseSlot } from "@/lib/mail-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,7 @@ export function OPTIONS() {
 }
 
 export async function POST(request: Request) {
+  if (!(await takeBrowseSlot())) return appJson({ error: "Too many requests. Try again later." }, 429);
   let body: { markets?: unknown; vendors?: unknown };
   try {
     body = (await request.json()) as { markets?: unknown; vendors?: unknown };

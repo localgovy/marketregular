@@ -8,6 +8,7 @@ import { orderCookieName, orderLinkKey, signOrderLink } from "@/lib/order-link";
 import { stripeCheckoutRedirect } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createAuthedServerClient } from "@/lib/supabase/server";
+import { requireWritableUser, writableUserError } from "@/lib/writable-user";
 import { cancelPurchaseOrder, reportOrderNoShow } from "@/lib/vendor-orders";
 import { payWebCharge, quoteWebCart, startWebCart } from "@/lib/web-cart";
 import { isUuid } from "@/lib/vendor-portal";
@@ -47,6 +48,12 @@ export async function placeOrderAction(payload: unknown) {
   const quoted = await quoteWebCart(payload);
   if (quoted.error) return { error: quoted.error, purchaseId: null, conflicts: quoted.conflicts, url: null };
   const { user } = await createAuthedServerClient();
+  if (user) {
+    const owed = writableUserError(user);
+    if (owed && owed !== "Sign in first.") {
+      return { error: owed, purchaseId: null, conflicts: [], url: null };
+    }
+  }
   const started = await startWebCart({ payload, buyerId: user?.id ?? null, quoted });
   if (started.purchaseId) {
     const { data } = await db.from("purchases").select("link_version").eq("id", started.purchaseId).maybeSingle();
@@ -77,6 +84,11 @@ export async function placeOrderAction(payload: unknown) {
 }
 
 export async function payOrderAction(purchaseId: string, chargeId: string) {
+  const { user } = await createAuthedServerClient();
+  if (user) {
+    const owed = writableUserError(user);
+    if (owed && owed !== "Sign in first.") return { status: "error" as const, url: null, error: owed, conflicts: [] };
+  }
   const access = await canOpenPurchase(purchaseId);
   if (!access) return { status: "error" as const, url: null, error: "That order is missing.", conflicts: [] };
   const paid = await payWebCharge({ purchaseId, chargeId, buyerId: null, access });
@@ -88,18 +100,29 @@ export async function payOrderAction(purchaseId: string, chargeId: string) {
 }
 
 export async function cancelOrderAction(purchaseId: string, chargeId: string) {
+  const { user } = await createAuthedServerClient();
+  if (user) {
+    const owed = writableUserError(user);
+    if (owed && owed !== "Sign in first.") return { error: owed };
+  }
   if (!(await canOpenPurchase(purchaseId))) return { error: "That order is missing." };
   return cancelPurchaseOrder({ purchaseId, chargeId });
 }
 
 export async function reportNoShowAction(purchaseId: string, chargeId: string) {
+  const { user } = await createAuthedServerClient();
+  if (user) {
+    const owed = writableUserError(user);
+    if (owed && owed !== "Sign in first.") return { error: owed };
+  }
   if (!(await canOpenPurchase(purchaseId))) return { error: "That order is missing." };
   return reportOrderNoShow({ purchaseId, chargeId });
 }
 
 export async function saveOrderToAccountAction(purchaseId: string) {
-  const { user } = await createAuthedServerClient();
-  if (!user || !isUuid(purchaseId)) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.user || !isUuid(purchaseId)) return { error: gate.error ?? "Sign in first." };
+  const user = gate.user;
   if (!(await canOpenPurchase(purchaseId))) return { error: "That order is missing." };
   const db = createServiceClient();
   if (!db) return { error: "Could not save that order." };

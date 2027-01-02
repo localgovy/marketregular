@@ -9,7 +9,7 @@ import {
   takeMailSlot,
   takeSiteMailSlot,
 } from "@/lib/mail-limit";
-import { markChosenVendorPassword } from "@/lib/issue-vendor-password";
+import { markChosenPasswordUnlessOwed } from "@/lib/issue-vendor-password";
 import { mustSetPassword } from "@/lib/password-gate";
 import {
   PORTAL_ORG_COOKIE,
@@ -226,7 +226,7 @@ async function markPortalPassword(user: User) {
     return;
   }
   if (data?.chosen === true) return;
-  const marked = await markChosenVendorPassword(admin, user);
+  const marked = await markChosenPasswordUnlessOwed(admin, user);
   if (marked.error) console.error("auth.portalPassword", marked.error);
 }
 

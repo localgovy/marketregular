@@ -13,6 +13,7 @@ import {
   portalRequestId,
 } from "@/lib/portal-application";
 import { createAuthedServerClient } from "@/lib/supabase/server";
+import { requireWritableUser } from "@/lib/writable-user";
 import { cookies } from "next/headers";
 
 export type { PortalApplicationResult };
@@ -36,10 +37,11 @@ export async function submitPortalApplication(formData: FormData): Promise<Porta
   const kind = portalKind(formData.get("kind"));
   if (!kind) return { error: "That portal is missing." };
 
-  const { supabase, user } = await createAuthedServerClient();
-  if (!supabase || !user) {
-    return { error: "Sign in first so we can assign the listing to this account." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) {
+    return { error: gate.error === "Set a password first." ? gate.error : "Sign in first so we can assign the listing to this account." };
   }
+  const supabase = gate.supabase;
 
   return filePortalApplication({
     supabase,

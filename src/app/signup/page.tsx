@@ -1,7 +1,7 @@
 import { BackButton } from "@/components/back-button";
 import { SignupForm } from "@/components/signup-form";
 import { safePath } from "@/lib/auth-redirect";
-import { getCurrentProfile } from "@/lib/data/catalog";
+import { getCurrentProfileState } from "@/lib/data/catalog";
 import {
   onboardingExemptPath,
   onboardingHref,
@@ -25,12 +25,14 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ next?: string }>;
 }) {
-  const [{ next: raw }, profile, session] = await Promise.all([
+  const [{ next: raw }, profileState, session] = await Promise.all([
     searchParams,
-    getCurrentProfile(),
+    getCurrentProfileState(),
     createAuthedServerClient(),
   ]);
   const next = safePath(raw);
+  if (profileState.error) redirect("/account/retry");
+  const profile = profileState.profile;
   if (profile) {
     const skip =
       onboardingExemptPath(next.split(/[?#]/, 1)[0]) ||

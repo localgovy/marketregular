@@ -670,46 +670,49 @@ export async function getDirectoryCensus(): Promise<DirectoryCensus> {
   return loadCachedDirectoryCensus();
 }
 
-export async function getCurrentProfile(): Promise<Profile | null> {
+export async function getCurrentProfileState(): Promise<{
+  profile: Profile | null;
+  error: boolean;
+}> {
   const supabase = await db();
-  if (!supabase) return null;
+  if (!supabase) return { profile: null, error: false };
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return null;
+  if (!user) return { profile: null, error: false };
   const { profile, error } = await loadMyProfile(supabase);
+  if (error) return { profile: null, error: true };
   if (profile) {
     return {
-      id: profile.id,
-      display_name: profile.display_name,
-      avatar_url: profile.avatar_url,
-      role: profile.role,
-      username: profile.username,
-      favorite_market_slugs: profile.favorite_market_slugs ?? [],
-      onboarded_at: profile.onboarded_at,
+      profile: {
+        id: profile.id,
+        display_name: profile.display_name,
+        avatar_url: profile.avatar_url,
+        role: profile.role,
+        username: profile.username,
+        favorite_market_slugs: profile.favorite_market_slugs ?? [],
+        onboarded_at: profile.onboarded_at,
+      },
+      error: false,
     };
   }
-  // RPC failed: do not pretend this account still needs onboarding.
-  if (error) {
-    return {
+  return {
+    profile: {
       id: user.id,
       display_name: user.email?.split("@")[0] ?? "You",
       avatar_url: null,
       role: "user",
       username: null,
       favorite_market_slugs: [],
-      onboarded_at: user.created_at ?? new Date().toISOString(),
-    };
-  }
-  return {
-    id: user.id,
-    display_name: user.email?.split("@")[0] ?? "You",
-    avatar_url: null,
-    role: "user",
-    username: null,
-    favorite_market_slugs: [],
-    onboarded_at: null,
+      onboarded_at: null,
+    },
+    error: false,
   };
+}
+
+export async function getCurrentProfile(): Promise<Profile | null> {
+  const { profile } = await getCurrentProfileState();
+  return profile;
 }
 
 const loadVendorRows = cache(async function loadVendorRows() {

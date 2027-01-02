@@ -61,6 +61,7 @@ If a check was skipped or could not run, say so.
 - If the MCP is unavailable or applying fails: stop, do not push, and report the exact error and which migrations are and are not applied.
 - A migration must not restore a `draft` or removed listing, and must not put `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by` on public lists or search payloads.
 - Directory lists and search payloads must not include `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by`. A listing page may show phone and email only through `getListingContact`.
+- Authenticated writes call `requireWritableUser`. An owed one-time password is not enough.
 - Do not delete, unpublish, re-link, or re-seed listings unless the task says so. Do not bulk-edit directory data in a code task.
 - Schedules and "today" use `America/Toronto`.
 

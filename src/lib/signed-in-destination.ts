@@ -13,6 +13,7 @@ export async function signedInDestination(supabase: SupabaseClient, user: User, 
   if (onboardingExemptPath(next.split(/[?#]/, 1)[0])) return next;
 
   const { profile, error } = await loadMyProfile(supabase);
-  if (!error && !(await skipsShopperOnboarding(supabase, profile))) return onboardingHref(next);
+  if (error) return "/account/retry";
+  if (!(await skipsShopperOnboarding(supabase, profile))) return onboardingHref(next);
   return next;
 }
