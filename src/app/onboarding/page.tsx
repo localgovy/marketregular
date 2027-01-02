@@ -1,6 +1,6 @@
 import { OnboardingSteps } from "@/components/onboarding-steps";
 import { loadAccount } from "@/lib/data/account";
-import { getCurrentProfile, listMarkets, listSchedules } from "@/lib/data/catalog";
+import { getCurrentProfileState, listMarkets, listSchedules } from "@/lib/data/catalog";
 import { needsOnboarding, onboardingHref } from "@/lib/onboarding";
 import { createAuthedServerClient } from "@/lib/supabase/server";
 import { safePath } from "@/lib/auth-redirect";
@@ -23,12 +23,14 @@ export default async function OnboardingPage({
 }: {
   searchParams: Promise<{ next?: string }>;
 }) {
-  const [{ next: raw }, profile, session] = await Promise.all([
+  const [{ next: raw }, profileState, session] = await Promise.all([
     searchParams,
-    getCurrentProfile(),
+    getCurrentProfileState(),
     createAuthedServerClient(),
   ]);
   const next = safePath(raw);
+  if (profileState.error) redirect("/account/retry");
+  const profile = profileState.profile;
   if (!profile) redirect(`/login?next=${encodeURIComponent(onboardingHref(next))}`);
   if (!needsOnboarding(profile)) redirect(next === "/onboarding" ? "/account" : next);
   if (session.supabase) {

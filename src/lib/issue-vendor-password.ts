@@ -12,6 +12,7 @@ import {
   withMustSetPassword,
   type StoredSecret,
 } from "@/lib/vendor-password";
+import { mustSetPassword } from "@/lib/password-gate";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 
 function metadata(user: User) {
@@ -134,6 +135,12 @@ export async function syncChosenVendorPassword(admin: SupabaseClient, user: User
   if (!data) return { error: null, stored: true, wrote: false };
   const saved = await saveChosenVendorPassword(admin, user, password);
   return { ...saved, wrote: !saved.error };
+}
+
+/** Portal signup must not clear an owed one-time password. */
+export async function markChosenPasswordUnlessOwed(admin: SupabaseClient, user: User) {
+  if (mustSetPassword(user.app_metadata)) return { error: null };
+  return markChosenVendorPassword(admin, user);
 }
 
 /** Remember that this person chose their own password, so a later claim does not replace it. */

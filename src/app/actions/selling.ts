@@ -1,7 +1,7 @@
 "use server";
 
 import { requireAdmin } from "@/lib/admin";
-import { mustSetPassword } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import { chosenMarket, parseCheckoutDetails, saleReady, VENDOR_SALES_OPEN } from "@/lib/selling";
 import {
   cancelShopperOrder,
@@ -31,11 +31,11 @@ import { sendSellingReadyMail } from "@/lib/vendor-portal-mail";
 import { redirect } from "next/navigation";
 
 async function ownedListing(vendorId: string) {
-  const { supabase, user } = await createAuthedServerClient();
-  if (!supabase || !user) return { error: "Sign in first." as const, user: null, listing: null };
-  if (mustSetPassword(user.app_metadata)) {
-    return { error: "Set a password first." as const, user: null, listing: null };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) {
+    return { error: (gate.error ?? "Sign in first.") as "Sign in first." | "Set a password first.", user: null, listing: null };
   }
+  const { supabase, user } = gate;
   if (!isUuid(vendorId)) return { error: "That vendor is missing." as const, user: null, listing: null };
   const { data, error } = await supabase.rpc("owns_vendor", { p_id: vendorId });
   if (error || data !== true) {
@@ -277,8 +277,9 @@ export async function saveStallPickupStart(formData: FormData) {
 }
 
 export async function cancelBuyerOrder(formData: FormData) {
-  const { user } = await createAuthedServerClient();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const user = gate.user;
   const orderId = String(formData.get("order_id") ?? "");
   if (!isUuid(orderId)) return { error: "That order is missing." };
   const saved = await cancelShopperOrder(orderId, user.id);
@@ -287,8 +288,9 @@ export async function cancelBuyerOrder(formData: FormData) {
 }
 
 export async function reportBuyerNoShow(formData: FormData) {
-  const { user } = await createAuthedServerClient();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const user = gate.user;
   const orderId = String(formData.get("order_id") ?? "");
   if (!isUuid(orderId)) return { error: "That order is missing." };
   const saved = await reportVendorNoShow(orderId, user.id);
@@ -309,8 +311,9 @@ export async function settleStallFeeReturn(vendorId: string, sessionId: string) 
 
 export async function placeStallOrder(formData: FormData): Promise<{ error: string | null }> {
   if (!VENDOR_SALES_OPEN) return { error: SALES_CLOSED };
-  const { user } = await createAuthedServerClient();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const user = gate.user;
   const slug = String(formData.get("vendor_slug") ?? "");
   const itemId = String(formData.get("item_id") ?? "");
   if (!isUuid(itemId) || !/^[a-z0-9-]+$/.test(slug)) return { error: "That item is missing." };

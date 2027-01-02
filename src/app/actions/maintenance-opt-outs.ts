@@ -3,10 +3,9 @@
 import { parseMarketPortal } from "@/lib/market-portal";
 import { optOutsForUpkeep, readUpkeep, type MaintenanceKind } from "@/lib/maintenance-sections";
 import { takeOwnerSaveSlot } from "@/lib/mail-limit";
-import { mustSetPassword } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import { dbPublicError } from "@/lib/public-error";
 import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
-import { createAuthedServerClient } from "@/lib/supabase/server";
 import { isUuid, parseVendorPortal, type PortalResult } from "@/lib/vendor-portal";
 
 export async function saveOwnedMaintenanceOptOuts(formData: FormData): Promise<PortalResult> {
@@ -16,9 +15,10 @@ export async function saveOwnedMaintenanceOptOuts(formData: FormData): Promise<P
   const kind: MaintenanceKind = kindRaw;
   if (!isUuid(id)) return { error: kind === "vendor" ? "That vendor is missing." : "That market is missing." };
 
-  const { supabase, user } = await createAuthedServerClient();
-  if (!supabase || !user) return { error: "Sign in first." };
-  if (mustSetPassword(user.app_metadata)) return { error: "Set a password first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const supabase = gate.supabase;
+  const user = gate.user;
   if (!(await takeOwnerSaveSlot(user.id))) return { error: "Wait a bit, then try again." };
 
   const upkeep = readUpkeep(formData.get("upkeep"));

@@ -98,7 +98,11 @@ export async function updateSession(request: NextRequest) {
 
   if (user && !onboardingExemptPath(path)) {
     const { profile, error } = await loadMyProfile(supabase);
-    if (!error && needsOnboarding(profile) && !(await skipsShopperOnboarding(supabase, profile))) {
+    if (error) {
+      const dest = new URL("/account/retry", request.nextUrl.origin);
+      return copyCookies(supabaseResponse, NextResponse.redirect(dest));
+    }
+    if (needsOnboarding(profile) && !(await skipsShopperOnboarding(supabase, profile))) {
       const dest = new URL(onboardingHref(`${path}${request.nextUrl.search}`), request.nextUrl.origin);
       return copyCookies(supabaseResponse, NextResponse.redirect(dest));
     }

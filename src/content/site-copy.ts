@@ -412,6 +412,14 @@ export const siteCopy = {
     noMarkets: "No markets on the list.",
   },
 
+  "/account/retry": {
+    title: "Try again",
+    description: "Your account could not be loaded.",
+    h1: "Could not load your account",
+    lede: "Try that page again. Your saved markets are still here.",
+    tryAgain: "Try again",
+  },
+
   "/account/password": {
     title: "New password",
     description: "Set a new password for your account.",

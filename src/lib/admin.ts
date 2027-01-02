@@ -17,7 +17,9 @@ export async function fetchAllRows<T>(
     if (chunk.length < page) return rows;
   }
 }
+import { passwordChangeHref } from "@/lib/auth-redirect";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { requireWritableUser } from "@/lib/writable-user";
 import { redirect } from "next/navigation";
 
 export async function requireAdmin() {
@@ -25,10 +27,10 @@ export async function requireAdmin() {
   if (!session) {
     return { supabase: null, user: null, error: "supabase" as const };
   }
-  const {
-    data: { user },
-  } = await session.auth.getUser();
-  if (!user) redirect("/");
+  const gate = await requireWritableUser();
+  if (!gate.user) redirect("/");
+  if (gate.error) redirect(passwordChangeHref("/admin"));
+  const user = gate.user;
 
   const { data: isAdmin, error } = await session.rpc("is_admin");
   if (error || isAdmin !== true) redirect("/");

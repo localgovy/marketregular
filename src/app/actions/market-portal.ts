@@ -15,7 +15,7 @@ import {
   type MarketPortalListing,
   type PortalVendorHit,
 } from "@/lib/market-portal";
-import { mustSetPassword } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import {
   imageKind,
   isUuid,
@@ -65,11 +65,11 @@ function revalidateListing(listing: MarketPortalListing, extra: string[] = []) {
 }
 
 async function requireOwned(id: string) {
-  const { supabase, user } = await session();
-  if (!supabase || !user) return { error: "Sign in first." as const, supabase: null, user: null };
-  if (mustSetPassword(user.app_metadata)) {
-    return { error: "Set a password first." as const, supabase: null, user: null };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) {
+    return { error: (gate.error ?? "Sign in first.") as "Sign in first." | "Set a password first.", supabase: null, user: null };
   }
+  const { supabase, user } = gate;
   if (!(await takeOwnerSaveSlot(user.id))) {
     return { error: "Wait a bit, then try again." as const, supabase: null, user: null };
   }
@@ -486,9 +486,9 @@ async function stallStillOnRoster(
 export async function searchPortalVendors(
   query: string,
 ): Promise<{ error: string | null; vendors: PortalVendorHit[] }> {
-  const { supabase, user } = await session();
-  if (!supabase || !user) return { error: "Sign in first.", vendors: [] };
-  if (mustSetPassword(user.app_metadata)) return { error: "Set a password first.", vendors: [] };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first.", vendors: [] };
+  const supabase = gate.supabase;
   const { data: owns, error: ownsError } = await supabase.rpc("has_owned_market");
   if (ownsError || owns !== true) return { error: "That market is not yours.", vendors: [] };
 

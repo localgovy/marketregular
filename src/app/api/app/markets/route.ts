@@ -1,5 +1,6 @@
 import { appJson, appOptions } from "@/lib/app-cors";
 import { listAppMarkets } from "@/lib/app-catalog";
+import { takeBrowseSlot } from "@/lib/mail-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
   const weekday = numberOrNull(url.searchParams.get("weekday"));
   const lat = numberOrNull(url.searchParams.get("lat"));
   const lng = numberOrNull(url.searchParams.get("lng"));
+  if (!(await takeBrowseSlot())) return appJson({ error: "Too many requests. Try again later." }, 429);
   try {
     const markets = await listAppMarkets({
       q: url.searchParams.get("q") ?? "",

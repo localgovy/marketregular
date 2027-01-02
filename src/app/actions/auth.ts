@@ -25,7 +25,7 @@ import {
 } from "@/lib/public-error";
 import { filePortalApplication, finishPortalAuth } from "@/lib/file-portal-application";
 import {
-  markChosenVendorPassword,
+  markChosenPasswordUnlessOwed,
   saveChosenVendorPassword,
   syncChosenVendorPassword,
 } from "@/lib/issue-vendor-password";
@@ -44,6 +44,7 @@ import {
   readPortalSignupIntent,
 } from "@/lib/portal-application";
 import { canChangePassword, hasPasswordIdentity, mustSetPassword, recentlySignedIn, recoveryMatchesUser } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import { signedInDestination } from "@/lib/signed-in-destination";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
@@ -131,7 +132,7 @@ async function rememberPortalIntent(
 ) {
   const admin = createServiceClient();
   if (!admin) return;
-  const marked = await markChosenVendorPassword(admin, user);
+  const marked = await markChosenPasswordUnlessOwed(admin, user);
   if (marked.error) console.error("auth.portalPassword", marked.error);
   const { data: fresh } = await admin.auth.admin.getUserById(user.id);
   const base = (fresh.user?.app_metadata ?? user.app_metadata ?? {}) as Record<string, unknown>;
@@ -205,7 +206,7 @@ async function finishPortalSession(
 ) {
   const admin = createServiceClient();
   if (admin) {
-    const marked = await markChosenVendorPassword(admin, user);
+    const marked = await markChosenPasswordUnlessOwed(admin, user);
     if (marked.error) console.error("auth.portalPassword", marked.error);
   }
   const filed = await filePortalApplication({
@@ -218,6 +219,7 @@ async function finishPortalSession(
   await clearAuthNext();
   jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
   revalidateSignedInPages();
+  if (mustSetPassword(user.app_metadata)) redirect(passwordChangeHref(next));
   if (filed.error) redirect(portalSignupDestination({ kind, requestId }, true));
   redirect(next);
 }
@@ -400,7 +402,7 @@ export async function verifyEmailOtp(formData: FormData) {
   if (intent && data.user) {
     const admin = createServiceClient();
     if (admin) {
-      const marked = await markChosenVendorPassword(admin, data.user);
+      const marked = await markChosenPasswordUnlessOwed(admin, data.user);
       if (marked.error) console.error("auth.portalPassword", marked.error);
     }
   }
@@ -500,12 +502,10 @@ export async function signOut(destination?: "password" | "delete" | "reset") {
 }
 
 export async function updateProfile(formData: FormData) {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { error: "Supabase is not configured yet." };
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const supabase = gate.supabase;
+  const user = gate.user;
   const display_name = String(formData.get("display_name") ?? "").trim();
   if (display_name.length < 2) return { error: "Add the name that sits on posts." };
   if (display_name.length > 60) return { error: "Keep that name under 60 characters." };
@@ -521,15 +521,16 @@ export async function updateProfile(formData: FormData) {
 }
 
 export async function deleteAccount(formData: FormData) {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { error: "Supabase is not configured yet." };
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const supabase = gate.supabase;
+  const user = gate.user;
   const confirm = String(formData.get("confirm") ?? "").trim().toLowerCase();
   if (confirm !== "delete") return { error: "Type delete to confirm." };
   const current = String(formData.get("current_password") ?? "");
+  if (hasPasswordIdentity(user) && !(await takeSignInSlot(user.email ?? ""))) {
+    return { error: "Wait a bit, then try again." };
+  }
   const steppedUp = hasPasswordIdentity(user)
     ? await confirmCurrentPassword(user, current)
     : recentlySignedIn(user);

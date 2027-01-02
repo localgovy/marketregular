@@ -18,7 +18,9 @@ export type MailKind =
   | "checkout"
   | "checkout_ip"
   | "offers"
-  | "market_products";
+  | "market_products"
+  | "browse"
+  | "audience";
 
 export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   claim: { hour: 3, day: 10 },
@@ -47,7 +49,13 @@ export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   offers: { hour: 600, day: 4000 },
   /** Market product pages from one address. */
   market_products: { hour: 240, day: 1500 },
+  /** Header typeahead and app browse. Sized above a person typing. */
+  browse: { hour: 2000, day: 10000 },
+  /** Listing page beacons from one address. */
+  audience: { hour: 240, day: 1500 },
 };
+
+export const BROWSE_MINUTE_LIMIT = 120;
 
 export function hashMailKey(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -109,6 +117,30 @@ export async function releaseMailSlot(
     p_keys: keys,
   });
   if (error) console.error("mail.release", error.message);
+}
+
+/** Count one suggest or app browse read. Closed when the burst slot cannot be taken. */
+export async function takeBrowseSlot() {
+  const service = createServiceClient();
+  if (!service) return false;
+  const ip = await clientIp();
+  const { data, error } = await service.rpc("take_burst_slot", {
+    p_kind: "browse",
+    p_keys: [hashMailKey(`browse:${ip}`)],
+    p_minute_limit: BROWSE_MINUTE_LIMIT,
+    p_hour_limit: MAIL_LIMITS.browse.hour,
+    p_day_limit: MAIL_LIMITS.browse.day,
+  });
+  if (error) return false;
+  return data === true;
+}
+
+/** Count one listing audience beacon. Closed when the slot cannot be taken. */
+export async function takeAudienceSlot() {
+  const service = createServiceClient();
+  if (!service) return false;
+  const ip = await clientIp();
+  return takeMailSlot(service, "audience", [hashMailKey(`audience:${ip}`)]);
 }
 
 /** Count one directory or product page for this IP. Closed when the slot cannot be taken. */

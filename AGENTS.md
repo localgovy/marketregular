@@ -57,6 +57,7 @@ If a check was skipped or could not run, say so.
 - Schema changes are files in `supabase/migrations/`, named `YYYYMMDDHHMMSS_short_name.sql`. Do not apply them to production unless asked. Report the path.
 - Do not run `npx supabase db push` against the hosted project unless asked.
 - Directory lists and search payloads must not include `phone`, `email`, `claim_note`, `claim_source`, or `claimed_by`. A listing page may show phone and email only through `getListingContact`.
+- Authenticated writes call `requireWritableUser`. An owed one-time password is not enough.
 - Do not delete, unpublish, re-link, or re-seed listings unless the task says so. Do not bulk-edit directory data in a code task.
 - Schedules and "today" use `America/Toronto`.
 

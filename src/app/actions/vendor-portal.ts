@@ -30,7 +30,7 @@ import {
   type PortalResult,
 } from "@/lib/vendor-portal";
 import { projectOwnedMenuItem } from "@/lib/vendor-portal-revisions";
-import { mustSetPassword } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import { recordTermsAcceptance, vendorTermsCurrent } from "@/lib/record-terms-acceptance";
 import { saleReady, VENDOR_SALES_OPEN } from "@/lib/selling";
 const LOGO_BYTES = 5 * 1024 * 1024;
@@ -179,11 +179,11 @@ function revalidateListing(listing: PortalListing, extra: string[] = []) {
 }
 
 async function requireOwned(id: string) {
-  const { supabase, user } = await session();
-  if (!supabase || !user) return { error: "Sign in first." as const, supabase: null, user: null };
-  if (mustSetPassword(user.app_metadata)) {
-    return { error: "Set a password first." as const, supabase: null, user: null };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) {
+    return { error: (gate.error ?? "Sign in first.") as "Sign in first." | "Set a password first.", supabase: null, user: null };
   }
+  const { supabase, user } = gate;
   if (!(await takeOwnerSaveSlot(user.id))) {
     return { error: "Wait a bit, then try again." as const, supabase: null, user: null };
   }
@@ -250,8 +250,9 @@ export async function saveOwnedVendor(formData: FormData): Promise<PortalResult>
 }
 
 export async function acceptCurrentTerms(): Promise<PortalResult> {
-  const { user } = await session();
-  if (!user) return { error: "Sign in first." };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.user) return { error: gate.error ?? "Sign in first." };
+  const user = gate.user;
   const saved = await recordTermsAcceptance(user.id);
   if (saved.error) return { error: saved.error };
   revalidatePath("/vendor", "layout");
@@ -552,9 +553,9 @@ export async function clearOwnedLogo(formData: FormData): Promise<PortalResult> 
 export async function searchPortalMarkets(
   query: string,
 ): Promise<{ error: string | null; markets: PortalMarketHit[] }> {
-  const { supabase, user } = await session();
-  if (!supabase || !user) return { error: "Sign in first.", markets: [] };
-  if (mustSetPassword(user.app_metadata)) return { error: "Set a password first.", markets: [] };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first.", markets: [] };
+  const supabase = gate.supabase;
   const { data: owns, error: ownsError } = await supabase.rpc("has_owned_vendor");
   if (ownsError || owns !== true) return { error: "That vendor is not yours.", markets: [] };
 

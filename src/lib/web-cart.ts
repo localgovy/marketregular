@@ -2,6 +2,7 @@ import "server-only";
 
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { cartRequestHash, readCartCheckout, type CartCheckoutRequest } from "@/lib/cart-request";
+import { reuseWebCartPurchase } from "@/lib/cart-retry";
 import { checkoutAllowsVendor, loadCheckoutSettings } from "@/lib/checkout-mode";
 import { chunkIds } from "@/lib/data/id-chunks";
 import { resolveOffers, type ResolvedOffer } from "@/lib/offers";
@@ -244,16 +245,24 @@ export async function startWebCart(input: {
   if (!db) return { error: "Payments are not available yet.", conflicts: [], purchaseId: null };
   const existing = await db
     .from("purchases")
-    .select("id, request_hash, buyer_id")
+    .select("id, buyer_id, guest_email")
     .eq("attempt_id", parsed.attemptId)
     .maybeSingle();
   if (existing.error) return { error: UNAVAILABLE, conflicts: [], purchaseId: null };
   if (existing.data?.id) {
-    const sameBuyer = (existing.data.buyer_id ?? null) === (input.buyerId ?? null);
-    if (!sameBuyer) {
-      return { error: "This checkout changed. Refresh and try again.", conflicts: [], purchaseId: null };
+    const reused = reuseWebCartPurchase({
+      existing: {
+        id: existing.data.id as string,
+        buyer_id: typeof existing.data.buyer_id === "string" ? existing.data.buyer_id : null,
+        guest_email: typeof existing.data.guest_email === "string" ? existing.data.guest_email : null,
+      },
+      buyerId: input.buyerId,
+      guestEmail: parsed.email,
+    });
+    if ("error" in reused) {
+      return { error: reused.error, conflicts: [], purchaseId: null };
     }
-    return { error: null, conflicts: [], purchaseId: existing.data.id as string };
+    return { error: null, conflicts: [], purchaseId: reused.purchaseId };
   }
   const quoted = input.quoted ?? await quoteWebCart(input.payload);
   if (quoted.error || !quoted.request) {

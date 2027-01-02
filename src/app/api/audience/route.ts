@@ -10,6 +10,7 @@ import {
   LISTING_AUDIENCE_COOKIE,
   parseAudienceRequest,
 } from "@/lib/listing-audience";
+import { takeAudienceSlot } from "@/lib/mail-limit";
 import { createServiceClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +81,7 @@ export async function POST(request: NextRequest) {
   const ack = (failed = false) => noContent(fresh ? visitorId : undefined, failed);
 
   if (audienceWritesPaused()) return ack(true);
+  if (!(await takeAudienceSlot())) return ack(true);
 
   try {
     const supabase = createServiceClient();

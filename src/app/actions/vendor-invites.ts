@@ -6,8 +6,7 @@ import { dbPublicError } from "@/lib/public-error";
 import { hashMailKey, releaseMailSlot, takeMailSlot, takeOwnerSaveSlot } from "@/lib/mail-limit";
 import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { createAuthedServerClient } from "@/lib/supabase/server";
-import { mustSetPassword } from "@/lib/password-gate";
+import { requireWritableUser } from "@/lib/writable-user";
 import { sendVendorInviteMail } from "@/lib/vendor-invite-mail";
 import { isUuid, type PortalResult } from "@/lib/vendor-portal";
 import {
@@ -38,18 +37,12 @@ function portalError(error: { message?: string; code?: string } | null, fallback
   return { error: dbPublicError(error, fallback) };
 }
 
-async function session() {
-  const { supabase, user } = await createAuthedServerClient();
-  if (!supabase || !user) return { supabase: null, user: null };
-  return { supabase, user };
-}
-
 async function ownedMarket(id: string, save: boolean) {
-  const { supabase, user } = await session();
-  if (!supabase || !user) return { error: "Sign in first." as const, supabase: null, user: null };
-  if (mustSetPassword(user.app_metadata)) {
-    return { error: "Set a password first." as const, supabase: null, user: null };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) {
+    return { error: (gate.error ?? "Sign in first.") as "Sign in first." | "Set a password first.", supabase: null, user: null };
   }
+  const { supabase, user } = gate;
   if (save && !(await takeOwnerSaveSlot(user.id))) {
     return { error: "Wait a bit, then try again." as const, supabase: null, user: null };
   }
@@ -60,11 +53,11 @@ async function ownedMarket(id: string, save: boolean) {
 }
 
 async function ownedVendor(id: string, save: boolean) {
-  const { supabase, user } = await session();
-  if (!supabase || !user) return { error: "Sign in first." as const, supabase: null, user: null };
-  if (mustSetPassword(user.app_metadata)) {
-    return { error: "Set a password first." as const, supabase: null, user: null };
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.supabase || !gate.user) {
+    return { error: (gate.error ?? "Sign in first.") as "Sign in first." | "Set a password first.", supabase: null, user: null };
   }
+  const { supabase, user } = gate;
   if (save && !(await takeOwnerSaveSlot(user.id))) {
     return { error: "Wait a bit, then try again." as const, supabase: null, user: null };
   }
