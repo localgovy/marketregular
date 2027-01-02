@@ -11,12 +11,11 @@ Phone default: `/deploy-failure` uses the latest failed Vercel build for team `l
 Max Mode is not worth it unless the log is a payments or auth failure whose cause is not in the log.
 
 1. Read the build log. Name the failing step and quote the error. Do not start a site-wide bug hunt.
-2. Fix that error at its source. Past production breaks here have been type errors and missing header-search labels.
-3. Reproduce with `npm run build`. That script runs `scripts/check-segment-config.mjs`, `scripts/check-build-snapshot.mjs`, `next build`, and `scripts/check-build-output.mjs`. If the local error is `Production build is missing listing slices.`, the Supabase env is unset. Say so. Do not change app code for that.
-4. If the log is a type error, also run `npm run typecheck`. If it is lint, run `npm run lint`. If `next-env.d.ts` is missing locally, run `npx next typegen` first.
-5. Repeat until `npm run build` passes.
-6. Do not push `main` unless asked. Do not run `vercel deploy --prod` for a commit that a `main` push already builds.
-7. Do not print secrets from the log. Name the env var only.
+2. If production is up but a signed-in action returns a generic failure, check runtime errors for `42501` and the Data API allowlist before editing UI.
+3. Fix that error at its source.
+4. Reproduce with `npm run build`. If the local error is `Production build is missing listing slices.`, the Supabase env is unset. Say so.
+5. If the log is a type error, also run `npm run typecheck`. If it is lint, run `npm run lint`.
+6. Repeat until `npm run build` passes. Do not push `main` unless asked. Do not print secrets.
 
 ## Report
 - Done: the error and the fix

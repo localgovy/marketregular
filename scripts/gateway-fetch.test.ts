@@ -60,6 +60,9 @@ test("a client error is not retried", async () => {
 });
 
 test("a stalled read is aborted and tried again", async () => {
+  // Node 22 unrefs AbortSignal.timeout, so a pending fetch alone lets the
+  // test runner exit before the retry finishes.
+  const hold = setTimeout(() => {}, 1_000);
   let calls = 0;
   const fetchImpl: typeof fetch = (_input, init) =>
     new Promise((resolve, reject) => {
@@ -75,9 +78,13 @@ test("a stalled read is aborted and tried again", async () => {
       }
       resolve(jsonResponse(200));
     });
-  const response = await fetchWithGatewayRetry(fetchImpl, noWait, 30)("https://example.test/vendors");
-  assert.equal(response.status, 200);
-  assert.equal(calls, 2);
+  try {
+    const response = await fetchWithGatewayRetry(fetchImpl, noWait, 30)("https://example.test/vendors");
+    assert.equal(response.status, 200);
+    assert.equal(calls, 2);
+  } finally {
+    clearTimeout(hold);
+  }
 });
 
 test("a caller abort is not tried again", async () => {
