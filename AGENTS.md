@@ -18,7 +18,7 @@ MarketRegular (one word) is the Greater Toronto farmers' market directory. Next.
 - Read the matching `docs/site-structure.md` section before a broad search. Code wins if they disagree.
 - Change only what the ask names. Keep existing copy unless the task is copy. List unrelated problems at the end.
 - Ask one short question only when page, breakpoint, or preview-vs-live would change the result. Otherwise state the assumption and continue.
-- Done means the named checks. "Make it perfect" is not a finish line.
+- Done means the named checks. A crash, missing config, or skipped check is not a pass. "Make it perfect" is not a finish line.
 - UI: screenshot ~390 and ~1280. A redesign or mockup goes to a local `/preview` first. `/preview` works under `next dev` only. Stop a preview server you started.
 
 ## Checks
@@ -41,6 +41,6 @@ Default model: Grok 4.7. Use xhigh with 500k context for security, payments, or 
 
 ## Report
 
-- Done: files changed, or findings if read-only
+- Done: files changed, or findings if read-only. Include the tested commit.
 - Checks: each command and pass, fail, or skipped
 - You: go-ahead, destructive-migration approval, env var name, or nothing

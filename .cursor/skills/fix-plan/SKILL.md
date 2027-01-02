@@ -10,7 +10,7 @@ Phone default: `/fix-plan` uses the last `/audit` list in this chat. If there is
 
 Max Mode is worth it for security or payments findings. Not for copy or a small UI fix.
 
-1. Drop every `suspected` item unless it is now verified.
+1. Drop every `suspected` item unless it is now verified. Give an unverified high-impact item one deciding check before proposing a change.
 2. For each chosen finding: root cause, fix, and a regression test that fails before the fix and passes after. A source-scan test is a guard, not the regression test for a gate, allowlist, or retry path.
 3. Group fixes so parallel groups do not touch the same files. Name the files. Work in a worktree if this folder already has another chat's files.
 4. Tests are `node:test` in `scripts/*.test.ts`. SQL/RLS uses `scripts/<name>-db.test.ts` with PGlite. Add each new file to the `test` script in `package.json`.

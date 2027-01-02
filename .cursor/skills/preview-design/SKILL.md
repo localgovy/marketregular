@@ -12,7 +12,7 @@ Max Mode is not worth it.
 
 1. A redesign or mockup goes on `src/app/preview/`. A named fix on a live page is previewed on that page with `next dev`. `/preview` is rewritten away in production.
 2. Follow `.cursor/rules`. Reuse `src/components` and marks in `src/components/marks.tsx`.
-3. Start `npm run dev` only if the app is not already served. Note the pid.
+3. Use this worktree’s dev server. Start `npm run dev` only if this checkout is not already served. Note the pid. Do not reuse another checkout’s server.
 4. Screenshot ~390 and ~1280. Use the changed control.
 5. Stop the server you started. Leave a server that was already running.
 6. If this was a redesign, wait for a go-ahead before changing the live page.

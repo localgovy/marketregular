@@ -17,7 +17,7 @@ Max Mode is worth it only for RLS, `search_products`, `list_products`, or paymen
 5. No secrets in the SQL.
 6. A user-session RPC needs a `reject_postgis_data_api()` allowlist patch in the same change, and the allowlist test must pass.
 7. A `take_mail_slot` replacement must keep every live mail kind.
-8. Run the migration tests, then `/ship-check`. Match hosted migrations by `name`. Do not apply twice. Ask Noah first if destructive.
+8. Run the migration tests, then `/ship-check`. Match hosted migrations by `name`. Do not apply twice. Never replay a file to find out whether it landed. Ask Noah first if destructive.
 
 ## Report
 - Done: file path, what the SQL changes, and whether it is applied
