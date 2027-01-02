@@ -14720,15 +14720,12 @@ export function toPublicMarket(m: SeedMarket): Market {
     instagram: m.instagram ?? null,
     tiktok: m.tiktok ?? null,
     facebook: m.facebook ?? null,
-    phone: m.phone,
-    email: m.email ?? null,
     logo_url: m.logo_url ?? null,
     tags: m.tags,
     status: m.status ?? "published",
     featured: m.featured,
     review_count: m.review_count ?? stats?.review_count ?? 0,
     rating_avg: m.rating_avg ?? stats?.rating_avg ?? null,
-    claimed_by: null,
   };
 }
 
@@ -14753,14 +14750,11 @@ export function toPublicVendor(v: SeedVendor): Vendor {
     instagram: v.instagram ?? null,
     tiktok: v.tiktok ?? null,
     facebook: v.facebook ?? null,
-    phone: v.phone,
-    email: v.email ?? null,
     logo_url: v.logo_url ?? null,
     tags: v.tags,
     status: "published",
     review_count: v.review_count ?? stats?.review_count ?? 0,
     rating_avg: v.rating_avg ?? stats?.rating_avg ?? null,
-    claimed_by: null,
   };
 }
 

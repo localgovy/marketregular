@@ -250,6 +250,8 @@ export async function proxy(request: NextRequest) {
     return audience?.fresh ? setAudienceCookie(session, audience.id) : session;
   }
   for (const cookie of session.headers.getSetCookie()) product.headers.append("set-cookie", cookie);
+  const cacheControl = session.headers.get("cache-control");
+  if (cacheControl) product.headers.set("cache-control", cacheControl);
   return audience?.fresh ? setAudienceCookie(product, audience.id) : product;
 }
 

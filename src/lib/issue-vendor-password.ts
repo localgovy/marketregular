@@ -139,8 +139,10 @@ export async function syncChosenVendorPassword(admin: SupabaseClient, user: User
 
 /** Portal signup must not clear an owed one-time password. */
 export async function markChosenPasswordUnlessOwed(admin: SupabaseClient, user: User) {
-  if (mustSetPassword(user.app_metadata)) return { error: null };
-  return markChosenVendorPassword(admin, user);
+  const { data: fresh, error } = await admin.auth.admin.getUserById(user.id);
+  if (error || !fresh.user) return { error: null };
+  if (mustSetPassword(fresh.user.app_metadata)) return { error: null };
+  return markChosenVendorPassword(admin, fresh.user);
 }
 
 /** Remember that this person chose their own password, so a later claim does not replace it. */
@@ -152,6 +154,7 @@ export async function markChosenVendorPassword(admin: SupabaseClient, user: User
   });
   if (storeError) return { error: "Could not save that password." as const };
   const { data: fresh } = await admin.auth.admin.getUserById(user.id);
+  if (mustSetPassword(fresh.user?.app_metadata)) return { error: null };
   const nextMeta = withMustSetPassword(metadata(fresh.user ?? user), false);
   const { error: metaError } = await admin.auth.admin.updateUserById(user.id, { app_metadata: nextMeta });
   if (metaError) return { error: "Could not finish that password." as const };

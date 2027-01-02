@@ -8,6 +8,7 @@ import {
   recentlySignedIn,
   recoveryMatchesUser,
 } from "../src/lib/password-gate.ts";
+import { signPasswordRecovery } from "../src/lib/password-recovery.ts";
 import {
   authEmailCallbackUrl,
   authEmailNextPath,
@@ -109,7 +110,7 @@ test("a recovery link can replace the password and a chosen secret is not readab
   );
   assert.equal(
     recoveryMatchesUser("11111111-1111-4111-8111-111111111111", "11111111-1111-4111-8111-111111111111"),
-    true,
+    false,
   );
   assert.equal(
     recoveryMatchesUser("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"),
@@ -163,6 +164,24 @@ test("passwordless account settings recognize the actual recent sign-in window",
   assert.equal(recentlySignedIn({ last_sign_in_at: "2026-12-04T12:30:00Z" }, now), false);
   assert.equal(recentlySignedIn({ last_sign_in_at: "2026-12-04T12:40:01Z" }, now), false);
   assert.equal(recentlySignedIn({}, now), false);
+});
+
+test("a recovery cookie is a signed token, not a raw user id", () => {
+  const userId = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const key = "k".repeat(32);
+  process.env.PASSWORD_RECOVERY_KEY = key;
+  const issuedAt = Date.now();
+  const token = signPasswordRecovery(userId, issuedAt, key);
+  assert.ok(token);
+  assert.equal(recoveryMatchesUser(userId, userId), false);
+  assert.equal(recoveryMatchesUser(token ?? "", userId), true);
+  assert.equal(recoveryMatchesUser(token ?? "", other), false);
+  assert.equal(recoveryMatchesUser(`${token}x`, userId), false);
+  const expired = signPasswordRecovery(userId, issuedAt - 11 * 60 * 1000, key);
+  assert.equal(recoveryMatchesUser(expired ?? "", userId), false);
+  delete process.env.PASSWORD_RECOVERY_KEY;
+  assert.equal(recoveryMatchesUser(token ?? "", userId), false);
 });
 
 test("post-auth redirects choose the gate directly and keep the query and fragment", async () => {

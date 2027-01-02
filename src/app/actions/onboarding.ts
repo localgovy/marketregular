@@ -5,7 +5,7 @@ import { safePath } from "@/lib/auth-redirect";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { takeCatalogSlot } from "@/lib/mail-limit";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { requireWritableUser } from "@/lib/writable-user";
+import { requireOnboardedUser, requireWritableUser } from "@/lib/writable-user";
 import { normalizeUsername, usernameError } from "@/lib/username";
 import { dbPublicError } from "@/lib/public-error";
 import { revalidatePath } from "next/cache";
@@ -156,7 +156,7 @@ export async function completeOnboarding(formData: FormData) {
 }
 
 export async function updateUsername(formData: FormData) {
-  const gate = await requireWritableUser();
+  const gate = await requireOnboardedUser();
   if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
   const supabase = gate.supabase;
   const user = gate.user;

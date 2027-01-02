@@ -1097,9 +1097,9 @@ test("checkout returns use the public site, not the request host", () => {
   assert.match(reservedReady.text, /Pay at the vendor and show ID/);
   assert.equal(torontoInstant("2026-11-12", "09:00"), "2026-11-12T14:00:00.000Z");
   assert.equal(checkoutSiteOrigin(site), site);
-  assert.notEqual(
-    checkoutSiteOrigin(site),
+  assert.equal(
     originFromHost("preview.marketregular.com", "https", site),
+    site,
   );
 });
 

@@ -4,7 +4,7 @@ export function isTrustedSiteHost(hostname: string) {
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
     hostname === "marketregular.com" ||
-    hostname.endsWith(".marketregular.com")
+    hostname === "www.marketregular.com"
   );
 }
 

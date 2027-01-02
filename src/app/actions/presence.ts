@@ -6,7 +6,7 @@ import { allowedPostPhotos, postPhotoObjectPath } from "@/lib/post-photos";
 import { dbPublicError } from "@/lib/public-error";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { requireWritableUser } from "@/lib/writable-user";
+import { requireOnboardedUser, requireWritableUser } from "@/lib/writable-user";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -60,7 +60,7 @@ export async function createPost(input: {
   const { supabase, user, demo } = await requireUser();
   if (demo) return { error: "Reviews aren't available right now. Try again later." };
   if (!supabase || !user) return { error: "Sign in to review." };
-  const writable = await requireWritableUser();
+  const writable = await requireOnboardedUser();
   if (writable.error) return { error: writable.error };
   if (!(await isHumanRequest())) return { error: "Could not post that review." };
 
@@ -171,7 +171,7 @@ export async function composeFloorNote(input: {
 export async function deleteOwnPost(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   if (!id || !UUID.test(id)) return { error: "Missing post." };
-  const writable = await requireWritableUser();
+  const writable = await requireOnboardedUser();
   if (writable.error || !writable.supabase || !writable.user) return { error: writable.error ?? "Sign in first." };
   const supabase = writable.supabase;
   const user = writable.user;

@@ -44,7 +44,7 @@ export async function loadAccount(userId: string) {
     supabase.from("saves").select("kind, slug, detail").eq("user_id", user.id),
     supabase
       .from("posts")
-      .select("id, body, created_at, market_id, markets(name, slug)")
+      .select("id, body, created_at, market_id")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(30),
@@ -79,20 +79,13 @@ export async function loadAccount(userId: string) {
     email: user.email ?? null,
     visitPlanEmailedAt: me?.visit_plan_emailed_at ?? null,
     saves: savesFromRows(savesRes.data),
-    posts: (postsRes.data ?? []).map((row) => {
-      const raw = row.markets;
-      const market = Array.isArray(raw) ? raw[0] : raw;
-      return {
-        id: row.id,
-        body: row.body,
-        created_at: row.created_at,
-        market_id: row.market_id,
-        markets:
-          market && typeof market.name === "string" && typeof market.slug === "string"
-            ? { name: market.name, slug: market.slug }
-            : null,
-      };
-    }),
+    posts: (postsRes.data ?? []).map((row) => ({
+      id: row.id,
+      body: row.body,
+      created_at: row.created_at,
+      market_id: row.market_id,
+      markets: null,
+    })),
     applications: (applicationsRes.data ?? []) as PortalApplication[],
     reviewCount: postCountRes.count ?? 0,
   };

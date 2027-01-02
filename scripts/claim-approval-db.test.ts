@@ -236,6 +236,12 @@ async function database() {
   await db.exec(schema);
   await db.exec(readFileSync(join(root, sellingOptIn), "utf8"));
   await db.exec(readFileSync(join(root, claimClosesApplication), "utf8"));
+  await db.exec(
+    readFileSync(join(root, "supabase/migrations/20270102143000_published_listing_assign.sql"), "utf8").replaceAll(
+      "notify pgrst, 'reload schema';",
+      "",
+    ),
+  );
   return db;
 }
 
@@ -955,6 +961,23 @@ test("changing owners drops the Stripe account and hides the previous buyers", a
   const inherited = (nextParsed as { orders: { buyer_email: string }[]; fee_balance_cents: number }[])[0];
   assert.deepEqual(inherited?.orders.map((order) => order.buyer_email), ["secret@example.com"]);
   assert.equal(inherited?.fee_balance_cents, 420);
+});
+
+test("approving or assigning a draft listing leaves it unclaimed", async () => {
+  const db = await database();
+  await seedDirectory(db);
+  await seedVendorClaim(db, CLAIM, OWNER);
+  await db.query("update public.vendors set status = 'draft' where id = $1", [VENDOR]);
+  await db.query("update public.markets set status = 'draft' where id = $1", [MARKET]);
+  await setAuth(db, "service_role", null);
+  const vendorRaised = await expectRaise(() => db.query("select public.decide_claim($1, 'approved', null)", [CLAIM]));
+  assert.match(vendorRaised.message, /published|draft|missing/i);
+  assert.equal(await vendorOwner(db), null);
+  const assignRaised = await expectRaise(() =>
+    db.query("select public.assign_vendor_owner($1, 'owner@example.com')", [VENDOR]),
+  );
+  assert.match(assignRaised.message, /published|draft|missing/i);
+  assert.equal(await vendorOwner(db), null);
 });
 
 test("an old claim cannot target a stall someone else runs", async () => {

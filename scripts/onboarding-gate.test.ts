@@ -10,6 +10,13 @@ const destination = readFileSync(new URL("../src/lib/signed-in-destination.ts", 
 const account = readFileSync(new URL("../src/app/account/page.tsx", import.meta.url), "utf8");
 const login = readFileSync(new URL("../src/app/login/page.tsx", import.meta.url), "utf8");
 const retry = readFileSync(new URL("../src/app/account/retry/page.tsx", import.meta.url), "utf8");
+const saves = readFileSync(new URL("../src/app/actions/saves.ts", import.meta.url), "utf8");
+const presence = readFileSync(new URL("../src/app/actions/presence.ts", import.meta.url), "utf8");
+const visit = readFileSync(new URL("../src/app/actions/visit-plan.ts", import.meta.url), "utf8");
+const auth = readFileSync(new URL("../src/app/actions/auth.ts", import.meta.url), "utf8");
+const onboardingAction = readFileSync(new URL("../src/app/actions/onboarding.ts", import.meta.url), "utf8");
+const cart = readFileSync(new URL("../src/app/actions/cart.ts", import.meta.url), "utf8");
+const writable = readFileSync(new URL("../src/lib/writable-user.ts", import.meta.url), "utf8");
 
 test("a profile read error goes to retry, not the onboarding form", () => {
   assert.equal(onboardingExemptPath("/account/retry"), true);
@@ -27,4 +34,32 @@ test("a profile read error goes to retry, not the onboarding form", () => {
 
 test("a missing onboarded_at still needs shopper onboarding", () => {
   assert.equal(needsOnboarding({ role: "user", onboarded_at: null }), true);
+});
+
+test("shopper writes require a finished profile", () => {
+  assert.match(writable, /export async function requireOnboardedUser/);
+  assert.match(saves, /requireOnboardedUser/);
+  assert.match(presence, /requireOnboardedUser/);
+  assert.match(visit, /requireOnboardedUser/);
+  assert.match(auth, /requireOnboardedUser/);
+  assert.match(onboardingAction, /requireOnboardedUser/);
+  assert.equal(cart.includes("requireOnboardedUser"), false);
+  assert.match(onboardingAction.slice(onboardingAction.indexOf("export async function completeOnboarding")), /requireWritableUser/);
+});
+
+test("a getUser error keeps the session and sends gated pages to retry", () => {
+  assert.match(middleware, /getUser\(\)/);
+  assert.match(middleware, /authError|userError|sessionError/);
+  const errorAt = Math.max(
+    middleware.indexOf("authError"),
+    middleware.indexOf("userError"),
+    middleware.indexOf("sessionError"),
+  );
+  assert.ok(errorAt > 0);
+  const errorBlock = middleware.slice(errorAt, middleware.indexOf("if (user && request.cookies.get(SIGNED_IN_HINT)"));
+  assert.equal(errorBlock.includes("SIGNED_IN_HINT"), false);
+  assert.match(errorBlock, /\/account\/retry/);
+  assert.match(middleware, /path === \"\/onboarding\"/);
+  assert.match(middleware, /path !== \"\/account\/retry\"/);
+  assert.match(middleware, /AuthSessionMissingError/);
 });

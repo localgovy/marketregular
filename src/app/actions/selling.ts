@@ -23,7 +23,6 @@ import {
 } from "@/lib/stall-payments";
 import { stripeChargesConfigured, stripeCheckoutRedirect, stripeConnectConfigured } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { createAuthedServerClient } from "@/lib/supabase/server";
 import { isUuid, parseVendorPortal } from "@/lib/vendor-portal";
 import { revalidatePublishedDirectory } from "@/lib/revalidate-directory";
 import { vendorTermsCurrent } from "@/lib/record-terms-acceptance";
@@ -396,8 +395,8 @@ export async function placeStallOrder(formData: FormData): Promise<{ error: stri
 }
 
 export async function loadBuyerOrders(userId: string) {
-  const { user } = await createAuthedServerClient();
-  if (!user || user.id !== userId) return [];
+  const gate = await requireWritableUser();
+  if (gate.error || !gate.user || gate.user.id !== userId) return [];
   const db = createServiceClient();
   if (!db) return [];
   const { data, error } = await db

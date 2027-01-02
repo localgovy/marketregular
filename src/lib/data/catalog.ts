@@ -38,6 +38,7 @@ import { DIRECTORY_CENSUS_ID } from "@/lib/launch";
 import {
   localFeatured,
   localMarketBySlug,
+  localMarketContact,
   localMarkets,
   localMenuCount,
   localMenuVendorIds,
@@ -46,6 +47,7 @@ import {
   localStalls,
   localTablePeek,
   localVendorBySlug,
+  localVendorContact,
   localVendors,
 } from "@/lib/data/local";
 import {
@@ -1446,10 +1448,10 @@ export const getListingContact = cache(async function getListingContact(
   const supabase = publicDb();
   if (!supabase) {
     if (kind === "market") {
-      const market = localMarketBySlug(slug);
+      const market = localMarketContact(slug);
       return { phone: market?.phone ?? null, email: market?.email ?? null };
     }
-    const vendor = localVendorBySlug(slug);
+    const vendor = localVendorContact(slug);
     return { phone: vendor?.phone ?? null, email: vendor?.email ?? null };
   }
   if (isProductionBuild()) {

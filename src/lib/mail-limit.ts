@@ -20,7 +20,9 @@ export type MailKind =
   | "offers"
   | "market_products"
   | "browse"
-  | "audience";
+  | "audience"
+  | "signup"
+  | "signup_ip";
 
 export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   claim: { hour: 3, day: 10 },
@@ -53,6 +55,10 @@ export const MAIL_LIMITS: Record<MailKind, { hour: number; day: number }> = {
   browse: { hour: 2000, day: 10000 },
   /** Listing page beacons from one address. */
   audience: { hour: 240, day: 1500 },
+  /** One email creating an account. */
+  signup: { hour: 3, day: 5 },
+  /** Account creation from one address. Sized for a shared network. */
+  signup_ip: { hour: 20, day: 60 },
 };
 
 export const BROWSE_MINUTE_LIMIT = 120;
@@ -179,6 +185,23 @@ export async function releaseSiteMailSlot() {
   const service = createServiceClient();
   if (!service) return;
   await releaseMailSlot(service, "mail_site", ["site"]);
+}
+
+/** Count one signup. The address is charged first, so one client cannot lock many inboxes. */
+export async function takeSignupSlot(email: string) {
+  const service = createServiceClient();
+  if (!service) return false;
+  const ip = await clientIp();
+  const ipKey = hashMailKey(`signup-ip:${ip}`);
+  const ipOk = await takeMailSlot(service, "signup_ip", [ipKey]);
+  if (!ipOk) return false;
+  const emailKey = hashMailKey(`signup:${email.trim().toLowerCase()}`);
+  const emailOk = await takeMailSlot(service, "signup", [emailKey]);
+  if (!emailOk) {
+    await releaseMailSlot(service, "signup_ip", [ipKey]);
+    return false;
+  }
+  return true;
 }
 
 /** Password-reset mail, limited per inbox and per address. */

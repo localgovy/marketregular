@@ -945,11 +945,12 @@ export async function assignMarketOwner(
   }
   const { data: market, error: marketError } = await supabase
     .from("markets")
-    .select("id, slug, claimed_by")
+    .select("id, slug, claimed_by, status")
     .eq("id", marketId)
     .maybeSingle();
   if (marketError) return { error: dbPublicError(marketError, "Could not open that market.") };
   if (!market) return { error: "That market is missing." };
+  if (market.status !== "published") return { error: "That listing is not published." };
 
   const { data: userId, error: lookupError } = await supabase.rpc("auth_user_id_for_email", {
     p_email: email,

@@ -12,7 +12,7 @@ import {
   safePath,
 } from "@/lib/auth-redirect";
 import { isBlockedBot, isHumanRequest } from "@/lib/bot-check";
-import { takeResetSlot, takeSignInSlot } from "@/lib/mail-limit";
+import { takeResetSlot, takeSignInSlot, takeSignupSlot } from "@/lib/mail-limit";
 import { emailOtpType } from "@/lib/auth-callback";
 import {
   dbPublicError,
@@ -29,6 +29,7 @@ import {
   saveChosenVendorPassword,
   syncChosenVendorPassword,
 } from "@/lib/issue-vendor-password";
+import { signPasswordRecovery } from "@/lib/password-recovery";
 import {
   PORTAL_ORG_COOKIE,
   PORTAL_SIGNUP_META,
@@ -44,7 +45,7 @@ import {
   readPortalSignupIntent,
 } from "@/lib/portal-application";
 import { canChangePassword, hasPasswordIdentity, mustSetPassword, recentlySignedIn, recoveryMatchesUser } from "@/lib/password-gate";
-import { requireWritableUser } from "@/lib/writable-user";
+import { requireOnboardedUser } from "@/lib/writable-user";
 import { signedInDestination } from "@/lib/signed-in-destination";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
@@ -277,6 +278,7 @@ export async function signUpWithPassword(formData: FormData) {
   if (displayName.length < 2) return { error: "Add your name." };
   if (password.length < 8) return { error: "Use at least 8 characters." };
   if (password !== confirm) return { error: "Those passwords do not match." };
+  if (!(await takeSignupSlot(email))) return { error: "Wait a bit, then try again." };
   await rememberAuthNext(next);
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -320,6 +322,7 @@ export async function signUpForPortal(formData: FormData) {
   if (!requestId && !organization) return { error: "Add the organization name." };
   if (password.length < 8) return { error: "Use at least 8 characters." };
   if (password !== confirm) return { error: "Those passwords do not match." };
+  if (!(await takeSignupSlot(email))) return { error: "Wait a bit, then try again." };
   await rememberAuthNext(next);
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -394,21 +397,35 @@ export async function verifyEmailOtp(formData: FormData) {
   if (type === "recovery") {
     const userId = data.user?.id;
     if (!userId) redirect(fallback);
-    jar.set(PASSWORD_RECOVERY_COOKIE, userId, passwordRecoveryCookie(600));
-    redirect(passwordChangeHref(next));
+    const token = signPasswordRecovery(userId, Date.now());
+    if (token) jar.set(PASSWORD_RECOVERY_COOKIE, token, passwordRecoveryCookie(600));
+    else jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
+  } else {
+    jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
   }
-  jar.set(PASSWORD_RECOVERY_COOKIE, "", passwordRecoveryCookie(0));
-  const intent = readPortalSignupIntent(data.user?.app_metadata);
-  if (intent && data.user) {
+  redirect(`/auth/confirm?ready=1&next=${encodeURIComponent(next)}${type === "recovery" ? "&type=recovery" : ""}`);
+}
+
+export async function confirmEmailContinue(formData: FormData) {
+  const next = safePath(formData.get("next"));
+  const recovery = String(formData.get("type") ?? "") === "recovery";
+  const supabase = await createServerSupabaseClient();
+  if (!supabase) redirect("/login?error=session");
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login?error=session");
+  if (recovery) redirect(passwordChangeHref(next));
+  const intent = readPortalSignupIntent(user.app_metadata);
+  if (intent) {
     const admin = createServiceClient();
     if (admin) {
-      const marked = await markChosenPasswordUnlessOwed(admin, data.user);
+      const marked = await markChosenPasswordUnlessOwed(admin, user);
       if (marked.error) console.error("auth.portalPassword", marked.error);
     }
   }
-  if (!data.user) redirect(next);
-  const destination = await finishPortalAuth(supabase, data.user, next, true);
-  redirect(await signedInDestination(supabase, data.user, destination));
+  const destination = await finishPortalAuth(supabase, user, next, true);
+  redirect(await signedInDestination(supabase, user, destination));
 }
 
 export async function updatePassword(formData: FormData) {
@@ -502,7 +519,7 @@ export async function signOut(destination?: "password" | "delete" | "reset") {
 }
 
 export async function updateProfile(formData: FormData) {
-  const gate = await requireWritableUser();
+  const gate = await requireOnboardedUser();
   if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
   const supabase = gate.supabase;
   const user = gate.user;
@@ -521,7 +538,7 @@ export async function updateProfile(formData: FormData) {
 }
 
 export async function deleteAccount(formData: FormData) {
-  const gate = await requireWritableUser();
+  const gate = await requireOnboardedUser();
   if (gate.error || !gate.supabase || !gate.user) return { error: gate.error ?? "Sign in first." };
   const supabase = gate.supabase;
   const user = gate.user;
@@ -541,10 +558,9 @@ export async function deleteAccount(formData: FormData) {
   }
   const admin = createServiceClient();
   if (!admin) return { error: "Account deletion is not configured." };
-  const purged = await purgePostPhotos(admin, user.id);
-  if (!purged) return { error: "Could not delete the account." };
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) return { error: "Could not delete the account." };
+  await purgePostPhotos(admin, user.id);
   await supabase.auth.signOut({ scope: "global" });
   redirect("/");
 }

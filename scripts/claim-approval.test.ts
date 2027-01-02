@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, describe, test } from "node:test";
+import { readFileSync } from "node:fs";
 import { applyClaimDecision } from "../src/lib/claim-approval.ts";
 import { prepareVendorClaimPassword, saveChosenVendorPassword } from "../src/lib/issue-vendor-password.ts";
 import { needsOnboarding, onboardingExemptPath, skipsShopperOnboarding } from "../src/lib/onboarding.ts";
@@ -831,3 +832,13 @@ describe("vendor claim approval", { concurrency: false }, () => {
     }
   });
 });
+
+test("market owner assignment refuses a draft listing", () => {
+  const admin = readFileSync(new URL("../src/app/actions/admin.ts", import.meta.url), "utf8");
+  const start = admin.indexOf("export async function assignMarketOwner");
+  assert.ok(start > 0);
+  const body = admin.slice(start, admin.indexOf("export async function", start + 1));
+  assert.match(body, /status/);
+  assert.match(body, /published/);
+});
+

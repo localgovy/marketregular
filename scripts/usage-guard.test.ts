@@ -471,7 +471,9 @@ test("the newest password lock reads the account row, and handles use that check
     .filter((name) => name.endsWith(".sql"))
     .sort()
     .filter((name) =>
-      readFileSync(join(dir, name), "utf8").toLowerCase().includes("function public.password_change_pending"),
+      readFileSync(join(dir, name), "utf8")
+        .toLowerCase()
+        .includes("create or replace function public.password_change_pending"),
     );
   const newest = hits.at(-1);
   assert.equal(newest, "20261211230000_live_password_and_handle.sql");

@@ -13,6 +13,7 @@ const ALLOW = new Set([
   "signUpForPortal",
   "requestPasswordReset",
   "verifyEmailOtp",
+  "confirmEmailContinue",
   "stageGoogleSignIn",
   "guardGoogleAuthorize",
 ]);
@@ -36,7 +37,6 @@ const READS = new Set([
   "loadMarketInviteDesk",
   "searchVendorsForMarket",
   "loadVendorInviteInbox",
-  "loadBuyerOrders",
   "persistListingSave",
   "composeFloorNote",
 ]);
@@ -53,6 +53,7 @@ function functionsOf(source: string) {
 function gated(body: string) {
   return (
     body.includes("requireWritableUser") ||
+    body.includes("requireOnboardedUser") ||
     body.includes("writableUserError") ||
     body.includes("requireAdmin") ||
     body.includes("requireOwned") ||

@@ -1,4 +1,5 @@
 import type { User } from "@supabase/supabase-js";
+import { passwordRecoveryMatches } from "@/lib/password-recovery";
 
 /** First sign-in after an issued password must land on the new-password page. */
 export function mustSetPassword(appMetadata: unknown) {
@@ -9,12 +10,9 @@ export function mustSetPassword(appMetadata: unknown) {
   );
 }
 
-const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** The reset cookie names the account that opened the link. Another sign-in does not inherit it. */
 export function recoveryMatchesUser(cookie: string | undefined, userId: string) {
-  if (!cookie || !USER_ID.test(cookie) || !USER_ID.test(userId)) return false;
-  return cookie.toLowerCase() === userId.toLowerCase();
+  return passwordRecoveryMatches(cookie, userId);
 }
 
 /** A recovery link proves the inbox. A normal sign-in still needs the current password. */

@@ -101,6 +101,7 @@ async function fileForUser(
   automatic: boolean,
 ): Promise<PortalApplicationResult> {
   const { supabase, kind } = input;
+  if (mustSetPassword(user.app_metadata)) return { error: "Set a password first." };
   if (!user.email_confirmed_at) return { error: "Confirm your email, then send the request." };
 
   const requestId = input.requestId?.toLowerCase() ?? null;
@@ -213,9 +214,10 @@ export async function completePortalSignup(supabase: SupabaseClient, user: User)
 
 async function markPortalPassword(user: User) {
   // An owed one-time password must stay owed. Clearing it here would skip the change.
-  if (mustSetPassword(user.app_metadata)) return;
   const admin = createServiceClient();
   if (!admin) return;
+  const { data: fresh, error: readError } = await admin.auth.admin.getUserById(user.id);
+  if (readError || !fresh.user || mustSetPassword(fresh.user.app_metadata)) return;
   const { data, error } = await admin
     .from("vendor_sign_in_secrets")
     .select("chosen")

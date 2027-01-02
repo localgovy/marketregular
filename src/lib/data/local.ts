@@ -271,6 +271,18 @@ function feedForVendor(vendorId: string, slug: string): FloorItem[] {
   return mergeReviews([...fromPosts, ...fromReviews]);
 }
 
+export function localMarketContact(slug: string) {
+  const seed = seedMarkets.find((m) => m.slug === slug);
+  if (!seed || !isLaunchCity(seed.city) || (seed.status ?? "published") !== "published") return null;
+  return { phone: seed.phone ?? null, email: seed.email ?? null };
+}
+
+export function localVendorContact(slug: string) {
+  const seed = seedVendors.find((v) => v.slug === slug);
+  if (!seed) return null;
+  return { phone: seed.phone ?? null, email: seed.email ?? null };
+}
+
 export function localMarketBySlug(slug: string): MarketDetail | null {
   const seed = seedMarkets.find((m) => m.slug === slug);
   if (!seed || !isLaunchCity(seed.city) || (seed.status ?? "published") !== "published") return null;

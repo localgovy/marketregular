@@ -10,11 +10,12 @@ const issue = readFileSync(new URL("../src/lib/issue-vendor-password.ts", import
 const onboarding = readFileSync(new URL("../src/app/actions/onboarding.ts", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../src/lib/admin.ts", import.meta.url), "utf8");
 const writable = readFileSync(new URL("../src/lib/writable-user.ts", import.meta.url), "utf8");
+const selling = readFileSync(new URL("../src/app/actions/selling.ts", import.meta.url), "utf8");
 
 test("an owed one-time password is not marked chosen", () => {
   assert.equal(mustSetPassword({ must_set_password: true }), true);
   assert.match(issue, /export async function markChosenPasswordUnlessOwed/);
-  assert.match(issue, /mustSetPassword\(user\.app_metadata\)/);
+  assert.match(issue, /mustSetPassword\(fresh\.user\.app_metadata\)/);
   assert.equal(auth.includes("await markChosenVendorPassword(admin, user)"), false);
   assert.match(auth, /markChosenPasswordUnlessOwed/);
   assert.match(portal, /mustSetPassword\(user\.app_metadata\)/);
@@ -39,6 +40,30 @@ test("account deletion takes the sign-in slot before probing the password", () =
   const slotAt = body.indexOf("takeSignInSlot");
   const probeAt = body.indexOf("confirmCurrentPassword");
   assert.ok(slotAt > 0 && probeAt > slotAt);
+});
+
+test("portal filing refuses an owed password", () => {
+  const start = portal.indexOf("async function fileForUser");
+  assert.ok(start > 0);
+  const body = portal.slice(start, portal.indexOf("async function", start + 1));
+  assert.match(body, /mustSetPassword/);
+});
+
+test("chosen-password marks re-read the live owed flag first", () => {
+  const start = issue.indexOf("export async function markChosenPasswordUnlessOwed");
+  assert.ok(start > 0);
+  const body = issue.slice(start, issue.indexOf("export async function markChosenVendorPassword"));
+  const liveAt = body.indexOf("getUserById");
+  const owedAt = body.indexOf("mustSetPassword");
+  assert.ok(liveAt > 0 && owedAt > liveAt);
+  assert.match(body, /error \|\| !fresh\.user/);
+});
+
+test("buyer order reads refuse an owed password", () => {
+  const start = selling.indexOf("export async function loadBuyerOrders");
+  assert.ok(start > 0);
+  const body = selling.slice(start);
+  assert.match(body, /requireWritableUser/);
 });
 
 test("handle checks take a catalog slot", () => {
